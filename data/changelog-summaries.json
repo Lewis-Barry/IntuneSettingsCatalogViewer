@@ -21,6 +21,26 @@
     ],
     "watchOut": "690 applicability edits plus 230 description and 21 display name rewrites are metadata churn, nothing removed; one rename to note is Edge efficiency mode becoming energy saver, so update your internal docs and saved searches."
   },
+  "2026-11": {
+    "headline": "Microsoft Edge on macOS picked up 46 settings, including local network access allow and block lists that stop websites from probing devices on the same LAN.",
+    "highlights": [],
+    "overview": "Two update days, and the volume came from browsers rather than the OS. Edge on macOS got a large batch of enterprise controls, with the Local Network Access allowlist and blocklist the ones worth reading before an attacker demonstrates why you should have. Windows was mostly Insiders-only plumbing for app update sources and app update deadlines, and Apple's identity story grew a few pieces. Linux got one label cleaned up.",
+    "sections": [
+      {
+        "os": "windows",
+        "body": "The new App Update category carries 19 settings for steering where apps come from and when they land: source handler, source URI, source catalog ID, source trust level, minimum required version, deferral in days, pause start and end, and version compliance. Windows update client policy added the matching deadline controls, including grace period and an allowlist of deadline providers. All of it is flagged Windows Insiders only, so treat it as a preview of the shape of things, not something to assign Monday. Smaller but practical: HTTP authentication now has a list of proxy servers permitted to accept all authentication schemes, which is a good place to be explicit if you want to stop basic auth fallback on hosts you thought were covered. Defender picked up Prompt Evidence Collection, and the Widgets and account notification toggles dropped their Disable prefixes."
+      },
+      {
+        "os": "apple",
+        "body": "The Edge wave covers macOS: per-site local font permission, a Local Network Access allow and block pair for subframes, passkey saving to the password manager, Copilot URL allow and block lists plus a choice of Work or Discover feed on the Copilot new tab page, an XSLT availability toggle, and an explicit proxy connection cap that now defaults to 128 where it used to be 32, with the range widened to 6 through 256. If you had tuned that value around the old ceiling, revisit it. On the identity side, macOS Extensible SSO gained configuration for Platform SSO, additional HTTP headers, and an always use login UI option, while the same category on iOS and macOS saw its authentication method option list grow. macOS Account Settings added Exchange with EWS retirement alerts, and macOS picked up an AI agent runtime protection category with network inspection for AI agent traffic, which anyone running agent workloads on Macs should look at before leaving the default."
+      },
+      {
+        "os": "linux",
+        "body": "One change: the Defender memory scan setting shed its preview label under Advanced Settings. Nothing to reconfigure, but it does mean the feature is now being described as finished, so if you skipped it because of the preview tag, it is fair game for a policy review."
+      }
+    ],
+    "watchOut": "Roughly 1,169 settings had their applicability floor raised to Windows build 26310 and ceiling to 26341, so older devices may silently fall out of scope; check any version-filtered assignments. Also, Detailed Tracking Audit RPC Events no longer lists Windows Server in its supported SKUs, and several Edge policies (the WebSocket back/forward cache toggle, Wallet E-Tree, Wallet Donation) are now marked deprecated and will go obsolete in a future release."
+  },
   "2026-10-28": {
     "headline": "Chrome policy lands in bulk today: Local Network Access restrictions, Gemini integration controls, and a fresh iOS/macOS DNS settings category, so browser and network guardrails now have real knobs.",
     "highlights": [
