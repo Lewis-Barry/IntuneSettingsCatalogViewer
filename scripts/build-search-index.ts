@@ -199,8 +199,7 @@ function windowsSkus(s: SettingDefinition): string[] {
 }
 
 /**
- * Slim setting shape used by the SKU report payloads (pro-exclusive.json,
- * avd-multisession.json). Includes both root and child settings so the
+ * Slim setting shape used by the SKU report payloads. Includes both root and child settings so the
  * groupSettings rendering logic can nest them correctly at runtime.
  */
 function slimSkuReportSetting(s: SettingDefinition, mergeMap: Record<string, string>) {
@@ -554,6 +553,12 @@ function main() {
   fs.writeFileSync(AVD_MULTISESSION_FILE, JSON.stringify({ settings: avdMultiSessionSettings }), 'utf-8');
   const avdSizeMB = (fs.statSync(AVD_MULTISESSION_FILE).size / 1024 / 1024).toFixed(2);
   console.log(`AVD multi-session: ${avdMultiSessionSettings.length} settings (${avdSizeMB} MB) → ${AVD_MULTISESSION_FILE}`);
+
+  const serverSettings = settings
+    .filter((s) => s.applicability?.windowsSkus?.includes('windowsServer'))
+    .map((s) => slimSkuReportSetting(s, mergeMap));
+  fs.writeFileSync(path.join(PUBLIC_DIR, 'windows-server.json'), JSON.stringify({ settings: serverSettings }), 'utf-8');
+  console.log(`Windows Server: ${serverSettings.length} settings`);
 
   console.log('\nDone!');
 }

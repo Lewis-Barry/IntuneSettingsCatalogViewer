@@ -2,6 +2,7 @@
 
 import { PLATFORM_ICONS, PLATFORM_LABELS } from './PlatformIcons';
 import { pillClass } from '@/lib/pill';
+import { Fragment, type ReactNode } from 'react';
 
 interface PlatformFilterProps {
   selectedPlatforms: string[];
@@ -10,6 +11,7 @@ interface PlatformFilterProps {
   onDeprecatedChange?: (value: boolean) => void;
   /** Limit the buttons to these platforms (default: all). */
   platforms?: ReadonlySet<string>;
+  windowsServerButton?: ReactNode;
 }
 
 const PLATFORMS = Object.entries(PLATFORM_LABELS).map(([value, label]) => ({ value, label }));
@@ -20,6 +22,7 @@ export default function PlatformFilter({
   deprecatedOnly = false,
   onDeprecatedChange,
   platforms,
+  windowsServerButton,
 }: PlatformFilterProps) {
   const togglePlatform = (platform: string) => {
     if (selectedPlatforms.includes(platform)) {
@@ -47,14 +50,16 @@ export default function PlatformFilter({
         const isActive = selectedPlatforms.includes(p.value);
         const Icon = PLATFORM_ICONS[p.value];
         return (
-          <button
-            key={p.value}
-            onClick={() => togglePlatform(p.value)}
-            className={`platform-filter-btn ${pillClass(isActive)}`}
-          >
-            {Icon && <Icon className="w-4 h-4" />}
-            {p.label}
-          </button>
+          <Fragment key={p.value}>
+            <button
+              onClick={() => togglePlatform(p.value)}
+              className={`platform-filter-btn ${pillClass(isActive)}`}
+            >
+              {Icon && <Icon className="w-4 h-4" />}
+              {p.label}
+            </button>
+            {p.value === 'windows10' && windowsServerButton}
+          </Fragment>
         );
       })}
 

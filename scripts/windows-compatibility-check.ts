@@ -7,6 +7,7 @@ const settings: SettingDefinition[] = JSON.parse(readFileSync(new URL('../data/s
 const reports: [WindowsCompatibility, string][] = [
   ['enterprise-only', 'pro-exclusive'],
   ['avd-multisession', 'avd-multisession'],
+  ['windows-server', 'windows-server'],
 ];
 
 for (const [filter, file] of reports) {
@@ -23,3 +24,6 @@ assert.equal(matchesWindowsCompatibility(undefined, 'avd-multisession'), false);
 assert.equal(matchesWindowsCompatibility(['windowsEnterprise', 'windowsProfessional'], 'enterprise-only'), false);
 assert.equal(matchesWindowsCompatibility(['windowsEnterprise', 'windowsMultiSession'], 'enterprise-only'), true);
 assert.equal(matchesWindowsCompatibility(['windowsMultiSession'], 'avd-multisession'), true);
+assert.equal(matchesWindowsCompatibility(undefined, 'windows-server'), false);
+assert.equal(matchesWindowsCompatibility(['windowsServer'], 'windows-server'), true);
+assert.equal(matchesWindowsCompatibility(['windows10'], 'windows-server'), false);

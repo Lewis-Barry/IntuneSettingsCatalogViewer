@@ -7,6 +7,7 @@ import CategoryTree from './CategoryTree';
 import SettingsList from './SettingsList';
 import SearchBar from './SearchBar';
 import PlatformFilter from './PlatformFilter';
+import { ServerIcon } from './PlatformIcons';
 import type { BrowseTreeNode, SettingDefinition, SearchIndexEntry } from '@/lib/types';
 import { countVisibleSettings, groupSettings } from '@/lib/settings-grouping';
 import { matchesWindowsCompatibility, type WindowsCompatibility } from '@/lib/sku-labels';
@@ -18,6 +19,7 @@ import { loadCategorySettings } from '@/lib/category-data';
 import { loadBrowserJson } from '@/lib/browser-data';
 import { matchesCompatibilitySearch } from '@/lib/setting-search';
 import ExportMenu, { downloadTextFile } from './ExportMenu';
+import { pillClass } from '@/lib/pill';
 
 interface SettingsCatalogBrowserProps {
   categoryTree: BrowseTreeNode[];
@@ -140,7 +142,7 @@ export default function SettingsCatalogBrowser({
   useEffect(() => {
     const readFilters = () => {
       const compatibility = searchParams.get('compatibility');
-      const validCompatibility = compatibility === 'enterprise-only' || compatibility === 'avd-multisession' ? compatibility : '';
+      const validCompatibility = compatibility === 'enterprise-only' || compatibility === 'avd-multisession' || compatibility === 'windows-server' ? compatibility : '';
       const platforms = (searchParams.get('platform') || '').split(',').filter((platform) => Object.hasOwn(PLATFORM_ALIASES, platform));
       setWindowsCompatibility(validCompatibility);
       setCompatibilityError(false);
@@ -166,10 +168,20 @@ export default function SettingsCatalogBrowser({
     updateFilterUrl(platforms, compatibility);
   };
 
+  const handleCompatibilityChange = (compatibility: WindowsCompatibility, platforms = selectedPlatforms) => {
+    pendingCategoryIdRef.current = null;
+    setLoadingCategoryId(null);
+    setSearchResults(null);
+    setSelectedPlatforms(platforms);
+    setWindowsCompatibility(compatibility);
+    setCompatibilityError(false);
+    updateFilterUrl(platforms, compatibility);
+  };
+
   useEffect(() => {
     if (!windowsCompatibility || compatibilityReports[windowsCompatibility]) return;
     const controller = new AbortController();
-    const dataFile = windowsCompatibility === 'enterprise-only' ? 'pro-exclusive' : 'avd-multisession';
+    const dataFile = windowsCompatibility === 'enterprise-only' ? 'pro-exclusive' : windowsCompatibility;
     fetch(`${basePath}/${dataFile}.json`, { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error(`Failed to load compatibility settings: ${response.status}`);
@@ -197,7 +209,7 @@ export default function SettingsCatalogBrowser({
   }, [windowsCompatibility, compatibilityReports, loadedSettingsByCategory]);
   const filterDataLoaded = windowsCompatibility ? !!compatibilityReports[windowsCompatibility] : !!filterCounts;
   const compatibilityLoading = !!windowsCompatibility && !filterDataLoaded && !compatibilityError;
-  const compatibilityLabel = windowsCompatibility === 'enterprise-only' ? 'Enterprise-only settings' : 'AVD multi-session settings';
+  const compatibilityLabel = windowsCompatibility === 'enterprise-only' ? 'Enterprise-only settings' : windowsCompatibility === 'windows-server' ? 'Windows Server settings' : 'AVD multi-session settings';
 
   const mergeSettingsByCategory = useCallback((byCat: Record<string, SettingDefinition[]>) => {
     setSettingsByCategory((prev) => ({ ...prev, ...byCat }));
@@ -468,7 +480,7 @@ export default function SettingsCatalogBrowser({
       settings: categorySettings,
       categoryMap,
       categoryLabel: [selectedCategoryName || compatibilityLabel, deferredSearchQuery.trim(), deprecatedOnly ? 'Deprecated' : ''].filter(Boolean).join(' - '),
-      reportTitle: windowsCompatibility === 'enterprise-only' ? 'Enterprise-only Settings (not in Windows Pro)' : 'Settings available on Windows AVD Multi-Session',
+      reportTitle: windowsCompatibility === 'enterprise-only' ? 'Enterprise-only Settings (not in Windows Pro)' : windowsCompatibility === 'windows-server' ? 'Settings available on Windows Server' : 'Settings available on Windows AVD Multi-Session',
     };
     const content = format === 'csv' ? generateProExclusiveCsv(options) : generateProExclusiveHtml(options);
     downloadTextFile(`${windowsCompatibility}-settings.${format}`, content, format);
@@ -530,6 +542,20 @@ export default function SettingsCatalogBrowser({
             onPlatformsChange={handlePlatformsChange}
             deprecatedOnly={deprecatedOnly}
             onDeprecatedChange={setDeprecatedOnly}
+            windowsServerButton={
+              <button
+                type="button"
+                aria-pressed={windowsCompatibility === 'windows-server'}
+                onClick={() => handleCompatibilityChange(
+                  windowsCompatibility === 'windows-server' ? '' : 'windows-server',
+                  selectedPlatforms.includes('windows10') ? selectedPlatforms : [...selectedPlatforms, 'windows10'],
+                )}
+                className={`platform-filter-btn ${pillClass(windowsCompatibility === 'windows-server')}`}
+              >
+                <ServerIcon />
+                Windows Server
+              </button>
+            }
           />
           {selectedPlatforms.includes('windows10') && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3 pt-3 border-t border-fluent-border">
@@ -537,20 +563,13 @@ export default function SettingsCatalogBrowser({
               <select
                 id="windows-compatibility"
                 value={windowsCompatibility}
-                onChange={(event) => {
-                  const compatibility = event.target.value as WindowsCompatibility;
-                  pendingCategoryIdRef.current = null;
-                  setLoadingCategoryId(null);
-                  setSearchResults(null);
-                  setWindowsCompatibility(compatibility);
-                  setCompatibilityError(false);
-                  updateFilterUrl(selectedPlatforms, compatibility);
-                }}
+                onChange={(event) => handleCompatibilityChange(event.target.value as WindowsCompatibility)}
                 className="max-w-full min-w-0 rounded border border-fluent-border-strong bg-white dark:bg-[#2c2c2e] px-2 py-1.5 text-fluent-sm text-fluent-text focus:outline-none focus:border-fluent-blue focus:ring-1 focus:ring-fluent-blue"
               >
                 <option value="">All Windows settings</option>
                 <option value="enterprise-only">Enterprise-only (not in Pro)</option>
                 <option value="avd-multisession">AVD multi-session</option>
+                <option value="windows-server">Windows Server</option>
               </select>
             </div>
           )}

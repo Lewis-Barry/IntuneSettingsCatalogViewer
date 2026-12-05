@@ -185,6 +185,7 @@ function main() {
         categoryId: s.categoryId,
         categoryName: categoryMap.get(s.categoryId),
         platform: s.applicability?.platform ?? undefined,
+        windowsServer: s.applicability?.windowsSkus?.includes('windowsServer') || undefined,
       });
     }
   }
@@ -199,6 +200,7 @@ function main() {
         categoryId: s.categoryId,
         categoryName: categoryMap.get(s.categoryId),
         platform: s.applicability?.platform ?? undefined,
+        windowsServer: s.applicability?.windowsSkus?.includes('windowsServer') || undefined,
       });
     }
   }
@@ -215,6 +217,7 @@ function main() {
           categoryId: s.categoryId,
           categoryName: categoryMap.get(s.categoryId),
           platform: s.applicability?.platform ?? undefined,
+          windowsServer: (s.applicability?.windowsSkus?.includes('windowsServer') || prevMap.get(s.id)?.applicability?.windowsSkus?.includes('windowsServer')) || undefined,
           fields,
         });
       }

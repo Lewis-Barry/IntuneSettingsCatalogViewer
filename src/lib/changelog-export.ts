@@ -29,6 +29,31 @@ export function cleanValue(s: string): string {
   return s.replace(/^"|"$/g, '');
 }
 
+/** Identify a Windows Server SKU addition or removal in historical applicability diffs. */
+function windowsServerStates(fields: ChangelogExportItem['fields']): [boolean, boolean] | undefined {
+  const field = fields?.find((f) => f.field === 'applicability');
+  if (!field) return undefined;
+  try {
+    const oldValue = JSON.parse(field.oldValue);
+    const newValue = JSON.parse(field.newValue);
+    const oldSkus = oldValue?.windowsSkus;
+    const newSkus = newValue?.windowsSkus;
+    if ((oldSkus != null && !Array.isArray(oldSkus)) || (newSkus != null && !Array.isArray(newSkus))) return undefined;
+    return [oldSkus?.includes('windowsServer') ?? false, newSkus?.includes('windowsServer') ?? false];
+  } catch {
+    return undefined;
+  }
+}
+
+export function windowsServerChange(fields: ChangelogExportItem['fields']): string | undefined {
+  const states = windowsServerStates(fields);
+  if (states && states[0] !== states[1]) return `Windows Server applicability ${states[1] ? 'added' : 'removed'}`;
+}
+
+export function hasWindowsServerApplicability(ref: { windowsServer?: boolean; fields?: ChangelogExportItem['fields'] }): boolean {
+  return !!ref.windowsServer || !!windowsServerStates(ref.fields)?.some(Boolean);
+}
+
 const ACTION_LABELS = { added: 'Added', removed: 'Removed', changed: 'Changed' } as const;
 
 /** One row per item; changed items with field diffs expand to one row per field. */

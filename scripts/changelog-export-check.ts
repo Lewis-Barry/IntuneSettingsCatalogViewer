@@ -5,6 +5,8 @@ import assert from 'node:assert';
 import {
   generateChangelogCsv,
   generateChangelogHtml,
+  windowsServerChange,
+  hasWindowsServerApplicability,
   type ChangelogExportItem,
 } from '../src/lib/changelog-export';
 
@@ -65,3 +67,16 @@ assert.ok(html.includes('Scope: Feb 21 – Mar 1, 2026'), 'scope label in header
 assert.ok(html.includes('Changes: 3'), 'change count in header');
 
 console.log('changelog-export self-check passed');
+
+const applicability = (oldValue: unknown, newValue: unknown) => [{
+  field: 'applicability', oldValue: JSON.stringify(oldValue), newValue: JSON.stringify(newValue),
+}];
+assert.strictEqual(windowsServerChange(applicability({ windowsSkus: [] }, { windowsSkus: ['windowsServer'] })), 'Windows Server applicability added');
+assert.strictEqual(windowsServerChange(applicability({ windowsSkus: ['windowsServer'] }, { windowsSkus: [] })), 'Windows Server applicability removed');
+assert.strictEqual(windowsServerChange(applicability({ windowsSkus: ['windowsServer'] }, { windowsSkus: ['windowsServer'] })), undefined);
+assert.strictEqual(windowsServerChange([{ field: 'applicability', oldValue: 'invalid', newValue: '{}' }]), undefined);
+assert.strictEqual(hasWindowsServerApplicability({ windowsServer: true }), true);
+assert.strictEqual(hasWindowsServerApplicability({ fields: applicability({ windowsSkus: ['windowsServer'] }, { windowsSkus: [] }) }), true);
+assert.strictEqual(hasWindowsServerApplicability({ fields: applicability({ windowsSkus: ['windowsServer'] }, { windowsSkus: ['windowsServer'] }) }), true);
+assert.strictEqual(hasWindowsServerApplicability({ fields: applicability({}, {}) }), false);
+assert.strictEqual(hasWindowsServerApplicability({}), false);

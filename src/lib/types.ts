@@ -241,14 +241,10 @@ export interface ChangelogSettingRef {
   categoryId: string;
   categoryName?: string;
   platform?: string;
+  windowsServer?: boolean;
 }
 
-export interface ChangelogChange {
-  id: string;
-  displayName: string;
-  categoryId: string;
-  categoryName?: string;
-  platform?: string;
+export interface ChangelogChange extends ChangelogSettingRef {
   fields: Array<{
     field: string;
     oldValue: string;

@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useState, useMemo } from 'react';
 import type { ChangelogDay, ChangelogSettingRef, ChangelogSettingSummary, ChangelogSummary, SettingCategory, SettingDefinition } from '@/lib/types';
-import { PLATFORM_ICONS, PLATFORM_LABELS } from './PlatformIcons';
+import { PLATFORM_ICONS, PLATFORM_LABELS, ServerIcon } from './PlatformIcons';
 import { pillClass } from '@/lib/pill';
 import { settingSlug } from '@/lib/slug';
 import { getCspPath } from '@/lib/settings-grouping';
@@ -10,7 +10,7 @@ import { basePath } from '@/lib/basePath';
 import { loadBrowserJson } from '@/lib/browser-data';
 import SettingDetail from './SettingDetail';
 import ExportMenu, { downloadTextFile, type ExportFormat } from './ExportMenu';
-import { cleanValue, generateChangelogCsv, generateChangelogHtml } from '@/lib/changelog-export';
+import { cleanValue, generateChangelogCsv, generateChangelogHtml, hasWindowsServerApplicability, windowsServerChange } from '@/lib/changelog-export';
 import { parseSummaryHighlight } from '@/lib/changelog-summary';
 
 /** Only the fields the changelog needs — the page strips the rest. */
@@ -77,6 +77,7 @@ interface ChangeFeedItem {
   contextLabel?: string;
   contextDetail?: string;
   platform?: string;
+  windowsServer?: boolean;
   setting?: ChangelogSettingSummary;
   fields?: Array<{ field: string; oldValue: string; newValue: string }>;
   /** Lowercased search text, precomputed once in the feedItems memo. */
@@ -228,6 +229,7 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
           categoryName: setting.categoryName,
           hotspotCategory: getHotspotCategory(setting.categoryId, setting.categoryName, categoryRollups),
           platform: setting.platform,
+          windowsServer: hasWindowsServerApplicability(setting),
           setting: currentSetting,
         });
       });
@@ -244,6 +246,7 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
           categoryName: setting.categoryName,
           hotspotCategory: getHotspotCategory(setting.categoryId, setting.categoryName, categoryRollups),
           platform: setting.platform,
+          windowsServer: hasWindowsServerApplicability(setting),
         });
       });
 
@@ -260,7 +263,9 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
           categoryId: setting.categoryId,
           categoryName: setting.categoryName,
           hotspotCategory: getHotspotCategory(setting.categoryId, setting.categoryName, categoryRollups),
+          contextLabel: windowsServerChange(setting.fields),
           platform: setting.platform,
+          windowsServer: hasWindowsServerApplicability(setting),
           setting: currentSetting,
           fields: setting.fields,
         });
@@ -502,8 +507,7 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
       if (filter !== 'all' && filter !== 'categories' && item.action !== filter) return false;
       if (selectedCategory && item.hotspotCategory !== selectedCategory) return false;
       if (selectedPlatforms.length > 0) {
-        const platformKeys = getPlatformKeys(item.platform);
-        if (item.entity !== 'setting' || !selectedPlatforms.some((p) => platformKeys.includes(p))) return false;
+        if (item.entity !== 'setting' || !matchesSelectedPlatforms(item, selectedPlatforms)) return false;
       }
       if (!normalizedQuery) return true;
 
@@ -546,8 +550,7 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
       if (filter !== 'all' && filter !== 'categories' && item.action !== filter) return;
       if (filter === 'categories') return;
       if (selectedPlatforms.length > 0) {
-        const platformKeys = getPlatformKeys(item.platform);
-        if (!selectedPlatforms.some((p) => platformKeys.includes(p))) return;
+        if (!matchesSelectedPlatforms(item, selectedPlatforms)) return;
       }
       if (normalizedQuery && !(item.haystack ?? buildHaystack(item)).includes(normalizedQuery)) return;
 
@@ -767,14 +770,25 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
             const Icon = PLATFORM_ICONS[platform.value];
             const isActive = selectedPlatforms.includes(platform.value);
             return (
-              <button
-                key={platform.value}
-                onClick={() => togglePlatform(platform.value)}
-                className={pillClass(isActive)}
-              >
-                {Icon && <Icon className="h-4 w-4" />}
-                {platform.label}
-              </button>
+              <Fragment key={platform.value}>
+                <button
+                  onClick={() => togglePlatform(platform.value)}
+                  className={pillClass(isActive)}
+                >
+                  {Icon && <Icon className="h-4 w-4" />}
+                  {platform.label}
+                </button>
+                {platform.value === 'windows10' && (
+                  <button
+                    onClick={() => togglePlatform('windowsServer')}
+                    aria-pressed={selectedPlatforms.includes('windowsServer')}
+                    className={pillClass(selectedPlatforms.includes('windowsServer'))}
+                  >
+                    <ServerIcon className="h-4 w-4" />
+                    Windows Server
+                  </button>
+                )}
+              </Fragment>
             );
           })}
           {selectedCategory && (
@@ -812,6 +826,11 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
               />
             </label>
           </div>
+          {selectedPlatforms.includes('windowsServer') && (
+            <p className="mt-2 text-fluent-sm text-fluent-text-secondary">
+              Shows changes with recorded Windows Server applicability. Older entries without SKU information may be missing.
+            </p>
+          )}
         </div>
       </section>
 
@@ -1119,6 +1138,7 @@ function ChangeFeedGroupRow({ item, expanded, onToggle, expandedItems, onToggleI
           <span className="mt-1 flex flex-wrap items-center gap-2 text-fluent-sm text-fluent-text-secondary">
             <ActionLabel action={item.action} />
             {item.categoryName && <span>{item.categoryName}</span>}
+            {item.contextLabel && <span className="font-semibold text-fluent-blue">{item.contextLabel}</span>}
             <PlatformBadges platform={item.platform} />
           </span>
         </span>
@@ -1203,7 +1223,7 @@ function ChangeFeedRow({ item, expanded, onToggle }: { item: ChangeFeedItem; exp
           <span className="mt-1 flex flex-wrap items-center gap-2 text-fluent-sm text-fluent-text-secondary">
             <ActionLabel action={item.action} />
             {item.categoryName && <span>{item.categoryName}</span>}
-            {item.contextLabel && <span>{item.contextLabel}</span>}
+            {item.contextLabel && <span className={item.entity === 'setting' ? 'font-semibold text-fluent-blue' : undefined}>{item.contextLabel}</span>}
             <PlatformBadges platform={item.platform} />
           </span>
         </span>
@@ -1377,6 +1397,10 @@ function groupRelatedFeedItems(
       settingId: group.rootId,
       title: rootSetting?.displayName ?? parent?.title ?? source.groupTitle ?? source.title,
       groupTitle: rootSetting?.displayName ?? source.groupTitle,
+      contextLabel: (() => {
+        const labels = new Set(group.members.map((member) => member.contextLabel).filter(Boolean));
+        return labels.size > 1 ? 'Windows Server applicability changed' : [...labels][0];
+      })(),
       platform: group.members.reduce<string | undefined>(
         (platforms, member) => mergePlatformLists(platforms, member.platform),
         undefined,
@@ -1458,6 +1482,7 @@ function longestPrefixId(id: string, has: (candidate: string) => boolean): strin
 
 function hasSameFeedIdentity(a: ChangelogSettingRef, b: ChangelogSettingRef): boolean {
   return (
+    hasWindowsServerApplicability(a) === hasWindowsServerApplicability(b) &&
     a.displayName === b.displayName &&
     a.categoryId === b.categoryId &&
     (a.categoryName ?? '') === (b.categoryName ?? '')
@@ -1487,6 +1512,7 @@ function getEquivalentSettingKey(
     normalizeIdentityText(setting?.name),
     normalizeIdentityDescription(setting?.description),
     normalizeIdentityText(setting?.helpText),
+    String(hasWindowsServerApplicability(ref)),
     fields,
   ].join('\u001f');
 }
@@ -1537,9 +1563,15 @@ function getPlatformKeys(platform?: string): string[] {
       seen.add(key);
       keys.push(key);
     }
+
   });
 
   return keys;
+}
+
+function matchesSelectedPlatforms(item: ChangeFeedItem, selectedPlatforms: string[]): boolean {
+  const keys = getPlatformKeys(item.platform);
+  return selectedPlatforms.some((platform) => platform === 'windowsServer' ? item.windowsServer : keys.includes(platform));
 }
 
 function formatDate(date: string, options: Intl.DateTimeFormatOptions): string {
