@@ -27,6 +27,7 @@ No installation, no sign-in. Data is refreshed automatically every day.
 - Compare any two OIB versions in OIB Changelog to review adds, removals, renames, and value changes.
 - Browse Microsoft's Intune security baseline templates in MS Baselines, with every recommended default resolved.
 - Compare any two versions of a Microsoft security baseline to see which setting defaults were added, removed, or changed.
+- Import a local exported Intune policy based on a known security baseline; it stays in browser memory and can be compared with published versions.
 - Select Windows in the catalog to filter for Enterprise-only settings (not in Pro) or AVD multi-session compatibility. Search, browse categories, and export the filtered settings as CSV or HTML. Platform and compatibility selections are shareable through the page URL; the former report URLs forward to the catalog.
 - Use shareable deep links for categories and individual settings.
 - Navigate comfortably on desktop and mobile with keyboard-friendly UI patterns.
@@ -41,6 +42,8 @@ After generating the catalog with `npm run build-search-index`, run `npm run dev
 Baseline views use content-versioned definition subsets covering current and historical policies, including parent definitions. Catalog categories spanning at least 16 populated shards have subtree bundles; small selections retain individual shards. Failed browser requests are evicted from the shared cache so they can be retried.
 
 Run `npm run check-browser-data` after generation to check definition coverage, category parity, content versions, caching, retries, and staggered shard loading.
+
+Run `npm run check-custom-baseline` to check custom baseline policy validation and nested setting-name resolution.
 
 Search runs in a worker and caches a compact numeric-ID index with its documents in IndexedDB. The cache is replaced when catalog content or the installed FlexSearch version changes; missing, blocked, stale, or invalid caches fall back to rebuilding. Only catalog data is persisted, not search queries. Changes to the indexed fields or tokenization options must also bump the `CACHE_VERSION` format prefix in `src/lib/search.worker.ts`.
 

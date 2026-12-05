@@ -19,6 +19,7 @@ import {
 import { diffBaselineVersions, type BaselineChangeKind } from '@/lib/baseline-diff';
 import { valueText, generateBaselineChangelogCsv, generateBaselineChangelogHtml } from '@/lib/baseline-export';
 import type { SettingDefinition } from '@/lib/types';
+import { CUSTOM_BASELINE_PREFIX, CustomBaselineError, loadCustomBaseline } from '@/lib/export-helper';
 
 const KIND_ORDER: BaselineChangeKind[] = ['added', 'removed', 'changed'];
 
@@ -37,6 +38,7 @@ export default function BaselineChangelogViewer() {
   const [index, setIndex] = useState<BaselineIndex | null>(null);
   const [defsMap, setDefsMap] = useState<Map<string, SettingDefinition>>(new Map());
   const { shards, ensure: ensureShard, hasFailed } = useShards<BaselineShard>('baselines');
+  const [customBaselines, setCustomBaselines] = useState<Map<string, BaselineShard>>(new Map());
   const [baseId, setBaseId] = useState<string | null>(null);
   const [baseVersionId, setBaseVersionId] = useState<string | null>(null);
   const [compareVersionId, setCompareVersionId] = useState<string | null>(null);
@@ -55,7 +57,13 @@ export default function BaselineChangelogViewer() {
         setIndex(idx);
         // Default to the first family with something to compare.
         const first = idx.families.find((f) => f.versions.length >= 2) ?? idx.families[0];
-        if (first) setBaseId(first.baseId);
+        if (first) {
+          setBaseId(first.baseId);
+          const compare = defaultVersion(first) ?? first.versions[0];
+          const base = first.versions.find((version) => version !== compare) ?? compare;
+          setCompareVersionId(compare?.id ?? null);
+          setBaseVersionId(base?.id ?? null);
+        }
       })
       .catch((e) => setError(String(e)));
 
@@ -69,25 +77,14 @@ export default function BaselineChangelogViewer() {
     [index, baseId]
   );
 
-  // Default the two versions when the family changes: previous → active/newest.
-  useEffect(() => {
-    if (!family) return;
-    const v = family.versions; // newest first
-    const compare = defaultVersion(family) ?? v[0];
-    const base = v.find((x) => x !== compare) ?? compare;
-    setCompareVersionId(compare?.id ?? null);
-    setBaseVersionId(base?.id ?? null);
-  }, [family]);
-
-
   // Lazily fetch the two selected shards.
   useEffect(() => {
-    ensureShard(baseVersionId);
-    ensureShard(compareVersionId);
+    if (baseVersionId && !baseVersionId.startsWith(CUSTOM_BASELINE_PREFIX)) ensureShard(baseVersionId);
+    if (compareVersionId && !compareVersionId.startsWith(CUSTOM_BASELINE_PREFIX)) ensureShard(compareVersionId);
   }, [baseVersionId, compareVersionId, ensureShard]);
 
-  const baseShard = baseVersionId ? shards.get(baseVersionId) : undefined;
-  const compareShard = compareVersionId ? shards.get(compareVersionId) : undefined;
+  const baseShard = baseVersionId ? customBaselines.get(baseVersionId) ?? shards.get(baseVersionId) : undefined;
+  const compareShard = compareVersionId ? customBaselines.get(compareVersionId) ?? shards.get(compareVersionId) : undefined;
 
   const diff = useMemo(() => {
     if (!baseShard || !compareShard) return null;
@@ -134,8 +131,71 @@ export default function BaselineChangelogViewer() {
     view.setExpanded(next);
   };
 
-  const versionLabel = (id: string | null) =>
-    family?.versions.find((v) => v.id === id)?.displayVersion ?? '';
+  const chooseFamily = (id: string) => {
+    const selected = index?.families.find((item) => item.baseId === id);
+    if (!selected) return;
+    setBaseId(selected.baseId);
+    const compare = defaultVersion(selected) ?? selected.versions[0];
+    const base = selected.versions.find((version) => version !== compare) ?? compare;
+    setCompareVersionId(compare?.id ?? null);
+    setBaseVersionId(base?.id ?? null);
+  };
+
+  const versionLabel = (id: string | null) => {
+    const version = family?.versions.find((item) => item.id === id);
+    if (version) return version.displayVersion;
+    const custom = id ? customBaselines.get(id) : undefined;
+    return custom ? `${custom.displayName} (${custom.displayVersion})` : '';
+  };
+
+  const chooseVersion = (slot: 'base' | 'compare', id: string | null) => {
+    if (!id) return;
+    const setVersion = slot === 'base' ? setBaseVersionId : setCompareVersionId;
+    if (id !== CUSTOM_BASELINE_PREFIX) {
+      setVersion(id);
+      return;
+    }
+    if (!index) return;
+
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = '.json,application/json';
+    input.onchange = () => {
+      const file = input.files?.item(0);
+      if (!file) return;
+
+      loadCustomBaseline(index, file)
+        .then((baseline) => {
+          setCustomBaselines((previous) =>
+            previous.has(baseline.id) ? previous : new Map(previous).set(baseline.id, baseline)
+          );
+          const importedFamily = index.families.find((item) => item.baseId === baseline.baseId);
+          if (!importedFamily) {
+            alert('The imported baseline family is not available.');
+          } else if (importedFamily.baseId === baseId) {
+            setVersion(baseline.id);
+          } else if (confirm(`This policy is based on ${importedFamily.displayName}. Switch to that baseline?`)) {
+            chooseFamily(importedFamily.baseId);
+            setVersion(baseline.id);
+          }
+        })
+        .catch((reason: unknown) => {
+          alert(reason instanceof CustomBaselineError ? reason.message : String(reason));
+        });
+    };
+    input.click();
+  };
+
+  const versions = [
+    ...(family?.versions.map((version) => ({ id: version.id, label: version.displayVersion })) ?? []),
+    ...[...customBaselines.values()]
+      .filter((baseline) => baseline.baseId === family?.baseId)
+      .map((baseline) => ({
+        id: baseline.id,
+        label: `${baseline.displayName} (${baseline.displayVersion})`,
+      })),
+    { id: CUSTOM_BASELINE_PREFIX, label: 'Import custom JSON...' },
+  ];
 
   const downloadExport = (format: 'html' | 'csv') => {
     if (!diff || !family) return;
@@ -165,7 +225,7 @@ export default function BaselineChangelogViewer() {
           <select
             id="baseline-changelog-family"
             value={baseId ?? ''}
-            onChange={(e) => setBaseId(e.target.value)}
+            onChange={(e) => chooseFamily(e.target.value)}
             className={selectClass}
           >
             {index.families.map((f) => (
@@ -177,14 +237,17 @@ export default function BaselineChangelogViewer() {
         </>
       }
       idPrefix="baseline"
-      versions={family?.versions.map((v) => ({ id: v.id, label: v.displayVersion })) ?? []}
+      versions={versions}
       baseId={baseVersionId}
       compareId={compareVersionId}
-      onBaseChange={setBaseVersionId}
-      onCompareChange={setCompareVersionId}
+      onBaseChange={(id) => chooseVersion('base', id)}
+      onCompareChange={(id) => chooseVersion('compare', id)}
       onExport={downloadExport}
       subject={family?.displayName}
-      loadFailed={hasFailed(baseVersionId) || hasFailed(compareVersionId)}
+      loadFailed={
+        (!!baseVersionId && !baseVersionId.startsWith(CUSTOM_BASELINE_PREFIX) && hasFailed(baseVersionId)) ||
+        (!!compareVersionId && !compareVersionId.startsWith(CUSTOM_BASELINE_PREFIX) && hasFailed(compareVersionId))
+      }
       summary={
         diff && family && {
           heading: `${versionLabel(baseVersionId)} → ${versionLabel(compareVersionId)}`,

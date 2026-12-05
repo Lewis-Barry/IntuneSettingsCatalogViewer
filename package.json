@@ -15,6 +15,7 @@
     "check-oib-diff": "tsx scripts/oib-diff-check.ts",
     "fetch-baselines": "tsx scripts/fetch-baselines.ts",
     "check-baseline-diff": "tsx scripts/baseline-diff-check.ts",
+    "check-custom-baseline": "tsx scripts/custom-baseline-check.ts",
     "generate-changelog": "tsx scripts/generate-changelog.ts",
     "generate-changelog-settings": "tsx scripts/generate-changelog-settings.ts",
     "generate-summaries": "tsx scripts/generate-summaries.ts",
@@ -37,7 +38,8 @@
     "flexsearch": "^0.7.43",
     "next": "^16.4.6",
     "react": "^19.2.8",
-    "react-dom": "^19.2.8"
+    "react-dom": "^19.2.8",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@types/node": "^20.12.0",
