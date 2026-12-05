@@ -31,7 +31,7 @@ Static Next.js 16 (App Router) + TypeScript + TailwindCSS app. Deployed to GitHu
 | `src/app/baseline/` | OpenIntuneBaseline (OIB) policy browser |
 | `src/app/baseline/changelog/` | OIB Changelog — compare any two OIB versions (grouped under "OIB Lookup" hover menu in nav) |
 | `src/app/baselines/` | Microsoft Security Baselines browser — family + version pickers, search, CSV/HTML export (grouped under "MS Baselines" hover menu in nav) |
-| `src/app/baselines/changelog/` | Security Baseline Changelog — compare any two versions of one baseline family |
+| `src/app/baselines/changelog/` | Security Baseline Changelog — compare published versions and locally imported policy JSON from a known baseline family |
 | `src/components/SettingsCatalogBrowser.tsx` | Main container component. Browses the **whole** settings catalog (configuration + compliance, 18,342 settings) with no catalog filter — the classic compliance settings live on their own `/compliance` page instead. The Windows compatibility selector includes Windows Server, backed by `public/windows-server.json`. |
 | `src/components/SettingsList.tsx` | Virtualized list (@tanstack/react-virtual) |
 | `src/components/SearchBar.tsx` | Delegates queries to Web Worker |
@@ -43,7 +43,8 @@ Static Next.js 16 (App Router) + TypeScript + TailwindCSS app. Deployed to GitHu
 | `src/lib/types.ts` | Shared TypeScript types + `hasUsage()` — `settingUsage` is a comma-separated **flag set** (`configuration`, `compliance`, `configuration,compliance`, `configuration,reusableSetting`), so catalog membership is a flag test, never an equality check. Used at build time only, to keep the Windows SKU reports configuration-only. Self-check: `npm run check-usage-filter` |
 | `src/lib/oib-types.ts` | OIB-specific types and helpers |
 | `src/components/BaselineBrowser.tsx` | MS Security Baselines browse UI — mirrors `OIBBrowser`: family/version dropdowns, `BrowserSidebar` category tree, cross-baseline search over active versions, `SettingRow` rows (baseline default highlighted), CSV/HTML export |
-| `src/components/BaselineChangelogViewer.tsx` | MS Security Baseline version compare — mirrors `OIBChangelogViewer`: base/compare selects + swap, stat-tile filters, category-grouped sections with sticky headers, `SettingRow` drilldowns, CSV/HTML export |
+| `src/components/BaselineChangelogViewer.tsx` | MS Security Baseline version compare — published versions and local custom policy imports, with stat-tile filters, category-grouped sections, `SettingRow` drilldowns, CSV/HTML export |
+| `src/lib/export-helper.ts` + `export-schemas.ts` + `custom-baseline-settings.ts` | Validate exported Intune policy JSON and convert nested setting instances into comparable custom baseline shards; imports stay in browser memory |
 | `src/components/VersionDiffView.tsx` | Shared shell for both version-compare pages (pickers + swap, stat-tile filters, search toolbar, `CategorySection`, `ChangeCard`, `ChangeBadge`, `useDiffView` state hook). Each viewer keeps its own loading, diffing and value formatting |
 | `src/components/BrowserParts.tsx` | Shared pieces of the OIB + MS baseline browsers: `FolderSidebarTree`, `SectionHeader`, `BrowserHeader`, `BrowserSearchBar`, loading/empty/error panels |
 | `src/lib/baseline-types.ts` | MS baseline types (index/shard/setting) + helpers, mirrors fetch-baselines.ts output |
@@ -100,6 +101,7 @@ npm run fetch-oib            # Refresh OIB data: current snapshot + per-version 
 npm run check-oib-diff       # Self-check for the OIB version diff engine (src/lib/oib-diff.ts)
 npm run fetch-baselines      # Refresh MS security baseline data (requires Azure credentials in env)
 npm run check-baseline-diff  # Self-check for the baseline diff engine (needs fetched baseline data)
+npm run check-custom-baseline  # Self-check for imported policy validation and child setting names
 npm run check-changelog-export  # Self-check for the changelog CSV/HTML exporters (src/lib/changelog-export.ts)
 npm run check-usage-filter   # Self-check for the configuration/compliance catalog filter (settingUsage flag parsing)
 npm run fetch-compliance-templates  # Rebuild the classic compliance catalog (no credentials needed)
