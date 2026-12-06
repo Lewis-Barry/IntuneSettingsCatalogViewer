@@ -4,11 +4,17 @@ on:
   push:
     branches: [main]
     paths-ignore:
+      - '.github/**'
+      - 'AGENTS.md'
+      - 'appmap.md'
+      - 'CLAUDE.md'
       - 'data/**'
+      - 'docs/**'
+      - 'LICENSE'
+      - 'mcp/**'
+      - 'README.md'
       - 'public/search-index.json'
       - 'public/oib-data.json'
-      - 'LICENSE'
-      - 'README.md'
 
 permissions:
   pages: write

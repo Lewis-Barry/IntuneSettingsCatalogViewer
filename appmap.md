@@ -215,6 +215,15 @@ Data boundaries:
 
 Use `package.json` for the exact refresh/check/build commands.
 
+## GitHub Actions and deployment
+
+- `.github/workflows/deploy-on-push.yml` — builds/deploys GitHub Pages for main-branch pushes that affect the site
+- `.github/workflows/refresh-and-deploy.yml` — scheduled/manual catalog refresh and deployment
+- `.github/workflows/refresh-oib-data.yml` — manual OIB refresh and deployment
+- `.github/workflows/publish-mcp.yml` — publishes the standalone MCP package
+
+The push deploy filters exclude repository documentation, agent instructions, `.github/**`, `mcp/**`, generated data, and data-refresh-only public assets. Keep source under `src/`, `scripts/`, `package.json`, and site-facing files under `public/` outside the exclusion list; MCP-only changes must not trigger a Pages deployment.
+
 ## MCP server
 
 The standalone server is under `mcp/` and must not be treated as a Next.js route.
