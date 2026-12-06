@@ -46,7 +46,6 @@ export default function SettingDetail({ setting, highlightQuery, activeOptionIds
             {setting.applicability.technologies.toUpperCase()}
           </span>
         )}
-
       </div>
 
       {/* Windows editions (SKUs) this setting applies to */}
@@ -57,15 +56,10 @@ export default function SettingDetail({ setting, highlightQuery, activeOptionIds
           </h4>
           <div className="flex items-center gap-1.5 flex-wrap">
             {setting.applicability.windowsSkus.map((sku) => {
-              const isPro = sku === 'windowsProfessional';
               return (
                 <span
                   key={sku}
-                  className={`inline-flex items-center px-2.5 py-1 rounded-md text-fluent-xs font-medium border ${
-                    isPro
-                      ? 'bg-green-50 dark:bg-green-950/30 text-green-700 dark:text-green-300 border-green-200 dark:border-green-800'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-600'
-                  }`}
+                  className="inline-flex items-center px-2.5 py-1 rounded-md text-fluent-xs font-medium border bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-600"
                 >
                   {skuLabel(sku)}
                 </span>

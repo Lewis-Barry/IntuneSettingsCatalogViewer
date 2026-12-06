@@ -123,6 +123,12 @@ npm run check-compliance     # Self-check for the classic compliance catalog (pa
 cd mcp && npm install && npm run check   # MCP server self-check (reads live data from GitHub raw)
 ```
 
+## Validation Scope
+
+- Do not run the full test/build suite for minor front-end-only presentation changes such as layout, styling, spacing, labels, or menu structure.
+- Use the smallest relevant check (for example, a focused component check or local TypeScript/Next validation) unless the change alters application behavior or data logic.
+- Run the appropriate existing `check-*` command or build for changes to state, filtering, search, exports, diffing, data transforms, or other logic.
+
 ## Env Vars
 
 - Data refresh: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`

@@ -6,21 +6,23 @@ import ThemeToggle from './ThemeToggle';
 
 const ITEM_CLASS = 'px-3 py-3 rounded-md text-white/80 hover:text-white hover:bg-white/10 transition-colors text-[15px]';
 
-const LINKS: Array<{ href: string; label: string; prefetch?: false }> = [
-  { href: '/', label: 'Browse' },
-  { href: '/baseline/', label: 'OIB Lookup' },
-  { href: '/baseline/changelog/', label: 'OIB Changelog', prefetch: false },
-  { href: '/baselines/', label: 'MS Baselines' },
-  { href: '/baselines/changelog/', label: 'MS Baselines Changelog', prefetch: false },
-  { href: '/compliance/', label: 'Compliance', prefetch: false },
-  { href: '/changelog/', label: 'Changelog', prefetch: false },
-  { href: '/mcp/', label: 'MCP', prefetch: false },
-  { href: '/about/', label: 'About' },
-];
+const NESTED_ITEM_CLASS = 'px-6 py-2.5 rounded-md text-white/70 hover:text-white hover:bg-white/10 transition-colors text-[14px]';
 
 /** Mobile navigation hamburger menu — rendered only below `md` breakpoint via CSS. */
 export default function MobileNav() {
   const [open, setOpen] = useState(false);
+  const [browseOpen, setBrowseOpen] = useState(false);
+  const [baselinesOpen, setBaselinesOpen] = useState(false);
+  const [oibOpen, setOibOpen] = useState(false);
+  const [msBaselinesOpen, setMsBaselinesOpen] = useState(false);
+
+  const closeMenu = () => setOpen(false);
+
+  const chevron = (expanded: boolean) => (
+    <svg className={`w-4 h-4 transition-transform ${expanded ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+    </svg>
+  );
 
   return (
     <div className="md:hidden">
@@ -46,11 +48,50 @@ export default function MobileNav() {
       {open && (
         <div className="absolute top-14 left-0 right-0 bg-[#1b1b1f] border-t border-white/10 shadow-lg z-50">
           <nav className="flex flex-col py-2 px-4">
-            {LINKS.map(({ href, label, prefetch }) => (
-              <Link key={href} href={href} onClick={() => setOpen(false)} className={ITEM_CLASS} prefetch={prefetch}>
-                {label}
-              </Link>
-            ))}
+            <button type="button" onClick={() => setBrowseOpen(!browseOpen)} className={`${ITEM_CLASS} flex items-center justify-between w-full`} aria-expanded={browseOpen}>
+              Browse
+              {chevron(browseOpen)}
+            </button>
+            {browseOpen && (
+              <div className="flex flex-col">
+                <Link href="/" onClick={closeMenu} className={NESTED_ITEM_CLASS}>Settings Catalog</Link>
+                <Link href="/compliance/" onClick={closeMenu} className={NESTED_ITEM_CLASS} prefetch={false}>Compliance</Link>
+              </div>
+            )}
+
+            <button type="button" onClick={() => setBaselinesOpen(!baselinesOpen)} className={`${ITEM_CLASS} flex items-center justify-between w-full`} aria-expanded={baselinesOpen}>
+              Baselines
+              {chevron(baselinesOpen)}
+            </button>
+            {baselinesOpen && (
+              <div className="flex flex-col">
+                <button type="button" onClick={() => setOibOpen(!oibOpen)} className={`${NESTED_ITEM_CLASS} flex items-center justify-between w-full`} aria-expanded={oibOpen}>
+                  OIB
+                  {chevron(oibOpen)}
+                </button>
+                {oibOpen && (
+                  <div className="flex flex-col">
+                    <Link href="/baseline/" onClick={closeMenu} className={`${NESTED_ITEM_CLASS} pl-9`} prefetch={false}>Lookup</Link>
+                    <Link href="/baseline/changelog/" onClick={closeMenu} className={`${NESTED_ITEM_CLASS} pl-9`} prefetch={false}>Changelog</Link>
+                  </div>
+                )}
+
+                <button type="button" onClick={() => setMsBaselinesOpen(!msBaselinesOpen)} className={`${NESTED_ITEM_CLASS} flex items-center justify-between w-full`} aria-expanded={msBaselinesOpen}>
+                  MS Baselines
+                  {chevron(msBaselinesOpen)}
+                </button>
+                {msBaselinesOpen && (
+                  <div className="flex flex-col">
+                    <Link href="/baselines/" onClick={closeMenu} className={`${NESTED_ITEM_CLASS} pl-9`} prefetch={false}>Lookup</Link>
+                    <Link href="/baselines/changelog/" onClick={closeMenu} className={`${NESTED_ITEM_CLASS} pl-9`} prefetch={false}>Changelog</Link>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <Link href="/changelog/" onClick={closeMenu} className={ITEM_CLASS} prefetch={false}>Changelog</Link>
+            <Link href="/mcp/" onClick={closeMenu} className={ITEM_CLASS} prefetch={false}>MCP</Link>
+            <Link href="/about/" onClick={closeMenu} className={ITEM_CLASS}>About</Link>
             <a
               href="https://github.com/Lewis-Barry/IntuneSettingsCatalogViewer"
               target="_blank"

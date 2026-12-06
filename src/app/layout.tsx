@@ -57,40 +57,70 @@ export default function RootLayout({
 
               {/* Desktop nav */}
               <nav className="hidden md:flex items-center gap-1 text-[14px]">
-                <Link href="/" className="px-3 py-2 rounded-md text-white/80 hover:text-white hover:bg-white/10 transition-colors">
-                  Browse
-                </Link>
-                {/* OIB + MS Security Baselines menus — hover/focus dropdowns */}
-                {[
-                  { label: 'OIB Lookup', href: '/baseline/' },
-                  { label: 'MS Baselines', href: '/baselines/' },
-                ].map(({ label, href }) => (
-                  <div key={href} className="relative group">
-                    <Link
-                      href={href}
-                      className="flex items-center gap-1 px-3 py-2 rounded-md text-white/80 hover:text-white hover:bg-white/10 group-focus-within:bg-white/10 transition-colors"
-                    >
-                      {label}
-                      <svg className="w-3.5 h-3.5 opacity-70" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-                      </svg>
-                    </Link>
-                    {/* pt-1 bridges the gap so the menu doesn't close between trigger and panel */}
-                    <div className="absolute left-0 top-full pt-1 hidden group-hover:block group-focus-within:block z-50 min-w-[11rem]">
-                      <div className="bg-[#1b1b1f] border border-white/10 rounded-md shadow-lg py-1">
-                        <Link href={href} className="block px-3 py-2 text-white/80 hover:text-white hover:bg-white/10 transition-colors">
-                          Lookup
-                        </Link>
-                        <Link href={`${href}changelog/`} className="block px-3 py-2 text-white/80 hover:text-white hover:bg-white/10 transition-colors" prefetch={false}>
-                          Changelog
-                        </Link>
-                      </div>
+                {/* Browse menu */}
+                <div className="relative group">
+                  <Link
+                    href="/"
+                    className="flex items-center gap-1 px-3 py-2 rounded-md text-white/80 hover:text-white hover:bg-white/10 group-focus-within:bg-white/10 transition-colors"
+                  >
+                    Browse
+                    <svg className="w-3.5 h-3.5 opacity-70" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </Link>
+                  <div className="absolute left-0 top-full pt-1 hidden group-hover:block group-focus-within:block z-50 min-w-[11rem]">
+                    <div className="bg-[#1b1b1f] border border-white/10 rounded-md shadow-lg py-1">
+                      <Link href="/" className="block px-3 py-2 text-white/80 hover:text-white hover:bg-white/10 transition-colors">
+                        Settings Catalog
+                      </Link>
+                      <Link href="/compliance/" className="block px-3 py-2 text-white/80 hover:text-white hover:bg-white/10 transition-colors" prefetch={false}>
+                        Compliance
+                      </Link>
                     </div>
                   </div>
-                ))}
-                <Link href="/compliance/" className="px-3 py-2 rounded-md text-white/80 hover:text-white hover:bg-white/10 transition-colors" prefetch={false}>
-                  Compliance
-                </Link>
+                </div>
+
+                {/* Baselines menu with nested OIB and MS Baselines menus */}
+                <div className="relative group/baselines">
+                  <button
+                    type="button"
+                    className="flex items-center gap-1 px-3 py-2 rounded-md text-white/80 hover:text-white hover:bg-white/10 group-focus-within/baselines:bg-white/10 transition-colors"
+                    aria-haspopup="menu"
+                  >
+                    Baselines
+                    <svg className="w-3.5 h-3.5 opacity-70" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                    </svg>
+                  </button>
+                  <div className="absolute left-0 top-full pt-1 hidden group-hover/baselines:block group-focus-within/baselines:block z-50 min-w-[12rem]">
+                    <div className="bg-[#1b1b1f] border border-white/10 rounded-md shadow-lg py-1">
+                      {[
+                        { label: 'OIB', href: '/baseline/' },
+                        { label: 'MS Baselines', href: '/baselines/' },
+                      ].map(({ label, href }) => (
+                        <div key={href} className="relative group/item">
+                          <Link
+                            href={href}
+                            className="flex items-center justify-between px-3 py-2 text-white/80 hover:text-white hover:bg-white/10 group-focus-within/item:bg-white/10 transition-colors"
+                            prefetch={false}
+                          >
+                            {label}
+                            <svg className="w-3.5 h-3.5 opacity-70 -rotate-90" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                            </svg>
+                          </Link>
+                          <div className="absolute left-full top-0 pl-1 hidden group-hover/item:block group-focus-within/item:block min-w-[11rem]">
+                            <div className="bg-[#1b1b1f] border border-white/10 rounded-md shadow-lg py-1">
+                              <Link href={`${href}changelog/`} className="block px-3 py-2 text-white/80 hover:text-white hover:bg-white/10 transition-colors" prefetch={false}>
+                                Changelog
+                              </Link>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
                 <Link href="/changelog/" className="px-3 py-2 rounded-md text-white/80 hover:text-white hover:bg-white/10 transition-colors" prefetch={false}>
                   Changelog
                 </Link>

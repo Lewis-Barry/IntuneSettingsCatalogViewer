@@ -47,8 +47,8 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
   - Theme types and localStorage application
 
 For navbar changes:
-- Desktop navbar links/dropdowns: `src/app/layout.tsx`
-- Mobile navbar: `src/components/MobileNav.tsx`
+- Desktop navbar hierarchy: `src/app/layout.tsx` — Browse contains Settings Catalog and Compliance; OIB and MS Baselines link directly to Lookup, with Changelog as the right-side hover option
+- Mobile navbar hierarchy: `src/components/MobileNav.tsx` — mirrors the Browse and nested Baselines dropdown structure
 - Theme control: `src/components/ThemeToggle.tsx`
 
 ## Settings Catalog browser
@@ -79,6 +79,7 @@ Change targets:
 - **Platform or SKU compatibility filtering:** `src/lib/sku-labels.ts`
 - **Filter counts or lazy category loading:** `src/lib/category-data.ts`, `src/lib/browser-data.ts`
 - **Expandable row layout/details:** `src/components/SettingRow.tsx`, `src/components/SettingDetail.tsx`
+- **Windows edition chips:** `src/components/SettingDetail.tsx` shows recorded editions only in expanded setting rows and changelog details
 - **Virtualized list behavior:** `src/components/SettingsList.tsx`
 - **Category sidebar UI:** `src/components/CategoryTree.tsx`, `src/components/BrowserSidebar.tsx`
 - **Enterprise-only/AVD/Server exports:** `src/lib/pro-exclusive-export.ts`
