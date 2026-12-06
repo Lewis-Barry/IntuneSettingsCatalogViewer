@@ -2,10 +2,12 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import ExportMenu, { downloadTextFile, type ExportFormat } from '@/components/ExportMenu';
 import { basePath } from '@/lib/basePath';
+import { generateCombinedPackCsv, generateCombinedPackHtml } from '@/lib/policy-pack-export';
 import {
   buildCombinedPolicies,
-  findSettingConflicts,
+  findSettingGroups,
   planCombinedPolicies,
   resolveSettingConflicts,
   settingConflictRows,
@@ -29,6 +31,11 @@ type PackVersion = {
 };
 
 type PackGroup = { baseline: string; versions: PackVersion[] };
+type TableKind = 'identical' | 'conflicting' | 'added';
+
+function outputRowKey(rootId: string, rowKey: string): string {
+  return JSON.stringify([rootId, rowKey]);
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
@@ -83,15 +90,18 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
 }) {
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [sources, setSources] = useState<CombinePolicyFile[] | null>(null);
-  const [conflicts, setConflicts] = useState<SettingConflict[]>([]);
+  const [groups, setGroups] = useState<SettingConflict[]>([]);
   const [resolutions, setResolutions] = useState<Record<string, string>>({});
   const [prefix, setPrefix] = useState('');
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [finalPolicies, setFinalPolicies] = useState<ReturnType<typeof buildCombinedPolicies> | null>(null);
   const [policySummary, setPolicySummary] = useState<Array<{ name: string; count: number; sources: string[] }> | null>(null);
+  const [outputRowKeys, setOutputRowKeys] = useState<Set<string> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [moreColumns, setMoreColumns] = useState(false);
-  const tableScrollRef = useRef<HTMLDivElement>(null);
+  const [expanded, setExpanded] = useState<Record<TableKind, boolean>>({ identical: false, conflicting: true, added: false });
+  const [moreColumns, setMoreColumns] = useState<Record<TableKind, boolean>>({ identical: false, conflicting: false, added: false });
+  const tableScrollRefs = useRef<Partial<Record<TableKind, HTMLDivElement | null>>>({});
 
   useEffect(() => {
     return () => {
@@ -107,57 +117,61 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
     [packs, selected]
   );
   const tintByBaseline = new Map(packs.map((pack, index) => [pack.baseline, packTints[index % packTints.length]]));
+  const conflicts = useMemo(() => groups.filter((group) => group.candidates.length > 1), [groups]);
   const policyPlan = useMemo(() => planCombinedPolicies(sources ?? [], prefix), [sources, prefix]);
   const groupBySource = new Map<string, (typeof policyPlan)[number]>(policyPlan.flatMap((group) =>
     group.sources.map((source) => [`${source.directory}/${source.file}`, group] as const)
   ));
   const rowsByConflict = useMemo(
-    () => new Map(conflicts.map((conflict) => [conflict.key, settingConflictRows(conflict)])),
-    [conflicts]
+    () => new Map(groups.map((group) => [group.key, settingConflictRows(group)])),
+    [groups]
   );
   const manualConflicts = conflicts.filter((conflict) =>
     rowsByConflict.get(conflict.key)?.some((row) => row.needsChoice)
   );
-  const conflictRows = conflicts.flatMap((conflict) =>
+  const conflictRows = groups.flatMap((conflict) =>
     (rowsByConflict.get(conflict.key) ?? []).map((row) => ({ conflict, row }))
   );
-  const ownerByConflict = new Map(conflicts.map((conflict) => [
+  const ownerByConflict = new Map(groups.map((conflict) => [
     conflict.key,
     settingConflictOwner(conflict, resolutions),
   ]));
-  const rowsByPolicyArea = new Map<string, typeof conflictRows>();
+  const rowsByKind: Record<TableKind, Map<string, typeof conflictRows>> = {
+    identical: new Map(), conflicting: new Map(), added: new Map(),
+  };
   for (const item of conflictRows) {
+    if (item.row.structural) continue;
+    const kind = item.row.needsChoice ? 'conflicting' : item.row.repeated ? 'identical' : 'added';
+    const rootId = item.conflict.candidates[0].settingDefinitionId;
+    if (kind === 'added' && outputRowKeys && !outputRowKeys.has(outputRowKey(rootId, item.row.key))) continue;
     const area = ownerByConflict.get(item.conflict.key)?.policyArea ??
       item.conflict.candidates[0]?.policyArea ??
       'Other settings';
-    const rootId = item.conflict.candidates[0]?.settingDefinitionId;
-    if (
-      item.row.id === rootId &&
-      item.row.structural &&
-      settingDisplayName(item.row.id, settingDefinitions) === area
-    ) continue;
+    const rowsByPolicyArea = rowsByKind[kind];
     rowsByPolicyArea.set(area, [...(rowsByPolicyArea.get(area) ?? []), item]);
   }
-  const policyAreaGroups = [...rowsByPolicyArea].sort(([a], [b]) => a.localeCompare(b));
   useEffect(() => {
-    const element = tableScrollRef.current;
-    if (!element) return;
-    const update = () => setMoreColumns(element.scrollLeft + element.clientWidth < element.scrollWidth - 1);
-    const observer = new ResizeObserver(update);
-    observer.observe(element);
-    if (element.firstElementChild) observer.observe(element.firstElementChild);
-    element.addEventListener('scroll', update);
+    const cleanups = (Object.keys(expanded) as TableKind[]).flatMap((kind) => {
+      const element = tableScrollRefs.current[kind];
+      if (!element) return [];
+      const update = () => setMoreColumns((current) => ({ ...current, [kind]: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 }));
+      const observer = new ResizeObserver(update);
+      observer.observe(element);
+      if (element.firstElementChild) observer.observe(element.firstElementChild);
+      element.addEventListener('scroll', update);
+      update();
+      return [() => { observer.disconnect(); element.removeEventListener('scroll', update); }];
+    });
     return () => {
-      observer.disconnect();
-      element.removeEventListener('scroll', update);
+      cleanups.forEach((cleanup) => cleanup());
     };
-  }, [conflicts, selectedPacks.length, policyAreaGroups.length]);
+  }, [groups, selectedPacks.length, expanded]);
   const manualRowCount = manualConflicts.reduce(
     (count, conflict) => count + (rowsByConflict.get(conflict.key) ?? []).filter((row) => row.needsChoice).length,
     0
   );
   const identicalRowCount = conflicts.reduce(
-    (count, conflict) => count + (rowsByConflict.get(conflict.key) ?? []).filter((row) => row.repeated && row.identical).length,
+    (count, conflict) => count + (rowsByConflict.get(conflict.key) ?? []).filter((row) => row.repeated && row.identical && !row.structural).length,
     0
   );
   const structuralRowCount = conflicts.reduce(
@@ -172,10 +186,13 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
 
   function resetResults() {
     setSources(null);
-    setConflicts([]);
+    setGroups([]);
     setResolutions({});
     setDownloadUrl(null);
+    setFinalPolicies(null);
     setPolicySummary(null);
+    setOutputRowKeys(null);
+    setExpanded({ identical: false, conflicting: true, added: false });
     setError(null);
   }
 
@@ -190,7 +207,9 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
   function chooseResolution(conflict: SettingConflict, id: string, choice: string) {
     setResolutions((current) => ({ ...current, [settingResolutionKey(conflict, id)]: choice }));
     setDownloadUrl(null);
+    setFinalPolicies(null);
     setPolicySummary(null);
+    setOutputRowKeys(null);
     setError(null);
   }
 
@@ -199,10 +218,10 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
     resetResults();
     try {
       const loaded = (await Promise.all(selectedPacks.map(loadPack))).flat();
-      const found = findSettingConflicts(loaded);
+      const found = findSettingGroups(loaded);
       found.forEach(settingConflictRows);
       setSources(loaded);
-      setConflicts(found);
+      setGroups(found);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -284,13 +303,34 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
       output['manifest.md'] = strToU8(manifest);
 
       const archive = zipSync(output, { level: 6 });
+      const retainedRows = findSettingGroups(result.sources).flatMap((group) =>
+        settingConflictRows(group).map((row) => outputRowKey(group.candidates[0].settingDefinitionId, row.key))
+      );
       setError(null);
+      setFinalPolicies(outputPolicies);
+      setOutputRowKeys(new Set(retainedRows));
       setPolicySummary(outputPolicies.map((policy) => ({
         name: policy.name,
         count: policy.policy.settings.length,
         sources: [...new Set(policy.sources.map((source) => `${source.baseline} (${source.version})`))],
       })));
       setDownloadUrl(URL.createObjectURL(new Blob([archive], { type: 'application/zip' })));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }
+
+  function exportReport(format: ExportFormat) {
+    if (!finalPolicies) return;
+    try {
+      const warnings = selectedPacks.flatMap((pack) => pack.exceptions.map((exception) =>
+        `${pack.baseline} (${pack.version}) — ${exception.id}${exception.parentId ? ` (child of ${exception.parentId})` : ''}: ${exception.reason}`
+      ));
+      const content = format === 'csv'
+        ? generateCombinedPackCsv(finalPolicies, settingDefinitions, warnings)
+        : generateCombinedPackHtml(finalPolicies, settingDefinitions, warnings);
+      downloadTextFile(`combined-policy-pack.${format}`, content, format);
+      setError(null);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
@@ -351,6 +391,11 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
           One or more selected source packs already have conversion exceptions. The combined manifest will retain those warnings; combining does not restore omitted settings.
         </p>
       )}
+      {selectedPacks.length > 1 && selectedPacks.some((pack) => /^Windows 365\b/i.test(pack.baseline)) && (
+        <p className="mt-3 rounded-md border border-amber-500/40 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
+          Review <a href="https://learn.microsoft.com/en-us/windows-365/enterprise/security" target="_blank" rel="noopener noreferrer" className="font-semibold underline">Microsoft Learn’s Windows 365 security guidance</a> before combining packs for Cloud PCs. Some settings are not applicable; for example, BitLocker is not supported as a Cloud PC encryption option.
+        </p>
+      )}
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <button
@@ -361,7 +406,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
         >
           {busy ? 'Analyzing…' : sources ? 'Re-analyze packs' : 'Analyze selected packs'}
         </button>
-        {error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
+        {error && !sources && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
       </div>
 
       {sources && (
@@ -374,7 +419,9 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
             onChange={(event) => {
               setPrefix(event.target.value);
               setDownloadUrl(null);
+              setFinalPolicies(null);
               setPolicySummary(null);
+              setOutputRowKeys(null);
               setError(null);
             }}
             placeholder="e.g. Contoso - Security"
@@ -393,25 +440,52 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
               Choose a value in each differing row. Settings are grouped by policy area; the Output policy column shows where each one will end up.
             </p>
           )}
-          {policyAreaGroups.length > 0 && (
+          {([
+            { kind: 'identical', title: 'Identical settings' },
+            { kind: 'conflicting', title: 'Conflicting values' },
+            { kind: 'added', title: 'Settings being added' },
+          ] as const).map(({ kind, title }) => {
+            const policyAreaGroups = [...rowsByKind[kind]].sort(([a], [b]) => a.localeCompare(b));
+            const count = policyAreaGroups.reduce((total, [, rows]) => total + rows.length, 0);
+            return (
+            <details key={kind} open={expanded[kind]} onToggle={(event) => {
+              const open = event.currentTarget.open;
+              setExpanded((current) => current[kind] === open ? current : { ...current, [kind]: open });
+            }} className="mt-4 rounded-lg border border-fluent-border">
+              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-fluent-text">
+                {title} ({count})
+              </summary>
+              {kind === 'added' && (
+                <p className="px-4 pb-2 text-sm text-fluent-text-secondary">
+                  {outputRowKeys
+                    ? 'Unique settings retained in the finalized pack.'
+                    : 'Unique source settings; nested settings are included only if their parent choice retains them. Finalize to see the retained list.'}
+                </p>
+              )}
+              {expanded[kind] && (count === 0 ? (
+                <p className="px-4 pb-4 text-sm text-fluent-text-secondary">No settings in this section.</p>
+              ) : (
             <>
               <div className="mt-3 flex justify-end">
                 <button
                   type="button"
-                  onClick={() => tableScrollRef.current?.scrollTo({ left: tableScrollRef.current.scrollWidth })}
-                  className={`rounded-md border border-fluent-border bg-fluent-bg-alt px-3 py-1.5 text-sm font-semibold text-fluent-blue hover:underline ${moreColumns ? '' : 'invisible'}`}
+                  onClick={() => {
+                    const element = tableScrollRefs.current[kind];
+                    element?.scrollTo({ left: element.scrollWidth });
+                  }}
+                  className={`rounded-md border border-fluent-border bg-fluent-bg-alt px-3 py-1.5 text-sm font-semibold text-fluent-blue hover:underline ${moreColumns[kind] ? '' : 'invisible'}`}
                 >
                   More columns: show output policy →
                 </button>
               </div>
-            <div ref={tableScrollRef} tabIndex={0} aria-label="Settings comparison, scroll horizontally to see more columns" className="mt-3 overflow-x-auto rounded-lg border border-fluent-border">
+            <div ref={(element) => { tableScrollRefs.current[kind] = element; }} tabIndex={0} aria-label={`${title} comparison, scroll to see more settings and columns`} className="mt-3 max-h-[70dvh] overflow-auto rounded-lg border border-fluent-border">
               <table className="w-full table-fixed border-collapse text-sm" style={{ minWidth: `${560 + selectedPacks.length * 220}px` }}>
                 <colgroup>
                   <col style={{ width: '300px' }} />
                   {selectedPacks.map((pack) => <col key={pack.baseline} style={{ width: '220px' }} />)}
                   <col style={{ width: '260px' }} />
                 </colgroup>
-                <thead className="bg-fluent-bg-alt text-left text-sm text-fluent-text">
+                <thead className="sticky top-0 z-20 bg-fluent-bg-alt text-left text-sm text-fluent-text">
                   <tr>
                     <th scope="col" className="sticky left-0 z-10 border-b border-r border-fluent-border bg-fluent-bg-alt px-3 py-3">Setting</th>
                     {selectedPacks.map((pack) => (
@@ -446,6 +520,11 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                         return (
                           <tr key={`${conflict.key}:${row.key}`} className={`align-top ${unresolved ? 'bg-red-50 dark:bg-[#302022]' : ''}`}>
                         <th scope="row" title={row.id} className={`sticky left-0 z-10 border-r border-fluent-border px-3 py-3 text-left font-medium text-fluent-text ${unresolved ? 'bg-red-50 dark:bg-[#302022]' : 'bg-white dark:bg-[#1c1c1e]'}`} style={{ paddingLeft: `${12 + Math.min(row.depth, 4) * 14}px` }}>
+                          {row.ancestors.length > 0 && (
+                            <span className="mb-1 block text-xs font-normal text-fluent-text-secondary break-words">
+                              {row.ancestors.map((id) => settingDisplayName(id, settingDefinitions)).join(' › ')}
+                            </span>
+                          )}
                           {row.entryLabel ?? settingDisplayName(row.id, settingDefinitions)}
                         </th>
                         {selectedPacks.map((pack) => {
@@ -496,7 +575,10 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
               </table>
             </div>
             </>
-          )}
+              ))}
+            </details>
+            );
+          })}
           {unresolvedRows.length > 0 && (
             <p className="mt-4 text-sm text-amber-700 dark:text-amber-400" role="status">{unresolvedRows.length} setting value(s) still need confirmation.</p>
           )}
@@ -510,6 +592,8 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
               Finalize combined pack
             </button>
             {downloadUrl && <a href={downloadUrl} download="combined-policy-pack.zip" className="text-sm font-semibold text-fluent-blue hover:underline">Download combined ZIP</a>}
+            {finalPolicies && <ExportMenu ariaLabel="Export finalized policies" disabled={false} onExport={exportReport} />}
+            {error && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
           </div>
           {policySummary && (
             <section className="mt-6" aria-labelledby="output-policies-heading">

@@ -47,9 +47,11 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
 - `src/components/PolicyPackGrid.tsx`
   - Version-selectable policy pack cards, detail links and downloads
 - `src/components/PolicyPackCombiner.tsx`
-  - Browser-side ZIP combiner with conflict choices, optional output-name prefix and output-policy summary; grouped compatible containers receive neutral names
+  - Browser-side ZIP combiner with expandable identical/conflicting/unique setting tables, conflict choices, optional output-name prefix, output-policy summary and finalized CSV/HTML report exports
 - `src/lib/policy-pack-combine.ts`
-  - Pure conflict detection, keyed collection entry merging, policy-area grouping, value-source attribution and compatible container planning/building for combining policy pack setting trees; self-check: `npm run check-policy-pack-combine`
+  - Pure setting grouping and conflict detection, keyed collection entry merging, policy-area grouping, value-source attribution and compatible container planning/building for combining policy pack setting trees; self-check: `npm run check-policy-pack-combine`
+- `src/lib/policy-pack-export.ts`
+  - CSV/HTML reports of finalized combined policies, source exceptions and nested settings, sharing existing export styling
 - `src/components/PackVersionSelect.tsx`
   - Version navigation on generated policy pack detail pages
 - `public/policy-pack-icons/`

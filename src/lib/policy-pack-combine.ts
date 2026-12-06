@@ -34,6 +34,7 @@ export type SettingConflictRow = {
   id: string;
   key: string;
   entryLabel?: string;
+  ancestors: string[];
   depth: number;
   instances: Array<unknown | null>;
   matchingValues: boolean[];
@@ -54,7 +55,7 @@ export type CombinedPolicyGroup = {
   sources: CombinePolicyFile[];
 };
 
-type SettingNode = { id: string; depth: number; instance: Record<string, unknown>; key?: string; entryLabel?: string };
+type SettingNode = { id: string; depth: number; instance: Record<string, unknown>; key?: string; entryLabel?: string; ancestors?: string[] };
 type CandidateNode = { key: string; instance: Record<string, unknown> };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -207,39 +208,48 @@ function entryKey(id: string, key: string): string {
   return JSON.stringify([id, key]);
 }
 
-function nodesFor(candidate: SettingCandidate): Map<string, SettingNode> {
+function nodesFor(candidate: SettingCandidate, allowUnkeyedGroups = false): Map<string, SettingNode> {
   const nodes = new Map<string, SettingNode>();
-  function visit(value: unknown, depth: number) {
+  function visit(value: unknown, depth: number, ancestors: string[]) {
     if (Array.isArray(value)) {
-      value.forEach((child) => visit(child, depth));
+      value.forEach((child) => visit(child, depth, ancestors));
       return;
     }
     if (!isRecord(value)) return;
     const id = typeof value.settingDefinitionId === 'string' ? value.settingDefinitionId : null;
-    if (id && !nodes.has(id)) nodes.set(id, { id, depth, instance: value });
+    if (id && !nodes.has(id)) nodes.set(id, { id, depth, instance: value, ancestors });
     if (id && String(value['@odata.type'] ?? '').endsWith('GroupSettingCollectionInstance')) {
       const groups = keyedGroups(value);
       if (groups) {
         for (const [label, group] of groups) {
           const key = entryKey(id, label);
-          nodes.set(key, { id, key, entryLabel: label, depth: depth + 1, instance: group });
+          nodes.set(key, { id, key, entryLabel: label, depth: depth + 1, instance: group, ancestors: [...ancestors, id] });
         }
         return;
       }
       if (Array.isArray(value.groupSettingCollectionValue) && value.groupSettingCollectionValue.length > 1) {
+        if (allowUnkeyedGroups) {
+          value.groupSettingCollectionValue.forEach((group, index) => {
+            if (!isRecord(group)) throw new Error(`Invalid entry in ${id}.`);
+            const label = `Entry ${index + 1}`;
+            const key = entryKey(id, label);
+            nodes.set(key, { id, key, entryLabel: label, depth: depth + 1, instance: group, ancestors: [...ancestors, id] });
+          });
+          return;
+        }
         throw new Error(`Cannot safely compare multiple unkeyed entries in ${id}.`);
       }
     }
     for (const [key, child] of Object.entries(value)) {
-      if (key !== 'settingDefinitionId' && !key.endsWith('TemplateReference')) visit(child, id ? depth + 1 : depth);
+      if (key !== 'settingDefinitionId' && !key.endsWith('TemplateReference')) visit(child, id ? depth + 1 : depth, id ? [...ancestors, id] : ancestors);
     }
   }
-  visit(candidate.settingInstance, 0);
+  visit(candidate.settingInstance, 0, []);
   return nodes;
 }
 
 export function settingConflictRows(conflict: SettingConflict): SettingConflictRow[] {
-  const candidateNodes = conflict.candidates.map(nodesFor);
+  const candidateNodes = conflict.candidates.map((candidate) => nodesFor(candidate, conflict.candidates.length === 1));
   const ids = new Map<string, number>();
   const order: string[] = [];
   candidateNodes.forEach((nodes) => {
@@ -255,7 +265,7 @@ export function settingConflictRows(conflict: SettingConflict): SettingConflictR
       .filter((instance): instance is Record<string, unknown> => !!instance);
     const node = candidateNodes.find((nodes) => nodes.has(key))!.get(key)!;
     const repeated = matching.length > 1;
-    const structural = repeated && matching.every(isStructural);
+    const structural = matching.every(isStructural);
     const identical = repeated && matching.every((instance) => ownValueSignature(instance) === ownValueSignature(matching[0]));
     const instances = candidateNodes.map((nodes) => nodes.get(key)?.instance ?? null);
     const signatures = instances.map((instance) => instance && !isStructural(instance) ? ownValueSignature(instance) : null);
@@ -263,6 +273,7 @@ export function settingConflictRows(conflict: SettingConflict): SettingConflictR
       id: node.id,
       key,
       entryLabel: node.entryLabel,
+      ancestors: node.ancestors ?? [],
       depth: Math.min(...candidateNodes.flatMap((nodes) => nodes.has(key) ? [nodes.get(key)!.depth] : [])),
       instances,
       matchingValues: signatures.map((value) => value !== null && signatures.filter((other) => other === value).length > 1),
@@ -478,7 +489,7 @@ function mergeNode(nodes: CandidateNode[], choices: Map<string, string>): Record
   return output;
 }
 
-export function findSettingConflicts(sources: CombinePolicyFile[]): SettingConflict[] {
+export function findSettingGroups(sources: CombinePolicyFile[]): SettingConflict[] {
   const candidates: Array<SettingCandidate & { ids: Set<string>; signature: string }> = [];
   for (const source of sources) {
     for (const [index, { settingInstance }] of source.policy.settings.entries()) {
@@ -528,7 +539,6 @@ export function findSettingConflicts(sources: CombinePolicyFile[]): SettingConfl
   });
 
   return [...groups.values()]
-    .filter((group) => group.length > 1)
     .map((group) => {
       const counts = new Map<string, number>();
       for (const candidate of group) {
@@ -543,6 +553,10 @@ export function findSettingConflicts(sources: CombinePolicyFile[]): SettingConfl
         identical: group.every((candidate) => candidate.signature === group[0].signature),
       };
     });
+}
+
+export function findSettingConflicts(sources: CombinePolicyFile[]): SettingConflict[] {
+  return findSettingGroups(sources).filter((group) => group.candidates.length > 1);
 }
 
 export function resolveSettingConflicts(

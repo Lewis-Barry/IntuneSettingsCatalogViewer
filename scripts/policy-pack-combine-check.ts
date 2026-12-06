@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { generateCombinedPackCsv, generateCombinedPackHtml } from '../src/lib/policy-pack-export';
 import {
   buildCombinedPolicies,
   findSettingConflicts,
+  findSettingGroups,
   planCombinedPolicies,
   resolveSettingConflicts,
   settingConflictOwner,
@@ -215,8 +217,8 @@ const pathResult = resolveSettingConflicts(differentPaths, [pathConflict], pathD
 assert.deepEqual((pathResult.sources[0].policy.settings[0].settingInstance as ReturnType<typeof paths>).groupSettingCollectionValue,
   [entry('SYSVOL', 'second'), entry('ONLY-A', 'a'), entry('ONLY-B', 'b')]);
 const twoConflicts = [
-  source('a', paths([entry('SYSVOL', 'a'), entry('NETLOGON', 'a')])),
-  source('b', paths([entry('NETLOGON', 'b'), entry('SYSVOL', 'b')])),
+  source('a', paths([entry('SYSVOL', 'keep-sys'), entry('NETLOGON', 'discard-net')])),
+  source('b', paths([entry('NETLOGON', 'keep-net'), entry('SYSVOL', 'discard-sys')])),
 ];
 const twoConflict = findSettingConflicts(twoConflicts)[0];
 const twoRows = settingConflictRows(twoConflict).filter((row) => row.needsChoice);
@@ -227,11 +229,67 @@ const twoDecisions = Object.fromEntries(twoRows.map((row) => [
 ]));
 const twoResult = resolveSettingConflicts(twoConflicts, [twoConflict], twoDecisions);
 assert.deepEqual((twoResult.sources[0].policy.settings[0].settingInstance as ReturnType<typeof paths>).groupSettingCollectionValue,
-  [entry('SYSVOL', 'a'), entry('NETLOGON', 'b')]);
+  [entry('SYSVOL', 'keep-sys'), entry('NETLOGON', 'keep-net')]);
+const reports = buildCombinedPolicies(planCombinedPolicies(twoConflicts, 'Policy <test>'), twoResult.sources);
+const reportDefinitions = {
+  paths: { displayName: 'Paths & rules', options: {} },
+  paths_key: { displayName: 'Name', options: {} },
+  paths_value: { displayName: 'Value', options: {} },
+};
+const reportCsv = generateCombinedPackCsv(reports, reportDefinitions, ['Warning, "<review>"']);
+const reportHtml = generateCombinedPackHtml(reports, reportDefinitions, ['Warning, "<review>"'], new Date('2026-01-01T00:00:00Z'));
+assert.ok(reportCsv.startsWith('\uFEFFOutput policy,'));
+assert.ok(reportCsv.includes('"Warning, ""<review>"""'));
+assert.ok(reportHtml.includes('Warning, &quot;&lt;review&gt;&quot;'));
+assert.ok(reportHtml.includes('Paths &amp; rules'));
+for (const report of [reportCsv, reportHtml]) {
+  assert.ok(report.includes('SYSVOL'));
+  assert.ok(report.includes('NETLOGON'));
+  assert.ok(report.includes('Value'));
+  assert.ok(report.includes('keep-sys'));
+  assert.ok(report.includes('keep-net'));
+  assert.ok(!report.includes('discard-sys'));
+  assert.ok(!report.includes('discard-net'));
+}
+const formulaPolicy = source('a', { '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance', settingDefinitionId: 'formula', simpleSettingValue: { value: '=1+1' } });
+const formulaOutput = buildCombinedPolicies(planCombinedPolicies([formulaPolicy]), [formulaPolicy]);
+assert.ok(generateCombinedPackCsv(formulaOutput, {}, []).includes("'=1+1"));
 const duplicatePaths = [source('a', paths([entry('SYSVOL', 'a'), entry('SYSVOL', 'b')])), source('b', paths([entry('SYSVOL', 'c')]))];
 assert.throws(() => settingConflictRows(findSettingConflicts(duplicatePaths)[0]), /Duplicate entry/);
 const unkeyed = [source('a', paths([{ children: [] }, { children: [] }])), source('b', paths([{ children: [] }]))];
 assert.throws(() => settingConflictRows(findSettingConflicts(unkeyed)[0]), /multiple unkeyed entries/);
 assert.equal(planCombinedPolicies([groupedInputs[0]])[0].name, 'Device - Local Security');
+
+const singleton = findSettingGroups([sources[2]])[0];
+assert.equal(singleton.candidates.length, 1);
+assert.equal(settingConflictRows(singleton)[0].id, 'device_unrelated');
+assert.equal(findSettingConflicts([sources[2]]).length, 0);
+const singleUnkeyed = findSettingGroups([unkeyed[0]])[0];
+assert.deepEqual(settingConflictRows(singleUnkeyed).filter((row) => row.entryLabel).map((row) => row.entryLabel), ['Entry 1', 'Entry 2']);
+const choiceParent = (value: string, child: string) => ({
+  '@odata.type': '#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance',
+  settingDefinitionId: 'parent_choice',
+  choiceSettingValue: { value, children: [
+    { '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance', settingDefinitionId: child, simpleSettingValue: { value: child } },
+  ] },
+});
+const choices = [source('a', choiceParent('on', 'on_child')), source('b', choiceParent('off', 'off_child'))];
+const choiceGroup = findSettingGroups(choices)[0];
+const rowsBefore = settingConflictRows(choiceGroup);
+assert.ok(rowsBefore.some((row) => row.id === 'on_child' && !row.repeated && row.ancestors.includes('parent_choice')));
+assert.ok(rowsBefore.some((row) => row.id === 'off_child' && !row.repeated));
+const selectedParent = { [settingResolutionKey(choiceGroup, 'parent_choice')]: choiceGroup.candidates[0].key };
+const choiceOutput = resolveSettingConflicts(choices, [choiceGroup], selectedParent);
+const rowsAfter = settingConflictRows(findSettingGroups(choiceOutput.sources)[0]);
+assert.ok(rowsAfter.some((row) => row.id === 'on_child'));
+assert.ok(!rowsAfter.some((row) => row.id === 'off_child'));
+const choicePolicies = buildCombinedPolicies(planCombinedPolicies(choices), choiceOutput.sources);
+const choiceDefinitions = { parent_choice: { displayName: 'Parent', options: { on: 'Enabled <yes>' } } };
+const choiceCsv = generateCombinedPackCsv(choicePolicies, choiceDefinitions, []);
+const choiceHtml = generateCombinedPackHtml(choicePolicies, choiceDefinitions, []);
+assert.ok(choiceCsv.includes('Enabled <yes>'));
+assert.ok(choiceHtml.includes('Enabled &lt;yes&gt;'));
+assert.ok(choiceCsv.includes('on_child'));
+assert.ok(!choiceCsv.includes('off_child'));
 
 console.log('Policy pack combine checks passed.');
