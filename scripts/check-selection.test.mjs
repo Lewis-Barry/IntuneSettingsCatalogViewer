@@ -13,13 +13,14 @@ test('selects a check and its transitive dependencies without selecting unrelate
 
 test('recognizes the worker loaded as text and directly changed checks', () => {
   assert.ok(selectChecks(['src/lib/search.worker.ts']).checks.includes('check-search-worker'));
+  assert.ok(selectChecks(['src/lib/policy-pack-combine.ts']).checks.includes('check-policy-pack-combine'));
   assert.deepEqual(selectChecks(['scripts/custom-baseline-check.ts']).checks, ['check-custom-baseline']);
 });
 
 test('selects conservatively for data and build configuration', () => {
-  assert.equal(selectChecks(['data/settings.json']).checks.length, 15);
-  assert.equal(selectChecks(['package-lock.json']).checks.length, 15);
-  assert.equal(selectChecks(['tailwind.config.js']).checks.length, 15);
+  assert.equal(selectChecks(['data/settings.json']).checks.length, 16);
+  assert.equal(selectChecks(['package-lock.json']).checks.length, 16);
+  assert.equal(selectChecks(['tailwind.config.js']).checks.length, 16);
   assert.ok(selectChecks(['baseline-packs/index.json']).checks.includes('check-baseline-pack'));
   assert.equal(selectChecks(['baseline-packs/index.json']).site, true);
   assert.equal(selectChecks(['postcss.config.js']).site, true);

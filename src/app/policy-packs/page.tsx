@@ -1,5 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import Link from 'next/link';
 import type { Metadata } from 'next';
 import PolicyPackGrid, { type PolicyPack } from '@/components/PolicyPackGrid';
 
@@ -45,9 +46,14 @@ export default function PolicyPacksPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-[16px] sm:px-[24px] py-8 sm:py-12">
+      <p className="text-xs font-semibold tracking-[0.12em] uppercase text-fluent-blue">Microsoft security baselines</p>
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-fluent-text">Policy Packs</h1>
+        <Link href="/policy-packs/combine/" className="inline-flex min-h-10 items-center rounded-md bg-[#0078d4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#106ebe]">
+          Deploy multiple packs without conflicts
+        </Link>
+      </div>
       <div className="max-w-3xl">
-        <p className="text-xs font-semibold tracking-[0.12em] uppercase text-fluent-blue">Microsoft security baselines</p>
-        <h1 className="mt-2 text-3xl sm:text-4xl font-semibold tracking-tight text-fluent-text">Policy Packs</h1>
         <p className="mt-4 text-base leading-7 text-fluent-text-secondary">
           Microsoft&apos;s security baselines, broken into manageable Settings Catalog and Endpoint Security policies.
           Download a pack and import its unassigned policies with{' '}

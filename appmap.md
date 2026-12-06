@@ -25,6 +25,7 @@ Use this file to locate code quickly. Paths are relative to the repository root.
 | `/baselines/` | `src/app/baselines/page.tsx` | `src/components/BaselineBrowser.tsx` | Microsoft Security Baselines browser |
 | `/baselines/changelog/` | `src/app/baselines/changelog/page.tsx` | `src/components/BaselineChangelogViewer.tsx` | Compare Microsoft baseline versions or imports |
 | `/policy-packs/` | `src/app/policy-packs/page.tsx` | `src/components/PolicyPackGrid.tsx` | Download generated Microsoft baseline policy packs by version |
+| `/policy-packs/combine/` | `src/app/policy-packs/combine/page.tsx` | `src/components/PolicyPackCombiner.tsx` | Compare selected pack settings in a friendly matrix, resolve conflicting values and download a combined ZIP |
 | `/policy-packs/[directory]/` | `src/app/policy-packs/[directory]/page.tsx` | `src/components/PackVersionSelect.tsx` | Browse a pack version's generated policies, nested settings and configured values |
 | `/mcp/` | `src/app/mcp/page.tsx` | `src/components/McpInstallGuide.tsx` | MCP installation and usage guide |
 | `/about/` | `src/app/about/page.tsx` | Inline in page | Project overview and feature links |
@@ -45,6 +46,10 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
   - Mobile hamburger/menu behavior
 - `src/components/PolicyPackGrid.tsx`
   - Version-selectable policy pack cards, detail links and downloads
+- `src/components/PolicyPackCombiner.tsx`
+  - Browser-side ZIP combiner; `src/lib/policy-pack-combine.ts` groups conflicts by generated policy area, identifies selected value sources and output-policy ownership, and applies per-setting choices
+- `src/lib/policy-pack-combine.ts`
+  - Pure conflict detection, policy-area grouping, value-source attribution and output-policy selection for combining policy pack setting trees; self-check: `npm run check-policy-pack-combine`
 - `src/components/PackVersionSelect.tsx`
   - Version navigation on generated policy pack detail pages
 - `public/policy-pack-icons/`
