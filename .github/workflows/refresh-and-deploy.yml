@@ -99,6 +99,18 @@ jobs:
       - name: Generate per-setting changelog JSON
         run: npx tsx scripts/generate-changelog-settings.ts
 
+      - name: Validate refreshed data
+        run: |
+          npm run check-baseline-diff
+          npm run check-usage-filter
+          npm run check-compliance
+          npm run check-windows-compatibility
+          npm run check-browser-data
+          npm run check-search-worker
+
+      - name: Build site
+        run: npm run build
+
       # ── Commit updated data files back to repo ──
       - name: Commit data updates
         run: |
@@ -119,10 +131,6 @@ jobs:
           git add -f data/changelog-summaries.json 2>/dev/null || true
           git diff --cached --quiet || git commit -m "chore: update settings data $(date -I)"
           git push
-
-      # ── Build the Next.js static site ──
-      - name: Build site
-        run: npm run build
 
       # ── Deploy to GitHub Pages ──
       - name: Setup Pages

@@ -1,0 +1,62 @@
+name: Check pull request
+
+on:
+  pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
+      - 'LICENSE'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Select affected checks
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/check-selection.mjs "$BASE_SHA"
+      - name: Check selection rules
+        if: steps.select.outputs.selection == 'true'
+        run: npm run check-selection
+      - name: Generate browser data
+        if: steps.select.outputs.data_build == 'true'
+        run: npm run build-search-index
+      - name: Run affected checks
+        env:
+          CHECKS: ${{ steps.select.outputs.checks }}
+        run: |
+          for check in $CHECKS; do
+            npm run "$check"
+          done
+      - name: Generate changelog assets
+        if: steps.select.outputs.site == 'true'
+        run: npm run generate-changelog-settings
+      - name: Build site
+        if: steps.select.outputs.site == 'true'
+        run: npm run build
+      - name: Install Chromium
+        if: steps.select.outputs.site == 'true'
+        run: npx playwright install --with-deps chromium
+      - name: Browser smoke tests
+        if: steps.select.outputs.site == 'true'
+        run: npm run check-browser
+      - name: Check MCP
+        if: steps.select.outputs.mcp == 'true'
+        working-directory: mcp
+        run: npm ci && npm run check

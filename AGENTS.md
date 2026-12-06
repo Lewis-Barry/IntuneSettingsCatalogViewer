@@ -120,6 +120,8 @@ npm run check-changelog-export  # Self-check for the changelog CSV/HTML exporter
 npm run check-usage-filter   # Self-check for the configuration/compliance catalog filter (settingUsage flag parsing)
 npm run fetch-compliance-templates  # Rebuild the classic compliance catalog (no credentials needed)
 npm run check-compliance     # Self-check for the classic compliance catalog (parsing, enum values, no tenant data)
+npm run check-selection      # Check the PR test-selection rules
+npm run check-browser        # Smoke tests against out/; requires Python 3 and npx playwright install chromium
 cd mcp && npm install && npm run check   # MCP server self-check (reads live data from GitHub raw)
 ```
 
@@ -128,6 +130,10 @@ cd mcp && npm install && npm run check   # MCP server self-check (reads live dat
 - Do not run the full test/build suite for minor front-end-only presentation changes such as layout, styling, spacing, labels, or menu structure.
 - Use the smallest relevant check (for example, a focused component check or local TypeScript/Next validation) unless the change alters application behavior or data logic.
 - Run the appropriate existing `check-*` command or build for changes to state, filtering, search, exports, diffing, data transforms, or other logic.
+- PR CI selects self-checks by transitive imports; data, generator, dependency and workflow changes select all checks. Site changes also build and run the Chromium smoke tests. Documentation-only PRs skip CI.
+- Before running browser smoke tests locally, generate the search index and changelog assets, then build the static export.
+- Refresh workflows check generated data and build before committing or deploying. The MCP self-check reads live GitHub data, not uncommitted PR data.
+- `check-search-performance` checks correctness and logs timings; it does not enforce a performance threshold.
 
 ## Env Vars
 

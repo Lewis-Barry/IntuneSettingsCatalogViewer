@@ -213,17 +213,21 @@ Data boundaries:
 | `scripts/fetch-oib-data.ts` | Fetch OIB current snapshot and version shards |
 | `scripts/fetch-baselines.ts` | Fetch Microsoft baseline templates into baseline index/shards |
 | `scripts/fetch-compliance-templates.ts` | Rebuild classic compliance reference catalog |
+| `scripts/check-selection.mjs` | Select PR self-checks from changed files and transitive TypeScript imports; data and build configuration changes select all checks |
 
 Use `package.json` for the exact refresh/check/build commands.
 
 ## GitHub Actions and deployment
 
+- `.github/workflows/check-pull-request.yml` — runs affected self-checks on PRs, and builds and smoke-tests the static site for site-affecting changes; MCP changes run its network self-check
 - `.github/workflows/deploy-on-push.yml` — builds/deploys GitHub Pages for main-branch pushes that affect the site
-- `.github/workflows/refresh-and-deploy.yml` — scheduled/manual catalog refresh and deployment
-- `.github/workflows/refresh-oib-data.yml` — manual OIB refresh and deployment
+- `.github/workflows/refresh-and-deploy.yml` — scheduled/manual catalog refresh, data checks, build and deployment
+- `.github/workflows/refresh-oib-data.yml` — manual OIB refresh, data checks, build and deployment
 - `.github/workflows/publish-mcp.yml` — publishes the standalone MCP package
 
-The push deploy filters exclude repository documentation, agent instructions, `.github/**`, `mcp/**`, generated data, and data-refresh-only public assets. Keep source under `src/`, `scripts/`, `package.json`, and site-facing files under `public/` outside the exclusion list; MCP-only changes must not trigger a Pages deployment.
+The push deploy filters exclude repository documentation, agent instructions, `.github/**`, `mcp/**`, test-only files, generated data, and data-refresh-only public assets. Keep application source, generators, `package.json`, and site-facing files under `public/` outside the exclusion list; MCP-only and test-only changes must not trigger a Pages deployment.
+
+`tests/browser/catalog.spec.ts` exercises search, filtering, expansion and category-load failure/retry against the static export. `scripts/check-selection.test.mjs` verifies the PR selection rules.
 
 ## MCP server
 

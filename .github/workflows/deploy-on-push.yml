@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths-ignore:
       - '.github/**'
+      - '.gitignore'
       - 'AGENTS.md'
       - 'appmap.md'
       - 'CLAUDE.md'
@@ -12,7 +13,11 @@ on:
       - 'docs/**'
       - 'LICENSE'
       - 'mcp/**'
+      - 'playwright.config.ts'
       - 'README.md'
+      - 'scripts/*-check.ts*'
+      - 'scripts/check-selection*'
+      - 'tests/**'
       - 'public/search-index.json'
       - 'public/oib-data.json'
 
@@ -62,6 +67,7 @@ jobs:
         run: |
           npm run check-oib-diff
           npm run check-baseline-diff
+          npm run check-custom-baseline
           npm run check-changelog-export
           npm run check-changelog-summary
           npm run check-usage-filter

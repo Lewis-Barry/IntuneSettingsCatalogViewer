@@ -30,6 +30,8 @@
     "fetch-compliance-templates": "tsx scripts/fetch-compliance-templates.ts",
     "check-compliance": "tsx scripts/compliance-check.ts",
     "check-windows-compatibility": "tsx scripts/windows-compatibility-check.ts",
+    "check-browser": "playwright test",
+    "check-selection": "node --test scripts/check-selection.test.mjs",
     "refresh": "npm run fetch-settings && npm run generate-changelog && npm run generate-changelog-settings && npm run build-search-index && npm run fetch-compliance-templates",
     "postinstall": "echo 'Run npm run refresh to fetch settings data'"
   },
@@ -39,9 +41,10 @@
     "next": "^16.4.6",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
-    "zod": "^4.4.3"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@playwright/test": "^1.57.0",
     "@types/node": "^20.12.0",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.5",

@@ -1,0 +1,37 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import ts from 'typescript';
+import { selectChecks } from './check-selection.mjs';
+
+test('selects a check and its transitive dependencies without selecting unrelated checks', () => {
+  const selected = selectChecks(['src/lib/oib-diff.ts']);
+  assert.ok(selected.checks.includes('check-oib-diff'));
+  assert.ok(!selected.checks.includes('check-compliance'));
+  assert.equal(selected.site, true);
+  assert.equal(selected.mcp, true);
+});
+
+test('recognizes the worker loaded as text and directly changed checks', () => {
+  assert.ok(selectChecks(['src/lib/search.worker.ts']).checks.includes('check-search-worker'));
+  assert.deepEqual(selectChecks(['scripts/custom-baseline-check.ts']).checks, ['check-custom-baseline']);
+});
+
+test('selects conservatively for data and build configuration', () => {
+  assert.equal(selectChecks(['data/settings.json']).checks.length, 11);
+  assert.equal(selectChecks(['package-lock.json']).checks.length, 11);
+  assert.equal(selectChecks(['tailwind.config.js']).checks.length, 11);
+  assert.equal(selectChecks(['postcss.config.js']).site, true);
+  assert.equal(selectChecks(['mcp/tools/settings.ts']).mcp, true);
+  assert.equal(selectChecks(['README.md']).site, false);
+  assert.deepEqual(selectChecks(['README.md']).checks, []);
+});
+
+test('selection works before ignored generated manifests exist', () => {
+  const fileExists = ts.sys.fileExists;
+  ts.sys.fileExists = (file) => file.endsWith('-manifest.json') ? false : fileExists(file);
+  try {
+    assert.ok(selectChecks(['src/lib/search.worker.ts']).checks.includes('check-search-worker'));
+  } finally {
+    ts.sys.fileExists = fileExists;
+  }
+});

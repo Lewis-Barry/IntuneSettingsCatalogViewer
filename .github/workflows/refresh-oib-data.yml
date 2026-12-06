@@ -40,15 +40,6 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: npx tsx scripts/fetch-oib-data.ts
 
-      # ── Commit the updated bundle back to the repo ──
-      - name: Commit OIB data
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add -f public/oib-data.json public/oib-versions
-          git diff --cached --quiet || git commit -m "chore: refresh OIB data $(date -I)"
-          git push
-
       # ── Build and deploy the site with the fresh data ──
       - name: Build search index
         run: npx tsx scripts/build-search-index.ts
@@ -57,8 +48,21 @@ jobs:
       - name: Generate per-setting changelog JSON
         run: npx tsx scripts/generate-changelog-settings.ts
 
+      - name: Validate refreshed data
+        run: |
+          npm run check-oib-diff
+          npm run check-browser-data
+
       - name: Build site
         run: npm run build
+
+      - name: Commit OIB data
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -f public/oib-data.json public/oib-versions
+          git diff --cached --quiet || git commit -m "chore: refresh OIB data $(date -I)"
+          git push
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
