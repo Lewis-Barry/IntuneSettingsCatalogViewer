@@ -12,7 +12,7 @@ import PackVersionSelect from '@/components/PackVersionSelect';
 type PackEntry = { baseline: string; version: string; directory: string; included: number };
 type PackReport = {
   templateId: string;
-  policyDetails: Array<{ file: string; type: string; scope: string; note?: string }>;
+  policyDetails: Array<{ file: string; scope: string; note?: string }>;
   exceptions: Array<{ id: string; reason: string; parentId?: string }>;
 };
 
@@ -34,7 +34,7 @@ function SettingTree({ settings }: { settings: BaselineSetting[] }) {
         <li key={`${setting.settingDefinitionId}-${index}`} className="py-2">
           <div className="grid gap-1 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] sm:gap-4">
             <span className="min-w-0 text-sm text-fluent-text break-words">{setting.displayName}</span>
-            {setting.value !== undefined && <span className="min-w-0 text-sm font-semibold text-[#005a9e] dark:text-fluent-blue break-words">{setting.value || '(empty)'}</span>}
+            {setting.value !== undefined && <span className="min-w-0 text-sm font-semibold text-fluent-text break-words">{setting.value || '(empty)'}</span>}
           </div>
           {setting.children?.length ? <div className="mt-1 border-l-2 border-fluent-blue pl-3"><SettingTree settings={setting.children} /></div> : null}
         </li>
@@ -80,14 +80,20 @@ export default async function PolicyPackPage({ params }: { params: Promise<{ dir
           <ul className="mt-2 space-y-2 break-words">{report.exceptions.map((exception) => <li key={`${exception.parentId ?? ''}:${exception.id}`}>{exception.id}: {exception.reason}</li>)}</ul>
         </div>
       )}
-      <h2 className="mt-6 text-lg font-semibold text-[#005a9e] dark:text-fluent-blue">Policies and settings</h2>
+      <h2 className="mt-6 text-lg font-semibold text-fluent-text">Policies and settings</h2>
       <p className="mt-1 text-sm text-fluent-text-secondary">Expand a policy to see its settings and configured values.</p>
       <div className="mt-3 overflow-hidden rounded-lg border border-fluent-border-strong">
         {policies.map((policy) => (
-          <details key={policy.file} className="border-b border-fluent-border-strong last:border-b-0">
-            <summary className="cursor-pointer border-l-4 border-fluent-blue bg-fluent-light-blue px-3 py-2.5 text-fluent-text hover:bg-fluent-bg-alt focus-visible:outline focus-visible:outline-2 focus-visible:outline-fluent-blue">
-              <span className="text-sm font-semibold break-words">{policy.name}</span>
-              <span className="mt-0.5 block pl-4 text-xs text-fluent-text-secondary">{policy.type} · {policy.scope} scope · {policy.settings.length} top-level {policy.settings.length === 1 ? 'setting' : 'settings'}</span>
+          <details key={policy.file} className="group border-b border-fluent-border-strong last:border-b-0">
+            <summary className="flex min-h-11 cursor-pointer list-none items-start gap-3 bg-fluent-bg-alt px-4 py-2.5 text-fluent-text hover:bg-fluent-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fluent-blue [&::-webkit-details-marker]:hidden">
+              <svg aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-fluent-text-secondary transition-transform group-open:rotate-90 motion-reduce:transition-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>
+              <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <span className="min-w-0 text-sm font-semibold break-words">{policy.name}</span>
+                <span className="grid w-full min-w-0 grid-cols-[minmax(0,6rem)_minmax(0,10rem)] gap-x-2 text-xs text-fluent-text-secondary sm:ml-auto sm:w-auto sm:shrink-0">
+                  <span>{policy.scope} scope</span>
+                  <span>{policy.settings.length} top-level {policy.settings.length === 1 ? 'setting' : 'settings'}</span>
+                </span>
+              </span>
             </summary>
             <div className="border-t border-fluent-border-strong bg-fluent-bg px-4 pb-1">
               {policy.note && <p className="pt-3 text-sm text-fluent-text-secondary">{policy.note}</p>}

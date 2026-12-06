@@ -69,11 +69,12 @@ function PackCard({ pack }: { pack: PolicyPack }) {
         </details>
       )}
       <div className="mt-auto pt-5 flex flex-wrap items-end gap-2">
-        <label className="min-w-0 max-w-full flex-[1_0_auto] text-xs font-medium text-fluent-text-secondary">
+        <label className="relative min-w-[min(100%,12rem)] max-w-full flex-[1_1_12rem] text-xs font-medium text-fluent-text-secondary">
           Version{selected === pack.versions[0].directory ? ' · latest' : ''}
-          <select value={selected} onChange={(event) => setSelected(event.target.value)} aria-label={`${info.title} version`} className="mt-1.5 min-h-10 w-full rounded-md border border-fluent-border bg-transparent pl-[8px] pr-[32px] py-2 text-sm text-fluent-text focus:outline-none focus:ring-2 focus:ring-fluent-blue">
+          <select value={selected} onChange={(event) => setSelected(event.target.value)} aria-label={`${info.title} version`} className="mt-1.5 block h-10 w-full appearance-none rounded-md border border-fluent-border bg-transparent pl-[8px] pr-[32px] text-sm text-fluent-text focus:outline-none focus:ring-2 focus:ring-fluent-blue">
             {pack.versions.map((item) => <option key={item.directory} value={item.directory}>{item.version}</option>)}
           </select>
+          <svg aria-hidden="true" className="pointer-events-none absolute bottom-3 right-3 h-4 w-4 text-fluent-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
         </label>
         <a href={`${basePath}/policy-pack-downloads/${version.directory}.zip`} download className="inline-flex min-h-10 shrink-0 items-center gap-2 rounded-md bg-[#0078d4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#106ebe] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue focus-visible:ring-offset-2">
           <svg aria-hidden="true" className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3v12m-4-4 4 4 4-4M4 17v3h16v-3" /></svg>

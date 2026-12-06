@@ -98,3 +98,35 @@ test('version text fits at narrow widths and enlarged text sizes', async ({ page
     }
   }
 });
+
+test('policy pack controls align across each row of cards', async ({ page }) => {
+  for (const width of [320, 768, 1028, 1469]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/policy-packs/');
+    const cards = await page.locator('article').evaluateAll((elements) => elements.map((card) => {
+      const select = card.querySelector('select')!.getBoundingClientRect();
+      const button = card.querySelector('a[download]')!.getBoundingClientRect();
+      return {
+        row: Math.round(card.getBoundingClientRect().top),
+        bottom: Math.round(button.bottom),
+        sideBySide: Math.abs(select.top - button.top) < 1,
+      };
+    }));
+    for (const row of new Set(cards.map((card) => card.row))) {
+      const inRow = cards.filter((card) => card.row === row);
+      expect(new Set(inRow.map((card) => card.bottom)).size).toBe(1);
+      expect(new Set(inRow.map((card) => card.sideBySide)).size).toBe(1);
+    }
+  }
+});
+
+test('policy scopes line up when policy names wrap', async ({ page }) => {
+  for (const width of [320, 768, 1028]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/policy-packs/security-baseline-for-windows-10-and-later-26h2/');
+    const positions = await page.locator('main details summary .grid > span:first-child')
+      .evaluateAll((scopes) => scopes.map((scope) => Math.round(scope.getBoundingClientRect().left)));
+    expect(positions.length).toBeGreaterThan(1);
+    expect(new Set(positions).size).toBe(1);
+  }
+});
