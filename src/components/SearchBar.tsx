@@ -10,6 +10,7 @@ interface SearchBarProps {
   onQueryChange?: (query: string) => void;
   placeholder?: string;
   localSearch?: boolean;
+  categoryIds?: string[];
 }
 
 export default function SearchBar({
@@ -17,6 +18,7 @@ export default function SearchBar({
   onQueryChange,
   placeholder = 'Search for a setting',
   localSearch = false,
+  categoryIds,
 }: SearchBarProps) {
   const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -30,7 +32,7 @@ export default function SearchBar({
     const timer = setTimeout(async () => {
       setIsLoading(true);
       try {
-        const results = await flexSearch(query, 200);
+        const results = await flexSearch(query, 200, categoryIds);
         if (!cancelled && sequence === searchSeqRef.current) onSearchResults?.(results);
       } catch (error) {
         console.error('Search failed:', error);
@@ -42,7 +44,7 @@ export default function SearchBar({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, localSearch, onSearchResults]);
+  }, [query, localSearch, onSearchResults, categoryIds]);
 
   const handleFocus = useCallback(() => {
     if (localSearch) return;

@@ -346,7 +346,7 @@ export default function OIBBrowser() {
     if (!oibData || !deferredQuery.trim()) return null;
     const q = deferredQuery.trim().toLowerCase();
     const hits: SearchHit[] = [];
-    const policies = selectedFolder
+    const policies = selectedNode ? categoryPolicies : selectedFolder
       ? oibData.policies.filter((p) => p.oibFolder === selectedFolder)
       : oibData.policies;
     for (const policy of policies) {
@@ -367,7 +367,7 @@ export default function OIBBrowser() {
       }
     }
     return hits;
-  }, [oibData, defsMap, deferredQuery, selectedFolder]);
+  }, [oibData, defsMap, deferredQuery, selectedFolder, selectedNode, categoryPolicies]);
 
   // ── Export ── (reflects what's on screen: search hits → matching settings only;
   // a selected category → its policies; otherwise everything in the platform filter)
@@ -391,20 +391,17 @@ export default function OIBBrowser() {
   const downloadExport = useCallback(
     (format: 'csv' | 'html') => {
       if (exportEntries.length === 0) return;
-      const scope = selectedNode
-        ? `${selectedNode.folder} ${selectedNode.category}`
-        : searchHits
-          ? `search ${deferredQuery}`
-          : (selectedFolder ?? 'all');
+      const scope = [
+        selectedNode ? `${selectedNode.folder} ${selectedNode.category}` : (selectedFolder ?? 'all'),
+        searchHits ? `search ${deferredQuery}` : '',
+      ].filter(Boolean).join(' ');
       const title = `OIB Baseline — ${
         selectedNode
           ? `${FOLDER_LABELS[selectedNode.folder] ?? selectedNode.folder} › ${selectedNode.category}`
-          : searchHits
-            ? `search "${deferredQuery}"`
-            : selectedFolder
-              ? (FOLDER_LABELS[selectedFolder] ?? selectedFolder)
-              : 'all platforms'
-      }`;
+          : selectedFolder
+            ? (FOLDER_LABELS[selectedFolder] ?? selectedFolder)
+            : 'all platforms'
+      }${searchHits ? ` › search "${deferredQuery}"` : ''}`;
       const content =
         format === 'csv'
           ? generateOIBBrowseCsv(exportEntries, defsMap)
@@ -417,8 +414,7 @@ export default function OIBBrowser() {
   // ── Handlers ──
   const handleSelectCategory = useCallback(
     (folder: string, category: string) => {
-      setSelectedNode({ folder, category });
-      setSearchQuery('');
+      setSelectedNode((previous) => previous?.folder === folder && previous.category === category ? null : { folder, category });
       mainScrollRef.current?.scrollTo({ top: 0 });
       if (!isDesktop) setSidebarOpen(false);
     },

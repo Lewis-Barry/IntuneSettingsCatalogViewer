@@ -45,7 +45,7 @@ function createWorker(cached?: CachedSearchIndex, unavailable = false, data = do
   runInContext(code, context);
   return {
     ensure: () => context.api.ensureIndex(''),
-    search: (query: string, limit = 200): SearchIndexEntry[] => context.api.runSearch(query, limit),
+    search: (query: string, limit = 200, categoryIds?: string[]): SearchIndexEntry[] => context.api.runSearch(query, limit, categoryIds),
     fetches: () => fetches,
     cacheReads: () => cacheReads,
     written,
@@ -99,6 +99,15 @@ async function main() {
   await ranking.ensure();
   assert.equal(JSON.stringify(ranking.search('password').map((setting) => setting.id)), JSON.stringify(['check-4', 'check-3', 'check-2', 'check-1', 'check-0']));
   assert.equal(ranking.search(' , ').length, 0);
+  const scopedDocuments = Array.from({ length: 205 }, (_, i) => ({
+    ...documents[0], id: `scoped-${i}`, displayName: `Password ${i}`, categoryId: i < 204 ? 'other' : 'target',
+  }));
+  const scoped = createWorker(undefined, false, scopedDocuments);
+  await scoped.ensure();
+  assert.equal(scoped.search('password', 1, ['target'])[0]?.id, 'scoped-204');
+  assert.equal(scoped.search('password', 1, ['missing']).length, 0);
+  assert.equal(scoped.search('password', 1).length, 1);
+  await scoped.written;
   await ranking.written;
   console.log('Relevance order: exact, prefix, word, substring, then non-title matches');
 }

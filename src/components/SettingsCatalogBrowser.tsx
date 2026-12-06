@@ -253,12 +253,11 @@ export default function SettingsCatalogBrowser({
       const categoryIds = collectCategoryIds(categoryTree, categoryId);
       const hasMissingSettings = categoryIds.some((id) => !loadedCategoryIdsRef.current.has(id));
 
-      // If data is already cached, swap immediately — no flash possible.
-      if (windowsCompatibility || !hasMissingSettings) {
+      // Searches load only matching settings; browsing loads the whole category.
+      if (windowsCompatibility || searchQuery.trim() || !hasMissingSettings) {
         pendingCategoryIdRef.current = categoryId;
         setSelectedCategoryId(categoryId);
         setSelectedCategoryName(categoryName);
-        setSearchResults(null);
         setLoadingCategoryId(null);
         return;
       }
@@ -281,10 +280,9 @@ export default function SettingsCatalogBrowser({
         }
         setSelectedCategoryId(categoryId);
         setSelectedCategoryName(categoryName);
-        setSearchResults(null);
       });
     },
-    [categoryTree, loadSettingsForCategories, selectedCategoryId, windowsCompatibility]
+    [categoryTree, loadSettingsForCategories, selectedCategoryId, windowsCompatibility, searchQuery]
   );
 
   const handleSearchResults = useCallback((results: SearchIndexEntry[] | null) => {
@@ -294,10 +292,14 @@ export default function SettingsCatalogBrowser({
     // A category still downloading must not replace these results when it lands.
     pendingCategoryIdRef.current = null;
     setLoadingCategoryId(null);
-    setSelectedCategoryId(null);
-    setSelectedCategoryName('');
     void loadSettingsForCategories(results.map((result) => result.categoryId));
   }, [loadSettingsForCategories, windowsCompatibility]);
+
+  useEffect(() => {
+    if (selectedCategoryId && !searchQuery.trim() && !windowsCompatibility) {
+      void loadSettingsForCategories(collectCategoryIds(categoryTree, selectedCategoryId));
+    }
+  }, [selectedCategoryId, searchQuery, windowsCompatibility, categoryTree, loadSettingsForCategories]);
 
   useEffect(() => {
     if (!windowsCompatibility && (selectedPlatforms.length > 0 || deprecatedOnly) && !filterCounts) {
@@ -375,7 +377,7 @@ export default function SettingsCatalogBrowser({
 
   // When browsing a category: flat list of settings
   const categorySettings = useMemo(() => {
-    if (!windowsCompatibility && (searchResults || !selectedCategoryId)) return [];
+    if (!windowsCompatibility && (!selectedCategoryId || searchQuery.trim())) return [];
 
     let settings: SettingDefinition[] = [];
     const categoryIds = selectedCategoryId ? collectCategoryIds(filteredCategoryTree, selectedCategoryId) : Object.keys(settingsByCategory);
@@ -402,7 +404,7 @@ export default function SettingsCatalogBrowser({
     }
 
     return settings;
-  }, [selectedCategoryId, searchResults, settingsByCategory, selectedPlatforms, deprecatedOnly, filteredCategoryTree, windowsCompatibility, deferredSearchQuery]);
+  }, [selectedCategoryId, searchQuery, settingsByCategory, selectedPlatforms, deprecatedOnly, filteredCategoryTree, windowsCompatibility, deferredSearchQuery]);
 
   // When searching: group matched settings by their source category,
   // preserving the relevance order from the search engine so that groups
@@ -472,7 +474,11 @@ export default function SettingsCatalogBrowser({
       (count, byKey) => count + countMatching(byKey, selectedPlatforms, deprecatedOnly)[1], 0);
   }, [selectedPlatforms, deprecatedOnly, filterCounts, totalSettings, windowsCompatibility, filteredCategoryTree]);
 
-  const isSearching = !windowsCompatibility && searchResults !== null && searchResults.length > 0;
+  const isSearching = !windowsCompatibility && !!searchQuery.trim() && !!searchResults?.length;
+  const searchCategoryIds = useMemo(
+    () => selectedCategoryId ? collectCategoryIds(categoryTree, selectedCategoryId) : undefined,
+    [categoryTree, selectedCategoryId],
+  );
 
   const downloadExport = (format: 'csv' | 'html') => {
     if (!categorySettings.length) return;
@@ -532,6 +538,7 @@ export default function SettingsCatalogBrowser({
             onSearchResults={handleSearchResults}
             onQueryChange={setSearchQuery}
             localSearch={!!windowsCompatibility}
+            categoryIds={searchCategoryIds}
           />
         </div>
 
@@ -643,7 +650,7 @@ export default function SettingsCatalogBrowser({
                 />
               ))}
             </div>
-          ) : searchResults?.length === 0 ? (
+          ) : searchQuery.trim() && searchResults?.length === 0 ? (
             <div role="status" className="p-6 text-fluent-base text-fluent-text-secondary">
               No settings match “{searchQuery}”.
             </div>

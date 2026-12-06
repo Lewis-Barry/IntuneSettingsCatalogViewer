@@ -322,9 +322,9 @@ export default function BaselineBrowser() {
   // first search (OIB has all data in one file; baselines are sharded).
   const hasQuery = deferredQuery.trim() !== '';
   useEffect(() => {
-    if (!hasQuery || !index) return;
+    if (!hasQuery || !index || selectedCategory) return;
     for (const f of index.families) ensureShard(defaultVersion(f)?.id);
-  }, [hasQuery, index, ensureShard]);
+  }, [hasQuery, index, ensureShard, selectedCategory]);
 
   const family: BaselineFamily | null = useMemo(
     () => index?.families.find((f) => f.baseId === baseId) ?? null,
@@ -352,8 +352,7 @@ export default function BaselineBrowser() {
 
   const handleSelectCategory = useCallback(
     (_folder: string, category: string) => {
-      setSelectedCategory(category);
-      setSearchQuery('');
+      setSelectedCategory((previous) => previous === category ? null : category);
       mainScrollRef.current?.scrollTo({ top: 0 });
       if (!isDesktop) setSidebarOpen(false);
     },
@@ -392,6 +391,12 @@ export default function BaselineBrowser() {
     if (!hasQuery || !index) return null;
     const q = deferredQuery.trim().toLowerCase();
     const hits: Array<{ family: BaselineFamily; shard: BaselineShard; rows: Row[] }> = [];
+    if (selectedCategory) {
+      if (!family || !shard) return hits;
+      const rows = filterRows(buildRows(categorySettings), q);
+      if (rows.length) hits.push({ family, shard, rows });
+      return hits;
+    }
     for (const f of index.families) {
       const active = defaultVersion(f);
       const activeShard = active ? shards.get(active.id) : undefined;
@@ -400,7 +405,7 @@ export default function BaselineBrowser() {
       if (rows.length > 0) hits.push({ family: f, shard: activeShard, rows });
     }
     return hits;
-  }, [hasQuery, index, shards, deferredQuery]);
+  }, [hasQuery, index, shards, deferredQuery, selectedCategory, family, shard, categorySettings]);
 
   const totalSearchMatches = searchHits?.reduce((n, h) => n + rowCount(h.rows), 0) ?? 0;
 
@@ -421,12 +426,12 @@ export default function BaselineBrowser() {
   const downloadExport = useCallback(
     (format: 'csv' | 'html') => {
       if (exportEntries.length === 0) return;
-      const scope = searchHits
-        ? `search ${deferredQuery}`
-        : `${shard?.displayName} ${shard?.displayVersion}${selectedCategory ? ` ${selectedCategory}` : ''}`;
-      const title = searchHits
-        ? `Microsoft Security Baselines — search "${deferredQuery}"`
-        : `${shard?.displayName} — ${shard?.displayVersion}${selectedCategory ? ` › ${selectedCategory}` : ''}`;
+      const scope = selectedCategory
+        ? `${shard?.displayName} ${shard?.displayVersion} ${selectedCategory}${searchHits ? ` search ${deferredQuery}` : ''}`
+        : searchHits ? `search ${deferredQuery}` : `${shard?.displayName} ${shard?.displayVersion}`;
+      const title = selectedCategory
+        ? `${shard?.displayName} — ${shard?.displayVersion} › ${selectedCategory}${searchHits ? ` › search "${deferredQuery}"` : ''}`
+        : searchHits ? `Microsoft Security Baselines — search "${deferredQuery}"` : `${shard?.displayName} — ${shard?.displayVersion}`;
       const content =
         format === 'csv'
           ? generateBaselineBrowseCsv(exportEntries)

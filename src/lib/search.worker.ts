@@ -5,7 +5,7 @@ import manifest from '../../data/search-index-manifest.json';
 
 type SearchWorkerRequest =
   | { id: number; type: 'ensureIndex'; basePath: string }
-  | { id: number; type: 'search'; basePath: string; query: string; limit: number };
+  | { id: number; type: 'search'; basePath: string; query: string; limit: number; categoryIds?: string[] };
 
 type SearchWorkerResponse =
   | { id: number; type: 'ready' }
@@ -99,9 +99,10 @@ async function ensureIndex(basePath: string): Promise<void> {
   return loadPromise;
 }
 
-function runSearch(query: string, limit: number): SearchIndexEntry[] {
+function runSearch(query: string, limit: number, categoryIds?: string[]): SearchIndexEntry[] {
   if (!index || !query.trim()) return [];
 
+  const categories = categoryIds ? new Set(categoryIds) : null;
   const terms = query.split(',').map((term) => term.trim()).filter(Boolean);
   const fieldPriority: Record<string, number> = {
     displayName: 4,
@@ -112,7 +113,7 @@ function runSearch(query: string, limit: number): SearchIndexEntry[] {
   const fieldScores = new Map<string, number>();
 
   for (const term of terms) {
-    const results = index.search(term, { limit, enrich: false });
+    const results = index.search(term, { limit: categories ? documents.length : limit, enrich: false });
     for (const fieldResult of results) {
       const fieldScore = fieldPriority[fieldResult.field as string] ?? 1;
       for (const documentId of fieldResult.result) {
@@ -137,7 +138,7 @@ function runSearch(query: string, limit: number): SearchIndexEntry[] {
   const matched: SearchIndexEntry[] = [];
   for (const [id] of fieldScores) {
     const doc = documentMap.get(id);
-    if (doc) matched.push(doc);
+    if (doc && (!categories || categories.has(doc.categoryId))) matched.push(doc);
   }
 
   const lowerTerms = terms.map((term) => {
@@ -211,7 +212,7 @@ ctx.onmessage = async (event: MessageEvent<SearchWorkerRequest>) => {
     ctx.postMessage({
       id: request.id,
       type: 'results',
-      results: runSearch(request.query, request.limit),
+      results: runSearch(request.query, request.limit, request.categoryIds),
     } satisfies SearchWorkerResponse);
   } catch (err) {
     ctx.postMessage({

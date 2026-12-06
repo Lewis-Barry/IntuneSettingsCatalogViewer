@@ -19,6 +19,7 @@ No installation, no sign-in. Data is refreshed automatically every day.
 ## Features
 
 - Browse settings by category with a hierarchical tree and setting counts.
+- Search terms stay active when changing categories; select the active category again to search all categories.
 - Search quickly across the catalog with relevance-ranked, client-side results.
 - Filter by platform (Windows, macOS, iOS/iPadOS, Android, Linux, or all).
 - Open dedicated setting pages with detailed metadata and related child settings.
