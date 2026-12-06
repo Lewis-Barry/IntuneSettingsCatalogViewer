@@ -32,8 +32,11 @@ export type SettingConflict = {
 
 export type SettingConflictRow = {
   id: string;
+  key: string;
+  entryLabel?: string;
   depth: number;
   instances: Array<unknown | null>;
+  matchingValues: boolean[];
   repeated: boolean;
   identical: boolean;
   structural: boolean;
@@ -45,7 +48,13 @@ export type SettingDisplayInfo = {
   options: Record<string, string>;
 };
 
-type SettingNode = { id: string; depth: number; instance: Record<string, unknown> };
+export type CombinedPolicyGroup = {
+  name: string;
+  file: string;
+  sources: CombinePolicyFile[];
+};
+
+type SettingNode = { id: string; depth: number; instance: Record<string, unknown>; key?: string; entryLabel?: string };
 type CandidateNode = { key: string; instance: Record<string, unknown> };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -62,6 +71,61 @@ function policyAreaFor(policy: CombinePolicy): string {
     .replace(/^(?:Defender|W365(?: Agents)?) - /i, '')
     .replace(/ - (?:Version )?(?:\d{1,4}H[12]|\d{1,4}|November \d{4})$/i, '')
     .trim() || policy.name;
+}
+
+function policyMetadataKey(policy: CombinePolicy): string {
+  const { name: _name, description: _description, settings: _settings, ...metadata } = policy;
+  return JSON.stringify(Object.entries(metadata).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+function policyScope(policy: CombinePolicy): string | undefined {
+  return /^MS - Win - ([DU]) - /i.exec(policy.name)?.[1]?.toUpperCase();
+}
+
+export function planCombinedPolicies(sources: CombinePolicyFile[], prefix = ''): CombinedPolicyGroup[] {
+  const groups = new Map<string, { area: string; scope: string; sources: CombinePolicyFile[] }>();
+  for (const source of sources) {
+    const scope = policyScope(source.policy);
+    const area = policyAreaFor(source.policy);
+    const metadataKey = policyMetadataKey(source.policy);
+    const key = scope
+      ? JSON.stringify([area.toLowerCase(), scope, metadataKey])
+      : JSON.stringify([source.directory, source.file]);
+    const group = groups.get(key);
+    if (group) group.sources.push(source);
+    else groups.set(key, { area, scope: scope === 'D' ? 'Device' : scope === 'U' ? 'User' : 'Unspecified scope', sources: [source] });
+  }
+
+  const usedNames = new Set<string>();
+  return [...groups.values()]
+    .sort((a, b) => a.scope.localeCompare(b.scope) || a.area.localeCompare(b.area))
+    .map((group) => {
+      const base = [prefix.trim(), group.scope, group.area].filter(Boolean).join(' - ').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/\s+/g, ' ').trim();
+      let name = base;
+      for (let suffix = 2; usedNames.has(name.toLowerCase()); suffix++) name = `${base} (${suffix})`;
+      usedNames.add(name.toLowerCase());
+      return { name, file: `${name}.json`, sources: group.sources };
+    });
+}
+
+export function buildCombinedPolicies(plan: CombinedPolicyGroup[], resolved: CombinePolicyFile[]): Array<CombinedPolicyGroup & { policy: CombinePolicy }> {
+  const bySource = new Map(resolved.map((source) => [`${source.directory}/${source.file}`, source]));
+  return plan.flatMap((group) => {
+    const members = group.sources.map((source) => {
+      const found = bySource.get(`${source.directory}/${source.file}`);
+      if (!found) throw new Error(`Missing resolved policy: ${source.file}`);
+      return found;
+    });
+    const settings = members.flatMap((member) => member.policy.settings);
+    if (!settings.length) return [];
+    const descriptions = [...new Set(members.flatMap((member) =>
+      typeof member.policy.description === 'string' && member.policy.description ? [member.policy.description] : []
+    ))];
+    return [{
+      ...group,
+      policy: { ...members[0].policy, name: group.name, description: descriptions.join('\n'), settings },
+    }];
+  });
 }
 
 function collectNodes(value: unknown, depth = 0, output: SettingNode[] = []): SettingNode[] {
@@ -119,11 +183,58 @@ function isStructural(instance: Record<string, unknown>): boolean {
   return type.endsWith('GroupSettingInstance') || type.endsWith('GroupSettingCollectionInstance');
 }
 
+function keyedGroups(instance: Record<string, unknown>): Map<string, Record<string, unknown>> | null {
+  const groups = instance.groupSettingCollectionValue;
+  if (!Array.isArray(groups) || !groups.length) return null;
+  const result = new Map<string, Record<string, unknown>>();
+  for (const group of groups) {
+    if (!isRecord(group) || !Array.isArray(group.children)) return null;
+    const keys = group.children.filter((child) =>
+      isRecord(child) && typeof child.settingDefinitionId === 'string' &&
+      child.settingDefinitionId.endsWith('_key') && isRecord(child.simpleSettingValue) &&
+      typeof child.simpleSettingValue.value === 'string'
+    );
+    if (keys.length !== 1 || !isRecord(keys[0]) || !isRecord(keys[0].simpleSettingValue)) return null;
+    const key = keys[0].simpleSettingValue.value;
+    if (typeof key !== 'string') return null;
+    if (result.has(key)) throw new Error(`Duplicate entry "${key}" in ${idOf(instance)}.`);
+    result.set(key, group);
+  }
+  return result;
+}
+
+function entryKey(id: string, key: string): string {
+  return JSON.stringify([id, key]);
+}
+
 function nodesFor(candidate: SettingCandidate): Map<string, SettingNode> {
   const nodes = new Map<string, SettingNode>();
-  for (const node of collectNodes(candidate.settingInstance)) {
-    if (!nodes.has(node.id)) nodes.set(node.id, node);
+  function visit(value: unknown, depth: number) {
+    if (Array.isArray(value)) {
+      value.forEach((child) => visit(child, depth));
+      return;
+    }
+    if (!isRecord(value)) return;
+    const id = typeof value.settingDefinitionId === 'string' ? value.settingDefinitionId : null;
+    if (id && !nodes.has(id)) nodes.set(id, { id, depth, instance: value });
+    if (id && String(value['@odata.type'] ?? '').endsWith('GroupSettingCollectionInstance')) {
+      const groups = keyedGroups(value);
+      if (groups) {
+        for (const [label, group] of groups) {
+          const key = entryKey(id, label);
+          nodes.set(key, { id, key, entryLabel: label, depth: depth + 1, instance: group });
+        }
+        return;
+      }
+      if (Array.isArray(value.groupSettingCollectionValue) && value.groupSettingCollectionValue.length > 1) {
+        throw new Error(`Cannot safely compare multiple unkeyed entries in ${id}.`);
+      }
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (key !== 'settingDefinitionId' && !key.endsWith('TemplateReference')) visit(child, id ? depth + 1 : depth);
+    }
   }
+  visit(candidate.settingInstance, 0);
   return nodes;
 }
 
@@ -138,17 +249,23 @@ export function settingConflictRows(conflict: SettingConflict): SettingConflictR
     }
   });
 
-  return order.map((id) => {
+  return order.map((key) => {
     const matching = candidateNodes
-      .map((nodes) => nodes.get(id)?.instance)
+      .map((nodes) => nodes.get(key)?.instance)
       .filter((instance): instance is Record<string, unknown> => !!instance);
+    const node = candidateNodes.find((nodes) => nodes.has(key))!.get(key)!;
     const repeated = matching.length > 1;
     const structural = repeated && matching.every(isStructural);
     const identical = repeated && matching.every((instance) => ownValueSignature(instance) === ownValueSignature(matching[0]));
+    const instances = candidateNodes.map((nodes) => nodes.get(key)?.instance ?? null);
+    const signatures = instances.map((instance) => instance && !isStructural(instance) ? ownValueSignature(instance) : null);
     return {
-      id,
-      depth: Math.min(...candidateNodes.flatMap((nodes) => nodes.has(id) ? [nodes.get(id)!.depth] : [])),
-      instances: candidateNodes.map((nodes) => nodes.get(id)?.instance ?? null),
+      id: node.id,
+      key,
+      entryLabel: node.entryLabel,
+      depth: Math.min(...candidateNodes.flatMap((nodes) => nodes.has(key) ? [nodes.get(key)!.depth] : [])),
+      instances,
+      matchingValues: signatures.map((value) => value !== null && signatures.filter((other) => other === value).length > 1),
       repeated,
       identical,
       structural,
@@ -180,7 +297,7 @@ export function settingConflictValueSource(
   row: SettingConflictRow,
   resolutions: Record<string, string>,
 ): SettingCandidate | null {
-  const selectedKey = row.needsChoice ? resolutions[settingResolutionKey(conflict, row.id)] : undefined;
+  const selectedKey = row.needsChoice ? resolutions[settingResolutionKey(conflict, row.key)] : undefined;
   if (row.needsChoice && !selectedKey) return null;
 
   const index = selectedKey
@@ -197,6 +314,11 @@ export function settingDisplayName(id: string, definitions: Record<string, Setti
 
 export function settingValueText(instance: unknown, definitions: Record<string, SettingDisplayInfo>): string {
   if (!isRecord(instance)) return '—';
+  if (Array.isArray(instance.children)) {
+    return instance.children.filter(isRecord)
+      .map((child) => `${settingDisplayName(idOf(child), definitions)}: ${settingValueText(child, definitions)}`)
+      .join('\n');
+  }
   const id = typeof instance.settingDefinitionId === 'string' ? instance.settingDefinitionId : '';
   const type = String(instance['@odata.type'] ?? '');
   const optionName = (value: unknown) => {
@@ -292,6 +414,28 @@ function mergeNode(nodes: CandidateNode[], choices: Map<string, string>): Record
     output.groupSettingValue = { ...base, children: mergeNodeList(childNodes, choices) };
   } else if (type.endsWith('GroupSettingCollectionInstance')) {
     const chosenGroups = Array.isArray(output.groupSettingCollectionValue) ? output.groupSettingCollectionValue : [];
+    const keyed = nodes.map((node) => keyedGroups(node.instance));
+    if (keyed.some(Boolean)) {
+      if (keyed.some((groups, index) => {
+        const values = nodes[index].instance.groupSettingCollectionValue;
+        return !groups && Array.isArray(values) && values.length > 0;
+      })) {
+        throw new Error(`Cannot safely match entries in ${id}.`);
+      }
+      const entries = new Map<string, Array<{ key: string; group: Record<string, unknown> }>>();
+      nodes.forEach((node, index) => {
+        for (const [label, group] of keyed[index] ?? []) {
+          entries.set(label, [...(entries.get(label) ?? []), { key: node.key, group }]);
+        }
+      });
+      output.groupSettingCollectionValue = [...entries].map(([label, matches]) => {
+        const selected = choices.get(entryKey(id, label));
+        const entry = selected ? matches.find((match) => match.key === selected) : matches[0];
+        if (!entry) throw new Error(`The selected entry for ${label} is not compatible with its parent setting.`);
+        return cloneRecord(entry.group);
+      });
+      return output;
+    }
     output.groupSettingCollectionValue = chosenGroups.map((group, index) => {
       const base = isRecord(group) ? group : {};
       const childNodes = nodes.flatMap((node) => {
@@ -415,12 +559,12 @@ export function resolveSettingConflicts(
     const choices = new Map<string, string>();
     let hasUnresolved = false;
     for (const row of rows.filter((item) => item.repeated)) {
-      const matching = candidateNodes.filter(({ nodes }) => nodes.has(row.id));
+      const matching = candidateNodes.filter(({ nodes }) => nodes.has(row.key));
       let choice: string | undefined;
       if (row.structural || row.identical) {
         choice = matching[0].candidate.key;
       } else {
-        choice = resolutions[settingResolutionKey(conflict, row.id)];
+        choice = resolutions[settingResolutionKey(conflict, row.key)];
         if (!choice) {
           hasUnresolved = true;
           continue;
@@ -429,7 +573,7 @@ export function resolveSettingConflicts(
           throw new Error(`Invalid value selection for ${row.id}`);
         }
       }
-      choices.set(row.id, choice);
+      choices.set(row.key, choice);
     }
     if (hasUnresolved) {
       unresolved.push(conflict);
@@ -440,15 +584,13 @@ export function resolveSettingConflicts(
     if (rootIds.size !== 1) {
       throw new Error('A repeated child setting appears under different parent settings; this overlap cannot be safely merged yet.');
     }
-    const templateFamilies = new Set(conflict.candidates.map((candidate) => {
+    const metadata = new Set(conflict.candidates.map((candidate) => {
       const source = sources.find((item) => item.directory === candidate.key.split('/')[0] && item.file === candidate.file);
-      const template = source?.policy.templateReference;
-      return isRecord(template) && typeof template.templateFamily === 'string'
-        ? template.templateFamily
-        : 'settingsCatalog';
+      if (!source) throw new Error(`Missing source policy for ${candidate.policyName}.`);
+      return JSON.stringify([policyScope(source.policy), policyMetadataKey(source.policy)]);
     }));
-    if (templateFamilies.size > 1) {
-      throw new Error('The overlapping values belong to different Intune policy types and cannot be merged safely.');
+    if (metadata.size > 1) {
+      throw new Error('The overlapping values belong to policies with different scope, platform, technology or template metadata and cannot be merged safely.');
     }
     const owner = settingConflictOwner(conflict, resolutions);
     if (!owner) throw new Error('Could not determine which policy should contain the merged setting.');

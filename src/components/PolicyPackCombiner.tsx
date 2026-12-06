@@ -4,7 +4,9 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { basePath } from '@/lib/basePath';
 import {
+  buildCombinedPolicies,
   findSettingConflicts,
+  planCombinedPolicies,
   resolveSettingConflicts,
   settingConflictRows,
   settingConflictOwner,
@@ -63,14 +65,6 @@ async function loadPack(version: PackVersion): Promise<CombinePolicyFile[]> {
   return policies;
 }
 
-function safeFileName(value: string): string {
-  return value.replace(/[<>:"/\\|?*\x00-\x1f]/g, '-').replace(/\s+/g, ' ').trim();
-}
-
-function outputPolicyName(baseline: string, policyName: string): string {
-  return `${baseline} - ${policyName}`;
-}
-
 const packTints = [
   'bg-blue-100/60 dark:bg-blue-900/30',
   'bg-violet-100/60 dark:bg-violet-900/30',
@@ -91,7 +85,9 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
   const [sources, setSources] = useState<CombinePolicyFile[] | null>(null);
   const [conflicts, setConflicts] = useState<SettingConflict[]>([]);
   const [resolutions, setResolutions] = useState<Record<string, string>>({});
+  const [prefix, setPrefix] = useState('');
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
+  const [policySummary, setPolicySummary] = useState<Array<{ name: string; count: number; sources: string[] }> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [moreColumns, setMoreColumns] = useState(false);
@@ -111,6 +107,10 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
     [packs, selected]
   );
   const tintByBaseline = new Map(packs.map((pack, index) => [pack.baseline, packTints[index % packTints.length]]));
+  const policyPlan = useMemo(() => planCombinedPolicies(sources ?? [], prefix), [sources, prefix]);
+  const groupBySource = new Map<string, (typeof policyPlan)[number]>(policyPlan.flatMap((group) =>
+    group.sources.map((source) => [`${source.directory}/${source.file}`, group] as const)
+  ));
   const rowsByConflict = useMemo(
     () => new Map(conflicts.map((conflict) => [conflict.key, settingConflictRows(conflict)])),
     [conflicts]
@@ -166,7 +166,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
   );
   const unresolvedRows = manualConflicts.flatMap((conflict) =>
     (rowsByConflict.get(conflict.key) ?? []).filter((row) =>
-      row.needsChoice && !resolutions[settingResolutionKey(conflict, row.id)]
+      row.needsChoice && !resolutions[settingResolutionKey(conflict, row.key)]
     )
   );
 
@@ -175,6 +175,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
     setConflicts([]);
     setResolutions({});
     setDownloadUrl(null);
+    setPolicySummary(null);
     setError(null);
   }
 
@@ -189,6 +190,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
   function chooseResolution(conflict: SettingConflict, id: string, choice: string) {
     setResolutions((current) => ({ ...current, [settingResolutionKey(conflict, id)]: choice }));
     setDownloadUrl(null);
+    setPolicySummary(null);
     setError(null);
   }
 
@@ -198,6 +200,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
     try {
       const loaded = (await Promise.all(selectedPacks.map(loadPack))).flat();
       const found = findSettingConflicts(loaded);
+      found.forEach(settingConflictRows);
       setSources(loaded);
       setConflicts(found);
     } catch (reason) {
@@ -214,17 +217,9 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
       if (result.unresolved.length) return;
 
       const output: Record<string, Uint8Array> = {};
-      const outputPolicies: Array<{ file: string; name: string; source: string; count: number }> = [];
-      const ordered = result.sources
-        .flatMap((source) => source.policy.settings.length ? [source] : [])
-        .sort((a, b) => a.baseline.localeCompare(b.baseline) || a.policy.name.localeCompare(b.policy.name) || a.file.localeCompare(b.file));
-      for (const source of ordered) {
-        const name = outputPolicyName(source.baseline, source.policy.name);
-        const file = safeFileName(`${source.directory} - ${source.file}`);
-        if (output[file]) throw new Error(`Duplicate output file name: ${file}`);
-        const policy = { ...source.policy, name };
-        output[file] = strToU8(`${JSON.stringify(policy, null, 2)}\n`);
-        outputPolicies.push({ file, name, source: `${source.baseline} (${source.version})`, count: policy.settings.length });
+      const outputPolicies = buildCombinedPolicies(policyPlan, result.sources);
+      for (const policy of outputPolicies) {
+        output[policy.file] = strToU8(`${JSON.stringify(policy.policy, null, 2)}\n`);
       }
       if (!outputPolicies.length) {
         setError('No policies remain after resolving the overlaps.');
@@ -237,6 +232,8 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
           .map((row) => {
             const owner = settingConflictOwner(conflict, resolutions);
             if (!owner) throw new Error(`Could not determine which policy should contain ${row.id}.`);
+            const group = groupBySource.get(owner.key.slice(0, owner.key.lastIndexOf(':')));
+            if (!group) throw new Error(`Could not determine the output policy for ${row.id}.`);
             const candidate = settingConflictValueSource(conflict, row, resolutions);
             if (!candidate) throw new Error(`Could not determine which source supplies ${row.id}.`);
             const resolution = row.structural
@@ -244,7 +241,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
               : row.identical
                 ? 'identical values; deduplicated'
                 : `kept ${candidate.baseline} · ${candidate.version}`;
-            return `- ${settingDisplayName(row.id, settingDefinitions)} (\`${row.id}\`): ${resolution}; value from: ${candidate.baseline} - ${candidate.policyName}; output policy: ${outputPolicyName(owner.baseline, owner.policyName)}`;
+            return `- ${settingDisplayName(row.id, settingDefinitions)}${row.entryLabel ? ` — ${row.entryLabel}` : ''} (\`${row.id}\`): ${resolution}; value from: ${candidate.baseline} - ${candidate.policyName}; output policy: ${group.name}`;
           })
       );
       const sourceExceptionLines = selectedPacks.flatMap((pack) => pack.exceptions.map((exception) =>
@@ -261,6 +258,12 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
         '',
         ...(sourceExceptionLines.length ? sourceExceptionLines : ['None.']),
         '',
+        '## Source policy descriptions',
+        '',
+        ...sources.flatMap((source) => typeof source.policy.description === 'string' && source.policy.description
+          ? [`- ${source.baseline} (${source.version}) — ${source.policy.name}: ${source.policy.description}`]
+          : []),
+        '',
         '## Overlap resolutions',
         '',
         ...(resolutionLines.length ? resolutionLines : ['No repeated setting definition IDs found.']),
@@ -270,15 +273,23 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
         '',
         '## Policies',
         '',
-        ...outputPolicies.map((policy) => `- \`${policy.file}\` — ${policy.name}; ${policy.source}; ${policy.count} settings`),
+        ...outputPolicies.flatMap((policy) => [
+          `- \`${policy.file}\` — ${policy.name}; ${policy.policy.settings.length} top-level settings`,
+          ...policy.sources.map((source) => `  - Grouped from: ${source.baseline} (${source.version}): ${source.policy.name}`),
+        ]),
         '',
-        'Policies remain separate Intune containers. Review assignments, scope, platform, source exceptions and policy applicability before deployment.',
+        'Each file is an Intune policy container. Compatible source policies are grouped by area and scope; some grouped sources may have no remaining settings after deduplication. Review assignments, scope, platform, source exceptions and policy applicability before deployment.',
         '',
       ].join('\n');
       output['manifest.md'] = strToU8(manifest);
 
       const archive = zipSync(output, { level: 6 });
       setError(null);
+      setPolicySummary(outputPolicies.map((policy) => ({
+        name: policy.name,
+        count: policy.policy.settings.length,
+        sources: [...new Set(policy.sources.map((source) => `${source.baseline} (${source.version})`))],
+      })));
       setDownloadUrl(URL.createObjectURL(new Blob([archive], { type: 'application/zip' })));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
@@ -292,6 +303,8 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
         <p className="text-xs font-semibold tracking-[0.12em] uppercase text-fluent-blue">Policy Packs</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight text-fluent-text">Combine packs</h1>
         <p className="mt-3 text-sm leading-6 text-fluent-text-secondary">
+          Use this tool to combine policies you intend to target to the same devices or users.
+          {' '}
           Select one version per pack, compare overlapping settings, and confirm a value for each conflict.
           Identical values are deduplicated automatically.
         </p>
@@ -353,6 +366,21 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
 
       {sources && (
         <section className="mt-8" aria-labelledby="overlaps-heading">
+          <label htmlFor="policy-prefix" className="block text-sm font-semibold text-fluent-text">Output policy name prefix (optional)</label>
+          <input
+            id="policy-prefix"
+            type="text"
+            value={prefix}
+            onChange={(event) => {
+              setPrefix(event.target.value);
+              setDownloadUrl(null);
+              setPolicySummary(null);
+              setError(null);
+            }}
+            placeholder="e.g. Contoso - Security"
+            className="mt-2 w-full max-w-md rounded-md border border-fluent-border bg-transparent px-3 py-2 text-sm text-fluent-text"
+          />
+          <p className="mt-1 mb-6 text-sm text-fluent-text-secondary">The prefix appears before the scope and policy area.</p>
           <h2 id="overlaps-heading" className="text-xl font-semibold text-fluent-text">
             {manualConflicts.length
               ? `${manualRowCount} setting value${manualRowCount === 1 ? '' : 's'} need confirmation`
@@ -403,43 +431,44 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                         </th>
                       </tr>
                       {rows.map(({ conflict, row }) => {
-                        const resolutionKey = settingResolutionKey(conflict, row.id);
+                        const resolutionKey = settingResolutionKey(conflict, row.key);
                         const chosen = resolutions[resolutionKey];
                         const unresolved = row.needsChoice && !chosen;
                         const owner = ownerByConflict.get(conflict.key);
+                        const outputGroup = owner && groupBySource.get(owner.key.slice(0, owner.key.lastIndexOf(':')));
                         const rootId = conflict.candidates[0]?.settingDefinitionId;
                         const rootRow = (rowsByConflict.get(conflict.key) ?? []).find((item) => item.id === rootId);
-                        const destination = owner
-                          ? outputPolicyName(owner.baseline, owner.policyName)
+                        const destination = outputGroup
+                          ? outputGroup.name
                           : rootRow?.needsChoice
                             ? 'Choose a root value'
                             : 'Unavailable';
                         return (
-                          <tr key={`${conflict.key}:${row.id}`} className={`align-top ${unresolved ? 'bg-red-50 dark:bg-[#302022]' : ''}`}>
+                          <tr key={`${conflict.key}:${row.key}`} className={`align-top ${unresolved ? 'bg-red-50 dark:bg-[#302022]' : ''}`}>
                         <th scope="row" title={row.id} className={`sticky left-0 z-10 border-r border-fluent-border px-3 py-3 text-left font-medium text-fluent-text ${unresolved ? 'bg-red-50 dark:bg-[#302022]' : 'bg-white dark:bg-[#1c1c1e]'}`} style={{ paddingLeft: `${12 + Math.min(row.depth, 4) * 14}px` }}>
-                          {settingDisplayName(row.id, settingDefinitions)}
+                          {row.entryLabel ?? settingDisplayName(row.id, settingDefinitions)}
                         </th>
                         {selectedPacks.map((pack) => {
                           const values = conflict.candidates.flatMap((candidate, candidateIndex) => {
                             const instance = row.instances[candidateIndex];
                             return candidate.baseline === pack.baseline && instance !== null && instance !== undefined
-                              ? [{ candidate, instance }]
+                              ? [{ candidate, instance, matches: row.matchingValues[candidateIndex] }]
                               : [];
                           });
                           return (
                             <td key={pack.baseline} className="px-3 py-3 text-fluent-text">
                               {values.length ? (
-                                <div className="flex flex-col items-start gap-3">
-                                  {values.map(({ candidate, instance }) => {
+                                <div className="flex min-w-0 flex-col items-start gap-3">
+                                  {values.map(({ candidate, instance, matches }) => {
                                     const isChosen = chosen === candidate.key;
                                     return (
-                                      <div key={candidate.key} className="flex flex-col items-start gap-2">
-                                        <span className="break-words">{settingValueText(instance, settingDefinitions)}</span>
+                                      <div key={candidate.key} className="flex w-full min-w-0 flex-col items-start gap-2">
+                                        <span className={`w-full whitespace-pre-wrap break-all ${matches ? 'text-green-700 dark:text-green-400' : ''}`}>{settingValueText(instance, settingDefinitions)}</span>
                                         {row.needsChoice && (
                                           <button
                                             type="button"
                                             aria-pressed={isChosen}
-                                            onClick={() => chooseResolution(conflict, row.id, candidate.key)}
+                                            onClick={() => chooseResolution(conflict, row.key, candidate.key)}
                                             className={`min-h-8 rounded-md border px-2.5 py-1 text-xs font-semibold ${isChosen ? 'border-green-600 bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-300' : 'border-fluent-border text-fluent-blue hover:bg-fluent-bg-alt'}`}
                                           >
                                             {isChosen ? 'Selected' : 'Use this value'}
@@ -454,8 +483,8 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                           );
                         })}
                         <td className="px-3 py-3 text-sm text-fluent-text-secondary break-words">
-                          {owner ? (
-                            <span className={`inline-block rounded-md px-2 py-1 ${tintByBaseline.get(owner.baseline)}`}>{destination}</span>
+                          {owner && outputGroup ? (
+                            <span className={`inline-block rounded-md px-2 py-1 ${new Set(outputGroup.sources.map((source) => source.baseline)).size === 1 ? tintByBaseline.get(owner.baseline) : 'bg-fluent-bg-alt'}`}>{destination}</span>
                           ) : destination}
                         </td>
                           </tr>
@@ -482,6 +511,27 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
             </button>
             {downloadUrl && <a href={downloadUrl} download="combined-policy-pack.zip" className="text-sm font-semibold text-fluent-blue hover:underline">Download combined ZIP</a>}
           </div>
+          {policySummary && (
+            <section className="mt-6" aria-labelledby="output-policies-heading">
+              <h3 id="output-policies-heading" className="text-lg font-semibold text-fluent-text">
+                Output policies ({policySummary.length})
+              </h3>
+              <p className="mt-1 text-sm text-fluent-text-secondary">
+                Compatible policies in the same area and scope are combined. Counts are top-level settings; grouped source packs may include policies emptied by deduplication.
+              </p>
+              <ul className="mt-3 divide-y divide-fluent-border rounded-lg border border-fluent-border">
+                {policySummary.map((policy) => (
+                  <li key={policy.name} className="px-4 py-3 text-sm">
+                    <div className="flex flex-wrap justify-between gap-2 font-medium text-fluent-text">
+                      <span>{policy.name}</span>
+                      <span>{policy.count} settings</span>
+                    </div>
+                    <p className="mt-1 text-fluent-text-secondary">Grouped from: {policy.sources.join(' · ')}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </section>
       )}
     </div>

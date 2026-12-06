@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {
+  buildCombinedPolicies,
   findSettingConflicts,
+  planCombinedPolicies,
   resolveSettingConflicts,
   settingConflictOwner,
   settingConflictRows,
@@ -45,6 +47,16 @@ assert.equal(settingConflictOwner(conflicts[0], {})?.baseline, 'pack-a');
 const firstChildRow = settingConflictRows(conflicts[0]).find((row) => row.id === firstChildId);
 assert.ok(firstChildRow);
 assert.equal(settingConflictValueSource(conflicts[0], firstChildRow, {}), null);
+assert.deepEqual(firstChildRow.matchingValues, [false, false]);
+
+const partialMatches = findSettingConflicts([
+  source('pack-a', shared('on', 'off', 'device_only')),
+  source('pack-b', shared('off', 'off', 'device_only')),
+  source('pack-c', shared('on', 'off', 'device_only')),
+])[0];
+const partialRows = settingConflictRows(partialMatches);
+assert.deepEqual(partialRows.find((row) => row.id === firstChildId)?.matchingValues, [true, false, true]);
+assert.deepEqual(partialRows.find((row) => row.id === parentId)?.matchingValues, [false, false, false]);
 
 const resolutions = {
   [settingResolutionKey(conflicts[0], firstChildId)]: conflicts[0].candidates[1].key,
@@ -107,5 +119,119 @@ assert.equal(
   settingConflictOwner(rootConflict, { [settingResolutionKey(rootConflict, parentId)]: rootConflict.candidates[1].key })?.baseline,
   'pack-b'
 );
+
+const groupedInputs: CombinePolicyFile[] = [
+  { ...source('a', { settingDefinitionId: 'one' }), policy: { name: 'MS - Win - D - Local Security - 26H2', description: 'First source', platforms: 'windows10', technologies: 'mdm', settings: [{ settingInstance: { settingDefinitionId: 'one' } }] } },
+  { ...source('b', { settingDefinitionId: 'two' }), policy: { name: 'MS - Win - D - W365 - Local Security - 24H1', description: 'Second source warning', platforms: 'windows10', technologies: 'mdm', settings: [{ settingInstance: { settingDefinitionId: 'two' } }] } },
+  { ...source('c', { settingDefinitionId: 'three' }), policy: { name: 'MS - Win - U - Local Security - 24H1', platforms: 'windows10', technologies: 'mdm', settings: [{ settingInstance: { settingDefinitionId: 'three' } }] } },
+  { ...source('d', { settingDefinitionId: 'four' }), policy: { name: 'MS - Win - D - Local Security - 24H1', platforms: 'windows10', technologies: 'mdm', templateReference: { templateId: 'different' }, settings: [{ settingInstance: { settingDefinitionId: 'four' } }] } },
+];
+const plan = planCombinedPolicies(groupedInputs, 'Contoso');
+const grouped = buildCombinedPolicies(plan, groupedInputs);
+assert.equal(grouped.length, 3);
+const merged = grouped.find((group) => group.sources.length === 2);
+assert.ok(merged);
+assert.equal(merged.name, 'Contoso - Device - Local Security');
+assert.equal(merged.policy.settings.length, 2);
+assert.equal(merged.policy.description, 'First source\nSecond source warning');
+assert.ok(grouped.some((group) => group.name === 'Contoso - User - Local Security'));
+assert.ok(grouped.some((group) => group.name === 'Contoso - Device - Local Security (2)'));
+assert.equal(buildCombinedPolicies(plan, groupedInputs.map((item) => item.directory === 'a'
+  ? { ...item, policy: { ...item.policy, settings: [] } }
+  : item)).find((group) => group.name === merged.name)?.policy.settings.length, 1);
+assert.equal(buildCombinedPolicies(plan, groupedInputs.map((item) => ({
+  ...item, policy: { ...item.policy, settings: [] },
+}))).length, 0);
+
+for (const metadata of [
+  { platforms: 'other' },
+  { technologies: 'other' },
+  { templateReference: { templateId: 'other' } },
+]) {
+  const different = [
+    groupedInputs[0],
+    { ...groupedInputs[1], policy: { ...groupedInputs[1].policy, ...metadata } },
+  ];
+  assert.equal(planCombinedPolicies(different).length, 2);
+}
+const unknownScope = [
+  source('unknown-a', { settingDefinitionId: 'a' }),
+  source('unknown-b', { settingDefinitionId: 'b' }),
+].map((item) => ({ ...item, policy: { ...item.policy, name: 'Unrecognised policy' } }));
+assert.equal(planCombinedPolicies(unknownScope).length, 2);
+const collision = planCombinedPolicies([
+  { ...groupedInputs[0], policy: { ...groupedInputs[0].policy, name: 'MS - Win - D - A/B - 26H2' } },
+  { ...groupedInputs[1], policy: { ...groupedInputs[1].policy, name: 'MS - Win - D - A:B - 26H2' } },
+]);
+assert.equal(new Set(collision.map((group) => group.file.toLowerCase())).size, 2);
+
+const differentTemplate = [
+  source('pack-a', shared('on', 'off', 'same')),
+  { ...source('pack-b', shared('on', 'off', 'same')), policy: {
+    ...source('pack-b', shared('on', 'off', 'same')).policy,
+    templateReference: { templateId: 'different' },
+  } },
+];
+assert.throws(
+  () => resolveSettingConflicts(differentTemplate, findSettingConflicts(differentTemplate), {}),
+  /different scope, platform, technology or template metadata/
+);
+const differentScope = [
+  policySource('pack-a', 'MS - Win - D - Local Security - 26H2'),
+  policySource('pack-b', 'MS - Win - U - Local Security - 26H2'),
+];
+assert.throws(
+  () => resolveSettingConflicts(differentScope, findSettingConflicts(differentScope), {}),
+  /different scope/
+);
+
+const entry = (key: string, value: string) => ({
+  children: [
+    { '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance', settingDefinitionId: 'paths_key', simpleSettingValue: { value: key } },
+    { '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance', settingDefinitionId: 'paths_value', simpleSettingValue: { value } },
+  ],
+});
+const paths = (entries: ReturnType<typeof entry>[]) => ({
+  '@odata.type': '#microsoft.graph.deviceManagementConfigurationGroupSettingCollectionInstance',
+  settingDefinitionId: 'paths',
+  groupSettingCollectionValue: entries,
+});
+const reversed = [source('a', paths([entry('SYSVOL', 'secure'), entry('NETLOGON', 'secure')])), source('b', paths([entry('NETLOGON', 'secure'), entry('SYSVOL', 'secure')]))];
+const reversedConflict = findSettingConflicts(reversed)[0];
+assert.equal(settingConflictRows(reversedConflict).filter((row) => row.needsChoice).length, 0);
+const reversedResult = resolveSettingConflicts(reversed, [reversedConflict], {});
+assert.deepEqual((reversedResult.sources[0].policy.settings[0].settingInstance as ReturnType<typeof paths>).groupSettingCollectionValue,
+  [entry('SYSVOL', 'secure'), entry('NETLOGON', 'secure')]);
+
+const differentPaths = [
+  source('a', paths([entry('SYSVOL', 'first'), entry('ONLY-A', 'a')])),
+  source('b', paths([entry('SYSVOL', 'second'), entry('ONLY-B', 'b')])),
+];
+const pathConflict = findSettingConflicts(differentPaths)[0];
+const pathRow = settingConflictRows(pathConflict).find((row) => row.entryLabel === 'SYSVOL');
+assert.ok(pathRow?.needsChoice);
+const pathDecisions = { [settingResolutionKey(pathConflict, pathRow.key)]: pathConflict.candidates[1].key };
+const pathResult = resolveSettingConflicts(differentPaths, [pathConflict], pathDecisions);
+assert.deepEqual((pathResult.sources[0].policy.settings[0].settingInstance as ReturnType<typeof paths>).groupSettingCollectionValue,
+  [entry('SYSVOL', 'second'), entry('ONLY-A', 'a'), entry('ONLY-B', 'b')]);
+const twoConflicts = [
+  source('a', paths([entry('SYSVOL', 'a'), entry('NETLOGON', 'a')])),
+  source('b', paths([entry('NETLOGON', 'b'), entry('SYSVOL', 'b')])),
+];
+const twoConflict = findSettingConflicts(twoConflicts)[0];
+const twoRows = settingConflictRows(twoConflict).filter((row) => row.needsChoice);
+assert.equal(twoRows.length, 2);
+const twoDecisions = Object.fromEntries(twoRows.map((row) => [
+  settingResolutionKey(twoConflict, row.key),
+  twoConflict.candidates[row.entryLabel === 'SYSVOL' ? 0 : 1].key,
+]));
+const twoResult = resolveSettingConflicts(twoConflicts, [twoConflict], twoDecisions);
+assert.deepEqual((twoResult.sources[0].policy.settings[0].settingInstance as ReturnType<typeof paths>).groupSettingCollectionValue,
+  [entry('SYSVOL', 'a'), entry('NETLOGON', 'b')]);
+const duplicatePaths = [source('a', paths([entry('SYSVOL', 'a'), entry('SYSVOL', 'b')])), source('b', paths([entry('SYSVOL', 'c')]))];
+assert.throws(() => settingConflictRows(findSettingConflicts(duplicatePaths)[0]), /Duplicate entry/);
+const unkeyed = [source('a', paths([{ children: [] }, { children: [] }])), source('b', paths([{ children: [] }]))];
+assert.throws(() => settingConflictRows(findSettingConflicts(unkeyed)[0]), /multiple unkeyed entries/);
+assert.equal(planCombinedPolicies([groupedInputs[0]])[0].name, 'Device - Local Security');
 
 console.log('Policy pack combine checks passed.');
