@@ -1,0 +1,18 @@
+{
+  "baseline": "Security Baseline for Microsoft Edge",
+  "version": "Version 128",
+  "templateId": "c66347b7-8325-4954-a235-3bf2233dfbfd_3",
+  "totalSettings": 19,
+  "included": 19,
+  "exceptions": [],
+  "policies": [
+    "MS - Win - D - Edge - Microsoft Edge - 128.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - Edge - Microsoft Edge - 128.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "baseline": "Microsoft Defender for Endpoint Security Baseline",
+  "version": "Version 24H1",
+  "templateId": "49b8320f-e179-472e-8e2c-2fde00289ca2_1",
+  "totalSettings": 65,
+  "included": 65,
+  "exceptions": [],
+  "policies": [
+    "MS - Win - D - Defender - Account Protection - 24H1.json",
+    "MS - Win - D - Defender - Applications and Devices - 24H1.json",
+    "MS - Win - D - Defender - Attack Surface Reduction Rules - 24H1.json",
+    "MS - Win - D - Defender - BitLocker - 24H1.json",
+    "MS - Win - D - Defender - Device Control - 24H1.json",
+    "MS - Win - D - Defender - Internet Explorer - 24H1.json",
+    "MS - Win - D - Defender - Microsoft Defender Antivirus - 24H1.json",
+    "MS - Win - D - Defender - Microsoft Edge - 24H1.json",
+    "MS - Win - D - Defender - Windows Firewall - 24H1.json",
+    "MS - Win - U - Defender - Internet Explorer - 24H1.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - Defender - Account Protection - 24H1.json",
+      "type": "Endpoint Security: Account Protection",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Applications and Devices - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Attack Surface Reduction Rules - 24H1.json",
+      "type": "Endpoint Security: Attack Surface Reduction Rules",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - BitLocker - 24H1.json",
+      "type": "Endpoint Security: BitLocker",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Device Control - 24H1.json",
+      "type": "Endpoint Security: Device Control",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Internet Explorer - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Microsoft Defender Antivirus - 24H1.json",
+      "type": "Endpoint Security: Microsoft Defender Antivirus",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Microsoft Edge - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Windows Firewall - 24H1.json",
+      "type": "Endpoint Security: Windows Firewall",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - U - Defender - Internet Explorer - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    }
+  ]
+}

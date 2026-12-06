@@ -1,0 +1,133 @@
+{
+  "baseline": "Windows 365 Security Baseline",
+  "version": "Version 24H1",
+  "templateId": "b00e1a0f-19dd-41de-8243-e6733ca7b4ae_1",
+  "totalSettings": 282,
+  "included": 282,
+  "exceptions": [],
+  "policies": [
+    "MS - Win - D - W365 - Account Protection - 24H1.json",
+    "MS - Win - D - W365 - Applications and Devices - 24H1.json",
+    "MS - Win - D - W365 - Attack Surface Reduction Rules - 24H1.json",
+    "MS - Win - D - W365 - Auditing and Logging - 24H1.json",
+    "MS - Win - D - W365 - Defender Security - 24H1.json",
+    "MS - Win - D - W365 - Device Control - 24H1.json",
+    "MS - Win - D - W365 - Device Protection - 24H1.json",
+    "MS - Win - D - W365 - Experience and Privacy - 24H1.json",
+    "MS - Win - D - W365 - Identity and Sign-in - 24H1.json",
+    "MS - Win - D - W365 - Internet Explorer - 24H1.json",
+    "MS - Win - D - W365 - Local Security - 24H1.json",
+    "MS - Win - D - W365 - Microsoft Defender Antivirus - 24H1.json",
+    "MS - Win - D - W365 - Microsoft Edge - 24H1.json",
+    "MS - Win - D - W365 - Network Security - 24H1.json",
+    "MS - Win - D - W365 - Remote Access - 24H1.json",
+    "MS - Win - D - W365 - Windows Firewall - 24H1.json",
+    "MS - Win - D - W365 - Windows System - 24H1.json",
+    "MS - Win - U - W365 - Experience and Privacy - 24H1.json",
+    "MS - Win - U - W365 - Internet Explorer - 24H1.json",
+    "MS - Win - U - W365 - Microsoft Edge - 24H1.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - W365 - Account Protection - 24H1.json",
+      "type": "Endpoint Security: Account Protection",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Applications and Devices - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Attack Surface Reduction Rules - 24H1.json",
+      "type": "Endpoint Security: Attack Surface Reduction Rules",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Auditing and Logging - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Defender Security - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Device Control - 24H1.json",
+      "type": "Endpoint Security: Device Control",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Device Protection - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Experience and Privacy - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device",
+      "note": "Contains user-scoped Spotlight settings; device targeting applies them to all users on targeted devices."
+    },
+    {
+      "file": "MS - Win - D - W365 - Identity and Sign-in - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Internet Explorer - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Local Security - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Microsoft Defender Antivirus - 24H1.json",
+      "type": "Endpoint Security: Microsoft Defender Antivirus",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Microsoft Edge - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Network Security - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Remote Access - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Windows Firewall - 24H1.json",
+      "type": "Endpoint Security: Windows Firewall",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Windows System - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - U - W365 - Experience and Privacy - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - W365 - Internet Explorer - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - W365 - Microsoft Edge - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    }
+  ]
+}

@@ -17,13 +17,17 @@ test('recognizes the worker loaded as text and directly changed checks', () => {
 });
 
 test('selects conservatively for data and build configuration', () => {
-  assert.equal(selectChecks(['data/settings.json']).checks.length, 11);
-  assert.equal(selectChecks(['package-lock.json']).checks.length, 11);
-  assert.equal(selectChecks(['tailwind.config.js']).checks.length, 11);
+  assert.equal(selectChecks(['data/settings.json']).checks.length, 15);
+  assert.equal(selectChecks(['package-lock.json']).checks.length, 15);
+  assert.equal(selectChecks(['tailwind.config.js']).checks.length, 15);
+  assert.ok(selectChecks(['baseline-packs/index.json']).checks.includes('check-baseline-pack'));
+  assert.equal(selectChecks(['baseline-packs/index.json']).site, true);
   assert.equal(selectChecks(['postcss.config.js']).site, true);
   assert.equal(selectChecks(['mcp/tools/settings.ts']).mcp, true);
   assert.equal(selectChecks(['README.md']).site, false);
   assert.deepEqual(selectChecks(['README.md']).checks, []);
+  assert.equal(selectChecks(['baseline-packs/README.md']).site, false);
+  assert.deepEqual(selectChecks(['baseline-packs/README.md']).checks, []);
 });
 
 test('selection works before ignored generated manifests exist', () => {

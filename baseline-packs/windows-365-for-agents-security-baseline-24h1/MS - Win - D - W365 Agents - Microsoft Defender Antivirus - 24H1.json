@@ -1,0 +1,286 @@
+{
+  "name": "MS - Win - D - W365 Agents - Microsoft Defender Antivirus - 24H1",
+  "description": "Microsoft Windows 365 for Agents Security Baseline, Version 24H1. Recommended device scope. Review before assignment.",
+  "platforms": "windows10",
+  "technologies": "mdm,microsoftSense",
+  "settings": [
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_defender_configuration_disablelocaladminmerge",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_defender_configuration_disablelocaladminmerge_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "3a9774b2-3143-47eb-bbca-d73c0ace2b7e",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "5f9a9c65-dea7-4987-a5f5-b28cfd9762ba"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_defender_configuration_enablefilehashcomputation",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_defender_configuration_enablefilehashcomputation_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "73a3f6bc-955a-43ec-888a-9fa1ab889b50",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "390f785e-e1d1-4df9-94c6-fb35a90686a0"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_defender_configuration_hideexclusionsfromlocaladmins",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_defender_configuration_hideexclusionsfromlocaladmins_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "95426658-c837-4aa1-bbc6-5426fd58c7ee",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "08a46f8d-af16-425b-9344-4e990e7a443f"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_allowarchivescanning",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_allowarchivescanning_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "9ead75d4-6f30-4bc5-8cc5-ab0f999d79f0",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "7c5c9cde-f74d-4d11-904f-de4c27f72d89"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_allowbehaviormonitoring",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_allowbehaviormonitoring_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "905921da-95e2-4a10-9e30-fe5540002ce1",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "8eef615a-1aa0-46f4-a25a-12cbe65de5ab"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_allowcloudprotection",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_allowcloudprotection_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "16fe8afd-67be-4c50-8619-d535451a500c",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "7da139f1-9b7e-407d-853a-c2e5037cdc70"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_allowioavprotection",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_allowioavprotection_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "df4e6cbd-f7ff-41c8-88cd-fa25264a237e",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "fa06231d-aed4-4601-b631-3a37e85b62a0"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_allowonaccessprotection",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_allowonaccessprotection_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "ed077fee-9803-44f3-b045-aab34d8e6d52",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "afbc322b-083c-4281-8242-ebbb91398b41"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_allowrealtimemonitoring",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_allowrealtimemonitoring_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "0492c452-1069-4b91-9363-93b8e006ab12",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "f0790e28-9231-4d37-8f44-84bb47ca1b3e"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_allowscriptscanning",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_allowscriptscanning_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "ab9e4320-c953-4067-ac9a-be2becd06b4a",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "000cf176-949c-4c08-a5d4-90ed43718db7"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_cloudblocklevel",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_cloudblocklevel_2",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "517b4e84-e933-42b9-b92f-00e640b1a82d",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "c7a37009-c16e-4145-84c8-89a8c121fb15"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_cloudextendedtimeout",
+        "simpleSettingValue": {
+          "@odata.type": "#microsoft.graph.deviceManagementConfigurationIntegerSettingValue",
+          "value": 50,
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "608f1561-b603-46bd-bf5f-0b9872002f75",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "f61c2788-14e4-4e80-a5a7-bf2ff5052f63"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_enablenetworkprotection",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_enablenetworkprotection_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "ee58fb51-9ae5-408b-9406-b92b643f388a",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "f53ab20e-8af6-48f5-9fa1-46863e1e517e"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_puaprotection",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_puaprotection_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "2d790211-18cb-4e32-b8cc-97407e2c0b45",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "c0135c2a-f802-44f4-9b71-b0b976411b8c"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_realtimescandirection",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_realtimescandirection_0",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "6b4e3497-cfbb-4761-a152-de935bbf3f07",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "f5ff00a4-e5c7-44cf-a650-9c7619ff1561"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_submitsamplesconsent",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_submitsamplesconsent_3",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "826ed4b6-e04f-4975-9d23-6f0904b0d87e",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "bc47ce7d-a251-4cae-a8a2-6e8384904ab7"
+        }
+      }
+    }
+  ],
+  "templateReference": {
+    "templateId": "804339ad-1553-4478-a742-138fb5807418_1",
+    "templateFamily": "endpointSecurityAntivirus",
+    "templateDisplayName": "Microsoft Defender Antivirus",
+    "templateDisplayVersion": "Version 1"
+  }
+}

@@ -1,0 +1,154 @@
+{
+  "baseline": "Security Baseline for Windows 10 and later",
+  "version": "Version 24H2",
+  "templateId": "66df8dce-0166-4b82-92f7-1f74e3ca17a3_4",
+  "totalSettings": 330,
+  "included": 328,
+  "exceptions": [
+    {
+      "id": "device_vendor_msft_policy_config_localsecurityauthority_configurelsaprotectedprocess",
+      "reason": "Duplicate top-level setting definition"
+    },
+    {
+      "id": "device_vendor_msft_policy_config_localsecurityauthority_configurelsaprotectedprocess",
+      "reason": "Duplicate top-level setting definition"
+    }
+  ],
+  "policies": [
+    "MS - Win - D - Account Protection - 24H2.json",
+    "MS - Win - D - Applications and Devices - 24H2.json",
+    "MS - Win - D - Attack Surface Reduction Rules - 24H2.json",
+    "MS - Win - D - Auditing and Logging - 24H2.json",
+    "MS - Win - D - BitLocker - 24H2.json",
+    "MS - Win - D - Browser - 24H2.json",
+    "MS - Win - D - Defender Security - 24H2.json",
+    "MS - Win - D - Device Control - 24H2.json",
+    "MS - Win - D - Device Protection - 24H2.json",
+    "MS - Win - D - Experience and Privacy - 24H2.json",
+    "MS - Win - D - Identity and Sign-in - 24H2.json",
+    "MS - Win - D - Internet Explorer - 24H2.json",
+    "MS - Win - D - Local Security - 24H2.json",
+    "MS - Win - D - Local admin password solution (Windows LAPS) - 24H2.json",
+    "MS - Win - D - Microsoft Defender Antivirus - 24H2.json",
+    "MS - Win - D - Microsoft Edge - 24H2.json",
+    "MS - Win - D - Network Security - 24H2.json",
+    "MS - Win - D - Remote Access - 24H2.json",
+    "MS - Win - D - Windows Firewall - 24H2.json",
+    "MS - Win - D - Windows System - 24H2.json",
+    "MS - Win - U - Experience and Privacy - 24H2.json",
+    "MS - Win - U - Internet Explorer - 24H2.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - Account Protection - 24H2.json",
+      "type": "Endpoint Security: Account Protection",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Applications and Devices - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Attack Surface Reduction Rules - 24H2.json",
+      "type": "Endpoint Security: Attack Surface Reduction Rules",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Auditing and Logging - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - BitLocker - 24H2.json",
+      "type": "Endpoint Security: BitLocker",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Browser - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender Security - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Device Control - 24H2.json",
+      "type": "Endpoint Security: Device Control",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Device Protection - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Experience and Privacy - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device",
+      "note": "Contains user-scoped Spotlight settings; device targeting applies them to all users on targeted devices."
+    },
+    {
+      "file": "MS - Win - D - Identity and Sign-in - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Internet Explorer - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Local admin password solution (Windows LAPS) - 24H2.json",
+      "type": "Endpoint Security: Local admin password solution (Windows LAPS)",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Local Security - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Microsoft Defender Antivirus - 24H2.json",
+      "type": "Endpoint Security: Microsoft Defender Antivirus",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Microsoft Edge - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Network Security - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Remote Access - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Windows Firewall - 24H2.json",
+      "type": "Endpoint Security: Windows Firewall",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Windows System - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - U - Experience and Privacy - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - Internet Explorer - 24H2.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    }
+  ]
+}

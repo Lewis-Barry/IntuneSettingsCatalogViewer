@@ -24,6 +24,8 @@ Use this file to locate code quickly. Paths are relative to the repository root.
 | `/baseline/changelog/` | `src/app/baseline/changelog/page.tsx` | `src/components/OIBChangelogViewer.tsx` | Compare two OIB releases |
 | `/baselines/` | `src/app/baselines/page.tsx` | `src/components/BaselineBrowser.tsx` | Microsoft Security Baselines browser |
 | `/baselines/changelog/` | `src/app/baselines/changelog/page.tsx` | `src/components/BaselineChangelogViewer.tsx` | Compare Microsoft baseline versions or imports |
+| `/policy-packs/` | `src/app/policy-packs/page.tsx` | `src/components/PolicyPackGrid.tsx` | Download generated Microsoft baseline policy packs by version |
+| `/policy-packs/[directory]/` | `src/app/policy-packs/[directory]/page.tsx` | `src/components/PackVersionSelect.tsx` | Browse a pack version's generated policies, nested settings and configured values |
 | `/mcp/` | `src/app/mcp/page.tsx` | `src/components/McpInstallGuide.tsx` | MCP installation and usage guide |
 | `/about/` | `src/app/about/page.tsx` | Inline in page | Project overview and feature links |
 | `/ent-exclusive/` | `src/app/ent-exclusive/page.tsx` | Redirect page | Redirect to Enterprise-only Windows catalog filter |
@@ -41,6 +43,12 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
   - Footer and last-updated text
 - `src/components/MobileNav.tsx`
   - Mobile hamburger/menu behavior
+- `src/components/PolicyPackGrid.tsx`
+  - Version-selectable policy pack cards, detail links and downloads
+- `src/components/PackVersionSelect.tsx`
+  - Version navigation on generated policy pack detail pages
+- `public/policy-pack-icons/`
+  - Product logos used by the policy pack cards
 - `src/components/ThemeToggle.tsx`
   - Theme switch UI
 - `src/lib/theme.ts`
@@ -198,6 +206,8 @@ Data boundaries:
 - `public/filter-counts.json`: platform/deprecated category counts
 - `public/pro-exclusive.json`, `public/avd-multisession.json`, `public/windows-server.json`: compatibility reports
 - `public/baselines/*`: Microsoft baseline index/shards
+- `baseline-packs/`: generated importable baseline policy folders, markdown manifests and machine-readable reports
+- `data/baseline-pack-groups.json`: stable setting-to-topic mappings used when regenerating baseline packs
 - `public/oib-data.json`, `public/oib-versions/*`: OIB current and versioned snapshots
 - `public/changelog-days/*.json`: per-day Settings Catalog changelog shards
 
@@ -212,6 +222,10 @@ Data boundaries:
 | `scripts/generate-changelog-settings.ts` | Generate per-day changelog shards |
 | `scripts/fetch-oib-data.ts` | Fetch OIB current snapshot and version shards |
 | `scripts/fetch-baselines.ts` | Fetch Microsoft baseline templates into baseline index/shards |
+| `scripts/capture-baseline-pack-sources.ts` | Capture raw baseline and Endpoint Security Graph templates for granular pack development |
+| `scripts/baseline-pack-convert.ts` | Convert typed Graph baseline defaults into policy setting instances |
+| `scripts/generate-baseline-packs.ts` | Generate policy packs grouped by category hierarchy and product, plus exception manifests; classify new settings with DeepSeek |
+| `scripts/build-policy-pack-downloads.ts` | Build and verify downloadable ZIPs from generated policy folders before dev/build |
 | `scripts/fetch-compliance-templates.ts` | Rebuild classic compliance reference catalog |
 | `scripts/check-selection.mjs` | Select PR self-checks from changed files and transitive TypeScript imports; data and build configuration changes select all checks |
 

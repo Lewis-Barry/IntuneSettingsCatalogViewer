@@ -1,0 +1,24 @@
+{
+  "baseline": "Local AI Agent Baseline - OpenClaw",
+  "version": "Version 1",
+  "templateId": "71e50109-7880-44df-bfc0-ebd3e36c4c85_1",
+  "totalSettings": 3,
+  "included": 3,
+  "exceptions": [],
+  "policies": [
+    "MS - Win - D - AI Agent - Windows Firewall Rules - 1.json",
+    "MS - Win - D - AI Agent - Windows Subsystem for Linux - 1.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - AI Agent - Windows Firewall Rules - 1.json",
+      "type": "Endpoint Security: Windows Firewall Rules",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - AI Agent - Windows Subsystem for Linux - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    }
+  ]
+}

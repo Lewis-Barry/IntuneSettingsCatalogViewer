@@ -1,0 +1,72 @@
+{
+  "baseline": "Microsoft Defender for Endpoint Security Baseline",
+  "version": "Version 6",
+  "templateId": "49b8320f-e179-472e-8e2c-2fde00289ca2_3",
+  "totalSettings": 38,
+  "included": 38,
+  "exceptions": [],
+  "policies": [
+    "MS - Win - D - Defender - Account Protection - 6.json",
+    "MS - Win - D - Defender - Attack Surface Reduction Rules - 6.json",
+    "MS - Win - D - Defender - BitLocker - 6.json",
+    "MS - Win - D - Defender - Browser - 6.json",
+    "MS - Win - D - Defender - Defender Security - 6.json",
+    "MS - Win - D - Defender - Device Control - 6.json",
+    "MS - Win - D - Defender - Microsoft Defender Antivirus - 6.json",
+    "MS - Win - D - Defender - Microsoft Edge - 6.json",
+    "MS - Win - D - Defender - Windows Firewall - 6.json",
+    "MS - Win - D - Defender - Windows System - 6.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - Defender - Account Protection - 6.json",
+      "type": "Endpoint Security: Account Protection",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Attack Surface Reduction Rules - 6.json",
+      "type": "Endpoint Security: Attack Surface Reduction Rules",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - BitLocker - 6.json",
+      "type": "Endpoint Security: BitLocker",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Browser - 6.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Defender Security - 6.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Device Control - 6.json",
+      "type": "Endpoint Security: Device Control",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Microsoft Defender Antivirus - 6.json",
+      "type": "Endpoint Security: Microsoft Defender Antivirus",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Microsoft Edge - 6.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Windows Firewall - 6.json",
+      "type": "Endpoint Security: Windows Firewall",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender - Windows System - 6.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    }
+  ]
+}

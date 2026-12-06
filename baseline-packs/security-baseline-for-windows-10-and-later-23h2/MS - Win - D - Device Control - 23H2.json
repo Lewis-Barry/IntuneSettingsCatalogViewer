@@ -1,0 +1,101 @@
+{
+  "name": "MS - Win - D - Device Control - 23H2",
+  "description": "Microsoft Security Baseline for Windows 10 and later, Version 23H2. Recommended device scope. Review before assignment.",
+  "platforms": "windows10",
+  "technologies": "mdm,microsoftSense",
+  "settings": [
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_dataprotection_allowdirectmemoryaccess",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_dataprotection_allowdirectmemoryaccess_0",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "65507cf9-eb47-4250-bc4d-3203a1652078",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "6368f074-9ebb-4492-8de6-9a360cd7cc5b"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_defender_allowfullscanremovabledrivescanning",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_defender_allowfullscanremovabledrivescanning_1",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "9ffa57a4-f4c7-4832-8f72-03c86489149f",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "3e830855-161b-495d-833c-a28f004ce677"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_deviceinstallation_preventinstallationofmatchingdevicesetupclasses",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_deviceinstallation_preventinstallationofmatchingdevicesetupclasses_1",
+          "children": [
+            {
+              "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+              "settingDefinitionId": "device_vendor_msft_policy_config_deviceinstallation_preventinstallationofmatchingdevicesetupclasses_deviceinstall_classes_deny_retroactive",
+              "choiceSettingValue": {
+                "value": "device_vendor_msft_policy_config_deviceinstallation_preventinstallationofmatchingdevicesetupclasses_deviceinstall_classes_deny_retroactive_1",
+                "children": []
+              }
+            },
+            {
+              "@odata.type": "#microsoft.graph.deviceManagementConfigurationSimpleSettingCollectionInstance",
+              "settingDefinitionId": "device_vendor_msft_policy_config_deviceinstallation_preventinstallationofmatchingdevicesetupclasses_deviceinstall_classes_deny_list",
+              "simpleSettingCollectionValue": [
+                {
+                  "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
+                  "value": "{d48179be-ec20-11d1-b6b8-00c04fa372a7}"
+                }
+              ]
+            }
+          ],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "413b7fb3-cea0-46bf-82c6-0e95d3c85258",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "9ee63839-0581-4830-9a55-5ed5defe2bde"
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_dmaguard_deviceenumerationpolicy",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_dmaguard_deviceenumerationpolicy_0",
+          "children": [],
+          "settingValueTemplateReference": {
+            "settingValueTemplateId": "531c5701-6ba0-442a-8a3d-326282e96b82",
+            "useTemplateDefault": false
+          }
+        },
+        "settingInstanceTemplateReference": {
+          "settingInstanceTemplateId": "60e06b54-bea1-40f1-b2e1-b4c8bdfa4bd6"
+        }
+      }
+    }
+  ],
+  "templateReference": {
+    "templateId": "0f2034c6-3cd6-4ee1-bd37-f3c0693e9548_1",
+    "templateFamily": "endpointSecurityAttackSurfaceReduction",
+    "templateDisplayName": "Device Control",
+    "templateDisplayVersion": "Version 1"
+  }
+}

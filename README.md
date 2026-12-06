@@ -27,6 +27,7 @@ No installation, no sign-in. Data is refreshed automatically every day.
 - Use OIB Lookup to browse OpenIntuneBaseline policies and see configured values.
 - Compare any two OIB versions in OIB Changelog to review adds, removals, renames, and value changes.
 - Browse Microsoft's Intune security baseline templates in MS Baselines, with every recommended default resolved.
+- Download versioned Policy Packs that split Microsoft security baselines into unassigned, manageable policies for Intune Management.
 - Compare any two versions of a Microsoft security baseline to see which setting defaults were added, removed, or changed.
 - Import a local exported Intune policy based on a known security baseline; it stays in browser memory and can be compared with published versions.
 - Select Windows in the catalog to filter for Enterprise-only settings (not in Pro) or AVD multi-session compatibility. Search, browse categories, and export the filtered settings as CSV or HTML. Platform and compatibility selections are shareable through the page URL; the former report URLs forward to the catalog.
@@ -45,6 +46,10 @@ Baseline views use content-versioned definition subsets covering current and his
 Run `npm run check-browser-data` after generation to check definition coverage, category parity, content versions, caching, retries, and staggered shard loading.
 
 Run `npm run check-custom-baseline` to check custom baseline policy validation and nested setting-name resolution.
+
+For granular baseline pack development, `npm run capture-baseline-pack-sources -- /path/to/sources.json` captures raw baseline and Endpoint Security templates from Graph. It requires the same Azure credentials as `fetch-baselines`; it does not fetch tenant policy assignments or create importable policies.
+
+Generate the downloadable [granular baseline packs](baseline-packs/README.md) with `npm run generate-baseline-packs -- /path/to/sources.json`. New settings without a saved topic mapping use `DEEPSEEK_API_KEY`; unresolved settings are recorded in each pack's manifest.
 
 Search runs in a worker and caches a compact numeric-ID index with its documents in IndexedDB. The cache is replaced when catalog content or the installed FlexSearch version changes; missing, blocked, stale, or invalid caches fall back to rebuilding. Only catalog data is persisted, not search queries. Changes to the indexed fields or tokenization options must also bump the `CACHE_VERSION` format prefix in `src/lib/search.worker.ts`.
 

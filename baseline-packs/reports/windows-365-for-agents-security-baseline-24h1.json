@@ -1,0 +1,114 @@
+{
+  "baseline": "Windows 365 for Agents Security Baseline",
+  "version": "Version 24H1",
+  "templateId": "63404a39-a0ac-468c-84f8-6a6461ada7f3_1",
+  "totalSettings": 277,
+  "included": 277,
+  "exceptions": [],
+  "policies": [
+    "MS - Win - D - W365 Agents - Account Protection - 24H1.json",
+    "MS - Win - D - W365 Agents - Applications and Devices - 24H1.json",
+    "MS - Win - D - W365 Agents - Attack Surface Reduction Rules - 24H1.json",
+    "MS - Win - D - W365 Agents - Auditing and Logging - 24H1.json",
+    "MS - Win - D - W365 Agents - Defender Security - 24H1.json",
+    "MS - Win - D - W365 Agents - Device Control - 24H1.json",
+    "MS - Win - D - W365 Agents - Device Protection - 24H1.json",
+    "MS - Win - D - W365 Agents - Experience and Privacy - 24H1.json",
+    "MS - Win - D - W365 Agents - Identity and Sign-in - 24H1.json",
+    "MS - Win - D - W365 Agents - Internet Explorer - 24H1.json",
+    "MS - Win - D - W365 Agents - Local Security - 24H1.json",
+    "MS - Win - D - W365 Agents - Microsoft Defender Antivirus - 24H1.json",
+    "MS - Win - D - W365 Agents - Microsoft Edge - 24H1.json",
+    "MS - Win - D - W365 Agents - Network Security - 24H1.json",
+    "MS - Win - D - W365 Agents - Remote Access - 24H1.json",
+    "MS - Win - D - W365 Agents - Windows Firewall - 24H1.json",
+    "MS - Win - D - W365 Agents - Windows System - 24H1.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - W365 Agents - Account Protection - 24H1.json",
+      "type": "Endpoint Security: Account Protection",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Applications and Devices - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Attack Surface Reduction Rules - 24H1.json",
+      "type": "Endpoint Security: Attack Surface Reduction Rules",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Auditing and Logging - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Defender Security - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Device Control - 24H1.json",
+      "type": "Endpoint Security: Device Control",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Device Protection - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Experience and Privacy - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Identity and Sign-in - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Internet Explorer - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Local Security - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Microsoft Defender Antivirus - 24H1.json",
+      "type": "Endpoint Security: Microsoft Defender Antivirus",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Microsoft Edge - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Network Security - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Remote Access - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Windows Firewall - 24H1.json",
+      "type": "Endpoint Security: Windows Firewall",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 Agents - Windows System - 24H1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    }
+  ]
+}

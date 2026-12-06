@@ -1,0 +1,72 @@
+{
+  "baseline": "Advanced Security Baseline for HoloLens 2",
+  "version": "Version 1",
+  "templateId": "9d0f07ef-5eef-4fd3-b95d-f9efbba07d23_1",
+  "totalSettings": 51,
+  "included": 51,
+  "exceptions": [
+    {
+      "id": "device_vendor_msft_policy_config_devicelock_allowidlereturnwithoutpassword",
+      "parentId": "device_vendor_msft_policy_config_devicelock_devicepasswordenabled",
+      "reason": "Child setting omitted: catalog definition is unavailable; the remaining parent setting is included"
+    }
+  ],
+  "policies": [
+    "MS - Win - D - HoloLens Advanced - Applications and Devices - 1.json",
+    "MS - Win - D - HoloLens Advanced - Browser - 1.json",
+    "MS - Win - D - HoloLens Advanced - Device Protection - 1.json",
+    "MS - Win - D - HoloLens Advanced - Experience and Privacy - 1.json",
+    "MS - Win - D - HoloLens Advanced - Identity and Sign-in - 1.json",
+    "MS - Win - D - HoloLens Advanced - Local Security - 1.json",
+    "MS - Win - D - HoloLens Advanced - Microsoft Edge - 1.json",
+    "MS - Win - D - HoloLens Advanced - Network Security - 1.json",
+    "MS - Win - D - HoloLens Advanced - Windows System - 1.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - HoloLens Advanced - Applications and Devices - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Advanced - Browser - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Advanced - Device Protection - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Advanced - Experience and Privacy - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Advanced - Identity and Sign-in - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Advanced - Local Security - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Advanced - Microsoft Edge - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Advanced - Network Security - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Advanced - Windows System - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    }
+  ]
+}

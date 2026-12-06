@@ -1,0 +1,18 @@
+{
+  "name": "MS - Win - D - HoloLens Standard - Network Security - 1",
+  "description": "Microsoft Standard Security Baseline for HoloLens 2, Version 1. Recommended device scope. Review before assignment.",
+  "platforms": "windows10",
+  "technologies": "mdm",
+  "settings": [
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_connectivity_allowusbconnection",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_connectivity_allowusbconnection_0",
+          "children": []
+        }
+      }
+    }
+  ]
+}

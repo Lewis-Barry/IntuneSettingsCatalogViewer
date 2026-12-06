@@ -56,7 +56,7 @@ export default function RootLayout({
               </Link>
 
               {/* Desktop nav */}
-              <nav className="hidden md:flex items-center gap-1 text-[14px]">
+              <nav className="hidden lg:flex items-center gap-1 text-[14px]">
                 {/* Browse menu */}
                 <div className="relative group">
                   <Link
@@ -121,6 +121,9 @@ export default function RootLayout({
                     </div>
                   </div>
                 </div>
+                <Link href="/policy-packs/" className="whitespace-nowrap px-3 py-2 rounded-md text-white/80 hover:text-white hover:bg-white/10 transition-colors" prefetch={false}>
+                  Policy Packs <span className="ml-1 inline-flex rounded bg-[#60cdff] px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none text-[#102a38]">New</span>
+                </Link>
                 <Link href="/changelog/" className="px-3 py-2 rounded-md text-white/80 hover:text-white hover:bg-white/10 transition-colors" prefetch={false}>
                   Changelog
                 </Link>

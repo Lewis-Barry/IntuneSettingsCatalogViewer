@@ -1,0 +1,132 @@
+{
+  "baseline": "Security Baseline for Windows 10 and later",
+  "version": "November 2021",
+  "templateId": "66df8dce-0166-4b82-92f7-1f74e3ca17a3_3",
+  "totalSettings": 254,
+  "included": 254,
+  "exceptions": [],
+  "policies": [
+    "MS - Win - D - Account Protection - November 2021.json",
+    "MS - Win - D - Applications and Devices - November 2021.json",
+    "MS - Win - D - Attack Surface Reduction Rules - November 2021.json",
+    "MS - Win - D - Auditing and Logging - November 2021.json",
+    "MS - Win - D - BitLocker - November 2021.json",
+    "MS - Win - D - Browser - November 2021.json",
+    "MS - Win - D - Defender Security - November 2021.json",
+    "MS - Win - D - Device Control - November 2021.json",
+    "MS - Win - D - Device Protection - November 2021.json",
+    "MS - Win - D - Experience and Privacy - November 2021.json",
+    "MS - Win - D - Identity and Sign-in - November 2021.json",
+    "MS - Win - D - Internet Explorer - November 2021.json",
+    "MS - Win - D - Local Security - November 2021.json",
+    "MS - Win - D - Microsoft Defender Antivirus - November 2021.json",
+    "MS - Win - D - Network Security - November 2021.json",
+    "MS - Win - D - Remote Access - November 2021.json",
+    "MS - Win - D - Windows Firewall - November 2021.json",
+    "MS - Win - D - Windows System - November 2021.json",
+    "MS - Win - U - Experience and Privacy - November 2021.json",
+    "MS - Win - U - Internet Explorer - November 2021.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - Account Protection - November 2021.json",
+      "type": "Endpoint Security: Account Protection",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Applications and Devices - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Attack Surface Reduction Rules - November 2021.json",
+      "type": "Endpoint Security: Attack Surface Reduction Rules",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Auditing and Logging - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - BitLocker - November 2021.json",
+      "type": "Endpoint Security: BitLocker",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Browser - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender Security - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Device Control - November 2021.json",
+      "type": "Endpoint Security: Device Control",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Device Protection - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Experience and Privacy - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Identity and Sign-in - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Internet Explorer - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Local Security - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Microsoft Defender Antivirus - November 2021.json",
+      "type": "Endpoint Security: Microsoft Defender Antivirus",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Network Security - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Remote Access - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Windows Firewall - November 2021.json",
+      "type": "Endpoint Security: Windows Firewall",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Windows System - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - U - Experience and Privacy - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - Internet Explorer - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    }
+  ]
+}

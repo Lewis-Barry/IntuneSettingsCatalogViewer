@@ -1,0 +1,138 @@
+{
+  "baseline": "Windows 365 Security Baseline",
+  "version": "November 2021",
+  "templateId": "b00e1a0f-19dd-41de-8243-e6733ca7b4ae_3",
+  "totalSettings": 253,
+  "included": 253,
+  "exceptions": [],
+  "policies": [
+    "MS - Win - D - W365 - Account Protection - November 2021.json",
+    "MS - Win - D - W365 - Applications and Devices - November 2021.json",
+    "MS - Win - D - W365 - Attack Surface Reduction Rules - November 2021.json",
+    "MS - Win - D - W365 - Auditing and Logging - November 2021.json",
+    "MS - Win - D - W365 - Browser - November 2021.json",
+    "MS - Win - D - W365 - Defender Security - November 2021.json",
+    "MS - Win - D - W365 - Device Control - November 2021.json",
+    "MS - Win - D - W365 - Device Protection - November 2021.json",
+    "MS - Win - D - W365 - Experience and Privacy - November 2021.json",
+    "MS - Win - D - W365 - Identity and Sign-in - November 2021.json",
+    "MS - Win - D - W365 - Internet Explorer - November 2021.json",
+    "MS - Win - D - W365 - Local Security - November 2021.json",
+    "MS - Win - D - W365 - Microsoft Defender Antivirus - November 2021.json",
+    "MS - Win - D - W365 - Microsoft Defender Antivirus exclusions - November 2021.json",
+    "MS - Win - D - W365 - Microsoft Edge - November 2021.json",
+    "MS - Win - D - W365 - Network Security - November 2021.json",
+    "MS - Win - D - W365 - Remote Access - November 2021.json",
+    "MS - Win - D - W365 - Windows Firewall - November 2021.json",
+    "MS - Win - D - W365 - Windows System - November 2021.json",
+    "MS - Win - U - W365 - Experience and Privacy - November 2021.json",
+    "MS - Win - U - W365 - Internet Explorer - November 2021.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - W365 - Account Protection - November 2021.json",
+      "type": "Endpoint Security: Account Protection",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Applications and Devices - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Attack Surface Reduction Rules - November 2021.json",
+      "type": "Endpoint Security: Attack Surface Reduction Rules",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Auditing and Logging - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Browser - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Defender Security - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Device Control - November 2021.json",
+      "type": "Endpoint Security: Device Control",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Device Protection - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Experience and Privacy - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Identity and Sign-in - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Internet Explorer - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Local Security - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Microsoft Defender Antivirus - November 2021.json",
+      "type": "Endpoint Security: Microsoft Defender Antivirus",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Microsoft Defender Antivirus exclusions - November 2021.json",
+      "type": "Endpoint Security: Microsoft Defender Antivirus exclusions",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Microsoft Edge - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Network Security - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Remote Access - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Windows Firewall - November 2021.json",
+      "type": "Endpoint Security: Windows Firewall",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - W365 - Windows System - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - U - W365 - Experience and Privacy - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - W365 - Internet Explorer - November 2021.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    }
+  ]
+}

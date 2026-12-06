@@ -68,6 +68,18 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: npx tsx scripts/fetch-baselines.ts
 
+      - name: Capture baseline pack templates
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+        run: npm run capture-baseline-pack-sources -- "$RUNNER_TEMP/baseline-pack-sources.json"
+
+      - name: Generate granular baseline packs
+        env:
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: npm run generate-baseline-packs -- "$RUNNER_TEMP/baseline-pack-sources.json"
+
       # ── Classic compliance catalog (no credentials). continue-on-error: the
       #    script stops before writing if a source is down, so a failure just
       #    keeps yesterday's file. ──
@@ -102,6 +114,10 @@ jobs:
       - name: Validate refreshed data
         run: |
           npm run check-baseline-diff
+          npm run check-baseline-pack-sources
+          npm run check-baseline-pack-convert
+          npm run check-baseline-pack-groups
+          npm run check-baseline-pack -- "$RUNNER_TEMP/baseline-pack-sources.json"
           npm run check-usage-filter
           npm run check-compliance
           npm run check-windows-compatibility
@@ -126,7 +142,9 @@ jobs:
             data/settings-previous.json \
             data/categories-previous.json \
             public/search-index.json \
-            public/baselines
+            public/baselines \
+            data/baseline-pack-groups.json
+          git add -A -- baseline-packs
           # Summaries file may not exist if the AI step was skipped/failed.
           git add -f data/changelog-summaries.json 2>/dev/null || true
           git diff --cached --quiet || git commit -m "chore: update settings data $(date -I)"

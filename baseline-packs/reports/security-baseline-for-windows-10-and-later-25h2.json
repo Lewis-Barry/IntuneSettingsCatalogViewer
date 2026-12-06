@@ -1,0 +1,145 @@
+{
+  "baseline": "Security Baseline for Windows 10 and later",
+  "version": "Version 25H2",
+  "templateId": "66df8dce-0166-4b82-92f7-1f74e3ca17a3_5",
+  "totalSettings": 328,
+  "included": 328,
+  "exceptions": [],
+  "policies": [
+    "MS - Win - D - Account Protection - 25H2.json",
+    "MS - Win - D - Applications and Devices - 25H2.json",
+    "MS - Win - D - Attack Surface Reduction Rules - 25H2.json",
+    "MS - Win - D - Auditing and Logging - 25H2.json",
+    "MS - Win - D - BitLocker - 25H2.json",
+    "MS - Win - D - Browser - 25H2.json",
+    "MS - Win - D - Defender Security - 25H2.json",
+    "MS - Win - D - Device Control - 25H2.json",
+    "MS - Win - D - Device Protection - 25H2.json",
+    "MS - Win - D - Experience and Privacy - 25H2.json",
+    "MS - Win - D - Identity and Sign-in - 25H2.json",
+    "MS - Win - D - Internet Explorer - 25H2.json",
+    "MS - Win - D - Local Security - 25H2.json",
+    "MS - Win - D - Local admin password solution (Windows LAPS) - 25H2.json",
+    "MS - Win - D - Microsoft Defender Antivirus - 25H2.json",
+    "MS - Win - D - Microsoft Edge - 25H2.json",
+    "MS - Win - D - Network Security - 25H2.json",
+    "MS - Win - D - Remote Access - 25H2.json",
+    "MS - Win - D - Windows Firewall - 25H2.json",
+    "MS - Win - D - Windows System - 25H2.json",
+    "MS - Win - U - Experience and Privacy - 25H2.json",
+    "MS - Win - U - Internet Explorer - 25H2.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - Account Protection - 25H2.json",
+      "type": "Endpoint Security: Account Protection",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Applications and Devices - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Attack Surface Reduction Rules - 25H2.json",
+      "type": "Endpoint Security: Attack Surface Reduction Rules",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Auditing and Logging - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - BitLocker - 25H2.json",
+      "type": "Endpoint Security: BitLocker",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Browser - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Defender Security - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Device Control - 25H2.json",
+      "type": "Endpoint Security: Device Control",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Device Protection - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Experience and Privacy - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device",
+      "note": "Contains user-scoped Spotlight settings; device targeting applies them to all users on targeted devices."
+    },
+    {
+      "file": "MS - Win - D - Identity and Sign-in - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Internet Explorer - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Local admin password solution (Windows LAPS) - 25H2.json",
+      "type": "Endpoint Security: Local admin password solution (Windows LAPS)",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Local Security - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Microsoft Defender Antivirus - 25H2.json",
+      "type": "Endpoint Security: Microsoft Defender Antivirus",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Microsoft Edge - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Network Security - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Remote Access - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Windows Firewall - 25H2.json",
+      "type": "Endpoint Security: Windows Firewall",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - Windows System - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - U - Experience and Privacy - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - Internet Explorer - 25H2.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    }
+  ]
+}

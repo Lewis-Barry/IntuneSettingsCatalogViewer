@@ -1,0 +1,78 @@
+{
+  "name": "MS - Win - D - HoloLens Advanced - Browser - 1",
+  "description": "Microsoft Advanced Security Baseline for HoloLens 2, Version 1. Recommended device scope. Review before assignment.",
+  "platforms": "windows10",
+  "technologies": "mdm",
+  "settings": [
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_browser_allowautofill",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_browser_allowautofill_0",
+          "children": []
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_browser_allowcookies",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_browser_allowcookies_1",
+          "children": []
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_browser_allowdonottrack",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_browser_allowdonottrack_0",
+          "children": []
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_browser_allowpasswordmanager",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_browser_allowpasswordmanager_0",
+          "children": []
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_browser_allowpopups",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_browser_allowpopups_0",
+          "children": []
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_browser_allowsearchsuggestionsinaddressbar",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_browser_allowsearchsuggestionsinaddressbar_0",
+          "children": []
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_browser_allowsmartscreen",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_browser_allowsmartscreen_1",
+          "children": []
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "baseline": "Standard Security Baseline for HoloLens 2",
+  "version": "Version 1",
+  "templateId": "5d030c29-ea8d-4751-ba0d-5e3de7a84cd3_1",
+  "totalSettings": 23,
+  "included": 23,
+  "exceptions": [
+    {
+      "id": "device_vendor_msft_policy_config_devicelock_allowidlereturnwithoutpassword",
+      "parentId": "device_vendor_msft_policy_config_devicelock_devicepasswordenabled",
+      "reason": "Child setting omitted: catalog definition is unavailable; the remaining parent setting is included"
+    }
+  ],
+  "policies": [
+    "MS - Win - D - HoloLens Standard - Applications and Devices - 1.json",
+    "MS - Win - D - HoloLens Standard - Browser - 1.json",
+    "MS - Win - D - HoloLens Standard - Device Protection - 1.json",
+    "MS - Win - D - HoloLens Standard - Experience and Privacy - 1.json",
+    "MS - Win - D - HoloLens Standard - Identity and Sign-in - 1.json",
+    "MS - Win - D - HoloLens Standard - Microsoft Edge - 1.json",
+    "MS - Win - D - HoloLens Standard - Network Security - 1.json",
+    "MS - Win - D - HoloLens Standard - Windows System - 1.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - HoloLens Standard - Applications and Devices - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Standard - Browser - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Standard - Device Protection - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Standard - Experience and Privacy - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Standard - Identity and Sign-in - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Standard - Microsoft Edge - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Standard - Network Security - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - HoloLens Standard - Windows System - 1.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    }
+  ]
+}

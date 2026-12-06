@@ -1,0 +1,78 @@
+{
+  "baseline": "Microsoft 365 Apps for Enterprise Security Baseline",
+  "version": "Version 2206",
+  "templateId": "90316f12-246d-44c6-a767-f87692e86083_1",
+  "totalSettings": 120,
+  "included": 120,
+  "exceptions": [],
+  "policies": [
+    "MS - Win - D - M365 Apps - Office Shared - 2206.json",
+    "MS - Win - D - M365 Apps - Skype for Business - 2206.json",
+    "MS - Win - U - M365 Apps - Access - 2206.json",
+    "MS - Win - U - M365 Apps - Excel - 2206.json",
+    "MS - Win - U - M365 Apps - Office Shared - 2206.json",
+    "MS - Win - U - M365 Apps - Outlook - 2206.json",
+    "MS - Win - U - M365 Apps - PowerPoint - 2206.json",
+    "MS - Win - U - M365 Apps - Project - 2206.json",
+    "MS - Win - U - M365 Apps - Publisher - 2206.json",
+    "MS - Win - U - M365 Apps - Visio - 2206.json",
+    "MS - Win - U - M365 Apps - Word - 2206.json"
+  ],
+  "policyDetails": [
+    {
+      "file": "MS - Win - D - M365 Apps - Office Shared - 2206.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - D - M365 Apps - Skype for Business - 2206.json",
+      "type": "Settings Catalog",
+      "scope": "Device"
+    },
+    {
+      "file": "MS - Win - U - M365 Apps - Access - 2206.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - M365 Apps - Excel - 2206.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - M365 Apps - Office Shared - 2206.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - M365 Apps - Outlook - 2206.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - M365 Apps - PowerPoint - 2206.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - M365 Apps - Project - 2206.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - M365 Apps - Publisher - 2206.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - M365 Apps - Visio - 2206.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    },
+    {
+      "file": "MS - Win - U - M365 Apps - Word - 2206.json",
+      "type": "Settings Catalog",
+      "scope": "User"
+    }
+  ]
+}

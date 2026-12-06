@@ -48,6 +48,7 @@ export function selectChecks(files) {
   );
   const selected = Object.entries(checks).filter(([name, entry]) => {
     if (all) return true;
+    if (name === 'check-baseline-pack' && files.some((file) => file.startsWith('baseline-packs/') && file !== 'baseline-packs/README.md')) return true;
     const inputs = dependencies(entry);
     // The worker is loaded as text rather than imported by its self-check.
     if (name === 'check-search-worker') dependencies('src/lib/search.worker.ts').forEach((file) => inputs.add(file));
@@ -55,6 +56,7 @@ export function selectChecks(files) {
   }).map(([name]) => name);
   const site = files.some((file) =>
     /^(src|public|data)\//.test(file) ||
+    (file.startsWith('baseline-packs/') && file !== 'baseline-packs/README.md') ||
     buildConfig.test(file) || file.startsWith('playwright.config.') ||
     (file.startsWith('scripts/') && !/-check\.(ts|tsx)$/.test(file) && !file.startsWith('scripts/check-selection')) ||
     file.startsWith('.github/workflows/') ||

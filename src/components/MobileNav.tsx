@@ -8,7 +8,7 @@ const ITEM_CLASS = 'px-3 py-3 rounded-md text-white/80 hover:text-white hover:bg
 
 const NESTED_ITEM_CLASS = 'px-6 py-2.5 rounded-md text-white/70 hover:text-white hover:bg-white/10 transition-colors text-[14px]';
 
-/** Mobile navigation hamburger menu — rendered only below `md` breakpoint via CSS. */
+/** Mobile navigation hamburger menu. */
 export default function MobileNav() {
   const [open, setOpen] = useState(false);
   const [browseOpen, setBrowseOpen] = useState(false);
@@ -25,7 +25,7 @@ export default function MobileNav() {
   );
 
   return (
-    <div className="md:hidden">
+    <div className="lg:hidden">
       {/* Hamburger button */}
       <button
         onClick={() => setOpen(!open)}
@@ -89,6 +89,7 @@ export default function MobileNav() {
               </div>
             )}
 
+            <Link href="/policy-packs/" onClick={closeMenu} className={ITEM_CLASS} prefetch={false}>Policy Packs <span className="ml-1 inline-flex rounded bg-[#60cdff] px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none text-[#102a38]">New</span></Link>
             <Link href="/changelog/" onClick={closeMenu} className={ITEM_CLASS} prefetch={false}>Changelog</Link>
             <Link href="/mcp/" onClick={closeMenu} className={ITEM_CLASS} prefetch={false}>MCP</Link>
             <Link href="/about/" onClick={closeMenu} className={ITEM_CLASS}>About</Link>

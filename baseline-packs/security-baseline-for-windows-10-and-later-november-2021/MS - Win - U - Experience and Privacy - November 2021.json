@@ -1,0 +1,18 @@
+{
+  "name": "MS - Win - U - Experience and Privacy - November 2021",
+  "description": "Microsoft Security Baseline for Windows 10 and later, November 2021. Recommended user scope. Review before assignment.",
+  "platforms": "windows10",
+  "technologies": "mdm",
+  "settings": [
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "user_vendor_msft_policy_config_experience_allowwindowsspotlight",
+        "choiceSettingValue": {
+          "value": "user_vendor_msft_policy_config_experience_allowwindowsspotlight_0",
+          "children": []
+        }
+      }
+    }
+  ]
+}

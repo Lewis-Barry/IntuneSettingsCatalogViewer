@@ -1,0 +1,58 @@
+{
+  "name": "MS - Win - D - Browser - 26H2",
+  "description": "Microsoft Security Baseline for Windows 10 and later, Version 26H2. Recommended device scope. Review before assignment.",
+  "platforms": "windows10",
+  "technologies": "mdm",
+  "settings": [
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_browser_allowpasswordmanager",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_browser_allowpasswordmanager_0",
+          "children": []
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_browser_allowsmartscreen",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_browser_allowsmartscreen_1",
+          "children": []
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_browser_preventcerterroroverrides",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_browser_preventcerterroroverrides_1",
+          "children": []
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_browser_preventsmartscreenpromptoverride",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_browser_preventsmartscreenpromptoverride_1",
+          "children": []
+        }
+      }
+    },
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "device_vendor_msft_policy_config_browser_preventsmartscreenpromptoverrideforfiles",
+        "choiceSettingValue": {
+          "value": "device_vendor_msft_policy_config_browser_preventsmartscreenpromptoverrideforfiles_1",
+          "children": []
+        }
+      }
+    }
+  ]
+}

@@ -4,9 +4,9 @@
   "private": true,
   "description": "A fast, searchable viewer for the Microsoft Intune Settings Catalog",
   "scripts": {
-    "predev": "npm run build-browser-data",
+    "predev": "npm run build-browser-data && npm run build-policy-pack-downloads",
     "dev": "next dev",
-    "prebuild": "npm run build-browser-data",
+    "prebuild": "npm run build-browser-data && npm run build-policy-pack-downloads",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
@@ -14,6 +14,13 @@
     "fetch-oib": "tsx scripts/fetch-oib-data.ts",
     "check-oib-diff": "tsx scripts/oib-diff-check.ts",
     "fetch-baselines": "tsx scripts/fetch-baselines.ts",
+    "capture-baseline-pack-sources": "tsx scripts/capture-baseline-pack-sources.ts",
+    "generate-baseline-packs": "tsx scripts/generate-baseline-packs.ts",
+    "build-policy-pack-downloads": "tsx scripts/build-policy-pack-downloads.ts",
+    "check-baseline-pack-sources": "tsx scripts/baseline-pack-sources-check.ts",
+    "check-baseline-pack-convert": "tsx scripts/baseline-pack-convert-check.ts",
+    "check-baseline-pack-groups": "tsx scripts/baseline-pack-groups-check.ts",
+    "check-baseline-pack": "tsx scripts/baseline-pack-check.ts",
     "check-baseline-diff": "tsx scripts/baseline-diff-check.ts",
     "check-custom-baseline": "tsx scripts/custom-baseline-check.ts",
     "generate-changelog": "tsx scripts/generate-changelog.ts",
@@ -44,6 +51,7 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "fflate": "^0.8.2",
     "@playwright/test": "^1.57.0",
     "@types/node": "^20.12.0",
     "@types/react": "^19.2.18",
