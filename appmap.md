@@ -1,0 +1,251 @@
+# Application Map
+
+Use this file to locate code quickly. Paths are relative to the repository root.
+
+## App at a glance
+
+- **Framework:** Next.js 16 App Router, TypeScript, Tailwind CSS
+- **Output:** Static export (`output: 'export'`)
+- **Main shell:** `src/app/layout.tsx`
+- **Main catalog page:** `src/app/page.tsx`
+- **Browser chrome:** Desktop/mobile navigation, theme, footer in `src/app/layout.tsx`
+- **Data loading:** Build-time data from `data/`; browser-only/public data from `public/`
+- **Search:** Flexsearch runs in `src/lib/search.worker.ts`; client orchestration is in `src/lib/search.ts`
+
+## Routes
+
+| Route | Page file | Main component(s) | Purpose |
+|---|---|---|---|
+| `/` | `src/app/page.tsx` | `src/components/SettingsCatalogBrowser.tsx` | Full Settings Catalog browse/search |
+| `/setting/[id]/` | `src/app/setting/[id]/page.tsx` | `src/components/SettingDetail.tsx`, `src/components/SettingRow.tsx` | Generated page for one catalog setting |
+| `/compliance/` | `src/app/compliance/page.tsx` | `src/components/ComplianceBrowser.tsx` | Classic/typed compliance policy settings, build-time loaded |
+| `/changelog/` | `src/app/changelog/page.tsx` | `src/components/ChangelogViewer.tsx` | Settings Catalog snapshot changelog |
+| `/baseline/` | `src/app/baseline/page.tsx` | `src/components/OIBBrowser.tsx` | OpenIntuneBaseline policy browser |
+| `/baseline/changelog/` | `src/app/baseline/changelog/page.tsx` | `src/components/OIBChangelogViewer.tsx` | Compare two OIB releases |
+| `/baselines/` | `src/app/baselines/page.tsx` | `src/components/BaselineBrowser.tsx` | Microsoft Security Baselines browser |
+| `/baselines/changelog/` | `src/app/baselines/changelog/page.tsx` | `src/components/BaselineChangelogViewer.tsx` | Compare Microsoft baseline versions or imports |
+| `/mcp/` | `src/app/mcp/page.tsx` | `src/components/McpInstallGuide.tsx` | MCP installation and usage guide |
+| `/about/` | `src/app/about/page.tsx` | Inline in page | Project overview and feature links |
+| `/ent-exclusive/` | `src/app/ent-exclusive/page.tsx` | Redirect page | Redirect to Enterprise-only Windows catalog filter |
+| `/avd-multisession/` | `src/app/avd-multisession/page.tsx` | Redirect page | Redirect to AVD multi-session Windows catalog filter |
+
+There is no separate Windows Server route. It is a compatibility filter in `SettingsCatalogBrowser`; see `windows-server` handling in `src/lib/sku-labels.ts`.
+
+## Shared application shell
+
+### Navigation and theme
+
+- `src/app/layout.tsx`
+  - Root `<html>`, `<body>`, metadata, analytics, theme bootstrap
+  - Desktop `<nav>` links and dropdown menus
+  - Footer and last-updated text
+- `src/components/MobileNav.tsx`
+  - Mobile hamburger/menu behavior
+- `src/components/ThemeToggle.tsx`
+  - Theme switch UI
+- `src/lib/theme.ts`
+  - Theme types and localStorage application
+
+For navbar changes:
+- Desktop navbar links/dropdowns: `src/app/layout.tsx`
+- Mobile navbar: `src/components/MobileNav.tsx`
+- Theme control: `src/components/ThemeToggle.tsx`
+
+## Settings Catalog browser
+
+The main browse/search feature spans these files:
+
+| File | Responsibility |
+|---|---|
+| `src/app/page.tsx` | Build-time loads slim category tree, category maps, catalog stats, last-updated value |
+| `src/components/SettingsCatalogBrowser.tsx` | Catalog state machine: category selection, search, platform/deprecated/compatibility filters, lazy shards, exports |
+| `src/components/SearchBar.tsx` | Debounced search input and loading state |
+| `src/components/CategoryTree.tsx` | Hierarchical desktop/mobile category tree |
+| `src/components/BrowserSidebar.tsx` | Shared sidebar shell, mobile drawer, resize state |
+| `src/components/SettingsList.tsx` | Virtualized browse/search result list and setting grouping |
+| `src/components/SettingRow.tsx` | Expandable setting row shared by catalog and baseline-style browsers |
+| `src/components/SettingDetail.tsx` | Expanded setting fields, options, descriptions, CSP information |
+| `src/components/PlatformFilter.tsx` | Platform filter UI |
+| `src/components/PlatformIcons.tsx` | Platform icon and label mappings |
+| `src/components/HighlightText.tsx` | Search-query highlighting |
+| `src/components/ExportMenu.tsx` | Shared export dropdown/format primitives |
+
+Change targets:
+
+- **Catalog search behavior:** `src/components/SearchBar.tsx`, `src/lib/search.ts`, `src/lib/search.worker.ts`
+- **CSP/property/id search matching:** `src/lib/id-query.ts`, `src/lib/setting-search.ts`
+- **Search result matching metadata:** `src/lib/types.ts` (`MatchSource`, `detectMatchSources`)
+- **Category/setting grouping and CSP paths:** `src/lib/settings-grouping.ts`
+- **Platform or SKU compatibility filtering:** `src/lib/sku-labels.ts`
+- **Filter counts or lazy category loading:** `src/lib/category-data.ts`, `src/lib/browser-data.ts`
+- **Expandable row layout/details:** `src/components/SettingRow.tsx`, `src/components/SettingDetail.tsx`
+- **Virtualized list behavior:** `src/components/SettingsList.tsx`
+- **Category sidebar UI:** `src/components/CategoryTree.tsx`, `src/components/BrowserSidebar.tsx`
+- **Enterprise-only/AVD/Server exports:** `src/lib/pro-exclusive-export.ts`
+
+## Setting detail pages
+
+- Route implementation: `src/app/setting/[id]/page.tsx`
+- Slug generation: `src/lib/slug.ts`
+- Build-time setting lookup: `src/lib/data.ts`
+- Expanded/detail rendering: `src/components/SettingDetail.tsx`
+- ASR rule metadata: `src/lib/asr-rules.ts`
+- Child-setting and category lookup: `src/lib/data.ts`
+
+Generated URLs use `settingSlug(setting.id)`. Do not construct setting detail paths manually.
+
+## Compliance browser
+
+- Route: `src/app/compliance/page.tsx`
+- Browser: `src/components/ComplianceBrowser.tsx`
+- Build-time loader: `src/lib/data.ts` (`loadComplianceTemplates`)
+- Types/helpers: `src/lib/compliance-types.ts`
+- Source catalog: `data/compliance-templates.json`
+
+The compliance page is intentionally server-rendered at build time. Do not move the templates catalog into `public/` unless the loading behavior is deliberately changed.
+
+## Changelog
+
+### Settings Catalog changelog
+
+- Route: `src/app/changelog/page.tsx`
+- Viewer: `src/components/ChangelogViewer.tsx`
+- Build-time loaders: `src/lib/data.ts`
+- Export logic: `src/lib/changelog-export.ts`
+- Summary parsing: `src/lib/changelog-summary.ts`
+
+Only the newest changelog day is inlined. Older days are loaded from `public/changelog-days/{date}.json`. Change the page or viewer together with `scripts/generate-changelog-settings.ts` if the day/shard shape changes.
+
+### OIB changelog
+
+- Route: `src/app/baseline/changelog/page.tsx`
+- Viewer: `src/components/OIBChangelogViewer.tsx`
+- Diff engine: `src/lib/oib-diff.ts`
+- Types: `src/lib/oib-changelog-types.ts`
+- Shared shell: `src/components/VersionDiffView.tsx`
+- CSV/HTML: `src/lib/oib-csv-export.ts`, `src/lib/oib-html-export.ts`
+
+### Microsoft baseline changelog
+
+- Route: `src/app/baselines/changelog/page.tsx`
+- Viewer: `src/components/BaselineChangelogViewer.tsx`
+- Diff engine: `src/lib/baseline-diff.ts`
+- Types: `src/lib/baseline-types.ts`
+- Import conversion/validation: `src/lib/custom-baseline-settings.ts`, `src/lib/export-schemas.ts`
+- Shared shell: `src/components/VersionDiffView.tsx`
+
+## OIB and Microsoft baseline browsers
+
+| Area | OIB | Microsoft Security Baselines |
+|---|---|---|
+| Route | `/baseline/` | `/baselines/` |
+| Browser | `src/components/OIBBrowser.tsx` | `src/components/BaselineBrowser.tsx` |
+| Types/helpers | `src/lib/oib-types.ts` | `src/lib/baseline-types.ts` |
+| Browse exports | `src/lib/oib-browse-export.ts` | `src/lib/baseline-export.ts` |
+| Lazy shards | `src/lib/useShards.ts` | `src/lib/useShards.ts` |
+
+Shared browser pieces live in:
+
+- `src/components/BrowserParts.tsx` — headers, search box, folder sidebar, loading/error/empty states
+- `src/components/BrowserSidebar.tsx` — sidebar/drawer/resize shell
+- `src/components/SettingRow.tsx` — expandable setting row
+- `src/components/VersionDiffView.tsx` — shared version-compare shell
+- `src/components/ExportMenu.tsx` — export menu
+
+## Shared types and objects
+
+Start in these files when a change crosses multiple screens:
+
+| File | Key shared objects |
+|---|---|
+| `src/lib/types.ts` | `SettingDefinition`, `SettingCategory`, `CategoryTreeNode`, `BrowseTreeNode`, `SearchIndexEntry`, `SettingApplicability`, `Changelog*`, `MatchSource`, `SettingScope`, `hasUsage` |
+| `src/lib/settings-grouping.ts` | `getCspPath`, `groupSettings`, `countVisibleSettings` |
+| `src/lib/sku-labels.ts` | `WindowsCompatibility`, `matchesWindowsCompatibility`, SKU display labels |
+| `src/lib/compliance-types.ts` | `ComplianceTemplate`, `ComplianceProperty`, `ComplianceRow`, `matchesQuery`, `humanise`, `typeLabel` |
+| `src/lib/baseline-types.ts` | `BaselineIndex`, `BaselineFamily`, `BaselineVersionMeta`, `BaselineShard`, `BaselineSetting` |
+| `src/lib/oib-types.ts` | `OIBPolicy`, `OIBSetting`, `OIBVersion`, `OIBFolderNode`, `buildSidebarTree`, policy flatten/parse helpers |
+| `src/lib/oib-changelog-types.ts` | `VersionDiff`, `PolicyDiff`, `SettingChange`, version shard types |
+| `src/lib/asr-rules.ts` | ASR rule GUID/note lookup |
+| `src/lib/slug.ts` | `settingSlug` |
+| `src/lib/pill.ts` | Shared platform/version segmented-pill classes |
+| `src/lib/basePath.ts` | Static-export base path for runtime public asset fetches |
+| `src/lib/group-by.ts` | `groupBy` compatibility helper |
+
+`SettingDefinition` is the central catalog object. `SearchIndexEntry` is the lightweight search-only representation. `BaselineSetting` and `OIBSetting` are baseline/OIB-specific representations, not catalog replacements.
+
+## Shared data loading
+
+- `src/lib/data.ts`
+  - Build-time loaders for settings, categories, category tree, catalog stats, compliance templates, changelog
+  - Indexed `getSettingBySlug`, `getChildSettings`, `getCategoryById`
+- `src/lib/category-data.ts`
+  - Plans lazy category shard loads
+- `src/lib/browser-data.ts`
+  - Fetches browser JSON and setting-definition scope files
+- `src/lib/useShards.ts`
+  - Lazy per-version JSON loading used by baseline and diff pages
+- `src/lib/search.ts`
+  - Flexsearch index loading/query orchestration
+- `src/lib/search.worker.ts`
+  - Worker-side index/query implementation
+
+Data boundaries:
+
+- `data/settings.json`, `data/categories.json`, `data/compliance-templates.json`, `data/changelog.json`: build input
+- `public/search-index.json`: browser search index
+- `public/settings-by-category/*.json`: lazy catalog category shards
+- `public/filter-counts.json`: platform/deprecated category counts
+- `public/pro-exclusive.json`, `public/avd-multisession.json`, `public/windows-server.json`: compatibility reports
+- `public/baselines/*`: Microsoft baseline index/shards
+- `public/oib-data.json`, `public/oib-versions/*`: OIB current and versioned snapshots
+- `public/changelog-days/*.json`: per-day Settings Catalog changelog shards
+
+## Data pipeline and generation scripts
+
+| Script | Output/role |
+|---|---|
+| `scripts/fetch-settings.ts` | Fetch configuration/compliance catalogs from Graph into `data/settings.json`, `data/categories.json` |
+| `scripts/graph.ts` | Shared Graph auth, paging, retry helpers |
+| `scripts/build-search-index.ts` | Build search index, category tree/stats, category shards, filter counts |
+| `scripts/generate-changelog.ts` | Generate catalog changelog snapshots |
+| `scripts/generate-changelog-settings.ts` | Generate per-day changelog shards |
+| `scripts/fetch-oib-data.ts` | Fetch OIB current snapshot and version shards |
+| `scripts/fetch-baselines.ts` | Fetch Microsoft baseline templates into baseline index/shards |
+| `scripts/fetch-compliance-templates.ts` | Rebuild classic compliance reference catalog |
+
+Use `package.json` for the exact refresh/check/build commands.
+
+## MCP server
+
+The standalone server is under `mcp/` and must not be treated as a Next.js route.
+
+- `mcp/source.ts` — GitHub raw data fetching, ETag revalidation, stale fallback
+- `mcp/data.ts` — loaders and in-memory indexes
+- `mcp/format.ts` — shared MCP output formatting
+- `mcp/tools/*.ts` — read-only MCP tools
+- `mcp/check.ts` — MCP self-check
+- `mcp/dist/server.js` — bundled npm entry
+- `src/app/mcp/page.tsx`, `src/components/McpInstallGuide.tsx` — installation guide
+
+MCP reuse rules:
+
+- Reuse browser-safe helpers from `src/lib/types.ts`, `src/lib/baseline-diff.ts`, `src/lib/oib-diff.ts`, `src/lib/compliance-types.ts`, `src/lib/sku-labels.ts`, `src/lib/slug.ts`, and `src/lib/settings-grouping.ts`
+- Keep `src/lib` modules free of React/browser imports
+- Never write server messages to stdout
+
+## Pointed change recipes
+
+- **Change navbar or header:** `src/app/layout.tsx`, then `src/components/MobileNav.tsx`
+- **Change settings catalog search:** `src/components/SearchBar.tsx` + `src/lib/search.ts` + `src/lib/search.worker.ts`
+- **Change browse category/search list:** `src/components/SettingsCatalogBrowser.tsx` + `src/components/SettingsList.tsx`
+- **Change each catalog row:** `src/components/SettingRow.tsx` + `src/components/SettingDetail.tsx`
+- **Change individual setting page:** `src/app/setting/[id]/page.tsx`
+- **Change category sidebar:** `src/components/CategoryTree.tsx` + `src/components/BrowserSidebar.tsx`
+- **Change platform filters:** `src/components/PlatformFilter.tsx` + `src/lib/sku-labels.ts`
+- **Change compliance browser:** `src/components/ComplianceBrowser.tsx` + `src/lib/compliance-types.ts`
+- **Change OIB browse:** `src/components/OIBBrowser.tsx` + `src/lib/oib-types.ts`
+- **Change OIB compare:** `src/components/OIBChangelogViewer.tsx` + `src/lib/oib-diff.ts`
+- **Change Microsoft baseline browse:** `src/components/BaselineBrowser.tsx` + `src/lib/baseline-types.ts`
+- **Change Microsoft baseline compare:** `src/components/BaselineChangelogViewer.tsx` + `src/lib/baseline-diff.ts`
+- **Change Settings Catalog changelog:** `src/components/ChangelogViewer.tsx` + `src/app/changelog/page.tsx`
+- **Change MCP tools:** `mcp/tools/*.ts` and `mcp/data.ts`
