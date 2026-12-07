@@ -6,7 +6,7 @@ import PolicyPackGrid, { type PolicyPack } from '@/components/PolicyPackGrid';
 
 export const metadata: Metadata = {
   title: 'Policy Packs — Intune Settings Catalog Viewer',
-  description: 'Download Microsoft security baselines as manageable Intune policy packs.',
+  description: 'Download Microsoft security baselines split into smaller Intune policies.',
 };
 
 export const dynamic = 'force-static';
@@ -46,26 +46,22 @@ export default function PolicyPacksPage() {
 
   return (
     <div className="max-w-7xl mx-auto px-[16px] sm:px-[24px] py-8 sm:py-12">
-      <p className="text-xs font-semibold tracking-[0.12em] uppercase text-fluent-blue">Microsoft security baselines</p>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-fluent-text">Policy Packs</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-fluent-text">Policy packs</h1>
         <Link href="/policy-packs/combine/" className="inline-flex min-h-10 items-center rounded-md bg-[#0078d4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#106ebe]">
-          Deploy multiple packs without conflicts
+          Combine packs without conflicts
         </Link>
       </div>
       <div className="max-w-3xl">
         <p className="mt-4 text-base leading-7 text-fluent-text-secondary">
-          Microsoft&apos;s security baselines, broken into manageable Settings Catalog and Endpoint Security policies.
-          Download a pack and import its unassigned policies with{' '}
+          Each pack splits a Microsoft security baseline into smaller Settings Catalog and Endpoint Security policies.
+          Download a pack and import it with{' '}
           <a className="text-fluent-blue hover:underline" href="https://github.com/Micke-K/IntuneManagement" target="_blank" rel="noopener noreferrer">Intune Management by Micke K</a>.
-        </p>
-        <p className="mt-3 text-sm leading-6 text-fluent-text-secondary">
-          Packs are regenerated during the daily baseline refresh. New settings are grouped automatically; any that cannot be converted safely are flagged for review.
         </p>
       </div>
       <div className="mt-8 rounded-lg border border-fluent-border bg-white dark:bg-[#1c1c1e] px-5 py-4 text-sm leading-6 text-fluent-text-secondary">
-        <strong className="text-fluent-text">Before importing:</strong> Extract the ZIP, review its manifest and import the folder using the <strong>Settings Catalog</strong> object type.
-        Policies are unassigned; review applicability, conflicts and any exceptions before piloting.
+        Before you import, extract the ZIP, read its manifest and import the folder with the <strong className="text-fluent-text">Settings Catalog</strong> object type.
+        Policies arrive unassigned. Check applicability, conflicts and exceptions before you start a pilot.
       </div>
       <PolicyPackGrid packs={[...packs.values()].sort((a, b) => packOrder(a.name) - packOrder(b.name))} />
     </div>
