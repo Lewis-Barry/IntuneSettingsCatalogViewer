@@ -46,8 +46,11 @@ const line = (max: number, min = 0) => z.string().transform((value) => cleanText
 export const PACK_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/;
 export const VERSION_PATTERN = /^[0-9A-Za-z](?:[0-9A-Za-z.-]{0,30}[0-9A-Za-z])?$/;
 export const POLICY_FILE_PATTERN = /^\d{2}-[a-z0-9-]{1,60}\.json$/;
+/** Ids that collide with routes under /policy-packs/community/. */
+const RESERVED_IDS = new Set(['editor', 'index', 'none']);
 
-export const PackIdSchema = z.string().regex(PACK_ID_PATTERN, 'Use 1-50 lowercase letters, numbers and single hyphens.').refine((id) => !id.includes('--'), 'Use single hyphens.');
+export const PackIdSchema = z.string().regex(PACK_ID_PATTERN, 'Use 1-50 lowercase letters, numbers and single hyphens.').refine((id) => !id.includes('--'), 'Use single hyphens.')
+  .refine((id) => !RESERVED_IDS.has(id), 'This id is reserved. Choose another.');
 export const VersionSchema = z.string().regex(VERSION_PATTERN, 'Use 1-32 letters, numbers, dots or hyphens.');
 
 const ReferenceSchema = z.string().trim().max(LIMITS.referenceLength).refine((value) => {
