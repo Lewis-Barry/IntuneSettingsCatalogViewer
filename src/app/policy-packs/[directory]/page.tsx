@@ -6,8 +6,9 @@ import { basePath } from '@/lib/basePath';
 import { loadSettings } from '@/lib/data';
 import { buildChildren } from '@/lib/custom-baseline-settings';
 import { SettingInstanceSchema } from '@/lib/export-schemas';
-import type { BaselineSetting, BaselineShard } from '@/lib/baseline-types';
+import type { BaselineShard } from '@/lib/baseline-types';
 import PackVersionSelect from '@/components/PackVersionSelect';
+import PolicySettingTree from '@/components/PolicySettingTree';
 
 type PackEntry = { baseline: string; version: string; directory: string; included: number };
 type PackReport = {
@@ -25,22 +26,6 @@ function entries(): PackEntry[] {
 
 export function generateStaticParams() {
   return entries().map(({ directory }) => ({ directory }));
-}
-
-function SettingTree({ settings }: { settings: BaselineSetting[] }) {
-  return (
-    <ul className="divide-y divide-fluent-border">
-      {settings.map((setting, index) => (
-        <li key={`${setting.settingDefinitionId}-${index}`} className="py-2">
-          <div className="grid gap-1 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] sm:gap-4">
-            <span className="min-w-0 text-sm text-fluent-text break-words">{setting.displayName}</span>
-            {setting.value !== undefined && <span className="min-w-0 text-sm font-semibold text-fluent-text break-words">{setting.value || '(empty)'}</span>}
-          </div>
-          {setting.children?.length ? <div className="mt-1 border-l-2 border-fluent-blue pl-3"><SettingTree settings={setting.children} /></div> : null}
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 export default async function PolicyPackPage({ params }: { params: Promise<{ directory: string }> }) {
@@ -100,7 +85,7 @@ export default async function PolicyPackPage({ params }: { params: Promise<{ dir
               <div className="hidden grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 border-b border-fluent-border-strong py-2 text-xs font-semibold uppercase tracking-wide text-[#005a9e] dark:text-fluent-blue sm:grid">
                 <span>Setting</span><span>Configured value</span>
               </div>
-              <SettingTree settings={policy.settings} />
+              <PolicySettingTree settings={policy.settings} />
             </div>
           </details>
         ))}

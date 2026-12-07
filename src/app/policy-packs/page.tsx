@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import PolicyPackGrid, { type PolicyPack } from '@/components/PolicyPackGrid';
+import PolicyPackTabs from '@/components/PolicyPackTabs';
 
 export const metadata: Metadata = {
   title: 'Policy Packs — Intune Settings Catalog Viewer',
@@ -52,6 +53,7 @@ export default function PolicyPacksPage() {
           Combine packs without conflicts
         </Link>
       </div>
+      <PolicyPackTabs active="microsoft" />
       <div className="max-w-3xl">
         <p className="mt-4 text-base leading-7 text-fluent-text-secondary">
           Each pack splits a Microsoft security baseline into smaller Settings Catalog and Endpoint Security policies.

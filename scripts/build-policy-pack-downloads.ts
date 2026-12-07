@@ -1,6 +1,8 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { strToU8, unzipSync, zipSync } from 'fflate';
+import { communityDirectory, manifestMarkdown } from '../src/lib/community-pack';
+import { buildCommunityIndex, loadCommunityPacks } from '../src/lib/community-data';
 
 type PackIndex = {
   status: string;
@@ -36,3 +38,22 @@ for (const { directory } of index.baselines) {
   fs.writeFileSync(path.join(output, `${directory}.zip`), archive);
 }
 console.log(`Built ${index.baselines.length} policy pack downloads.`);
+
+// Community packs: ZIP per version (combine + download) and the JSON the editor and cards read.
+const communityOutput = path.join(root, 'public', 'community-packs');
+fs.rmSync(communityOutput, { recursive: true, force: true });
+fs.mkdirSync(communityOutput, { recursive: true });
+const communityPacks = loadCommunityPacks();
+for (const pack of communityPacks) {
+  fs.mkdirSync(path.join(communityOutput, pack.id), { recursive: true });
+  for (const version of pack.versions) {
+    const { manifest, policies } = version;
+    const files: Record<string, Uint8Array> = { 'manifest.md': strToU8(manifestMarkdown(version)) };
+    for (const { file, ...policy } of policies) files[file] = strToU8(`${JSON.stringify(policy, null, 2)}\n`);
+    const archive = zipSync(files, { level: 6, mtime: new Date(2000, 0, 1) });
+    fs.writeFileSync(path.join(output, `${communityDirectory(manifest.id, manifest.version)}.zip`), archive);
+    fs.writeFileSync(path.join(communityOutput, pack.id, `${manifest.version}.json`), JSON.stringify(version));
+  }
+}
+fs.writeFileSync(path.join(communityOutput, 'index.json'), JSON.stringify(buildCommunityIndex(communityPacks)));
+console.log(`Built ${communityPacks.reduce((sum, pack) => sum + pack.versions.length, 0)} community pack downloads.`);

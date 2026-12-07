@@ -1,0 +1,564 @@
+import { z } from 'zod';
+import { SettingInstanceSchema, type SettingInstance } from './export-schemas';
+import type { SettingDefinition } from './types';
+import { COMMUNITY_PLATFORMS, COMMUNITY_PLATFORM_IDS, PURPOSES, type CommunityPlatform, type Person, type Purpose } from './community-constants';
+
+export * from './community-constants';
+
+// Shared by the editor, the submission Worker (community-submit/), the build and CI.
+// Keep this file free of browser, Node and React imports.
+
+export const COMMUNITY_SCHEMA_VERSION = 1;
+
+export const LIMITS = {
+  title: 80,
+  summary: 160,
+  description: 4000,
+  justification: 4000,
+  notes: 2000,
+  changeNotes: 2000,
+  frameworkName: 80,
+  frameworkVersion: 40,
+  references: 10,
+  referenceLength: 300,
+  policies: 40,
+  policyName: 120,
+  policyDescription: 1000,
+  settings: 2000,
+  stringValue: 4000,
+  collectionValues: 200,
+  depth: 12,
+  submissionBytes: 2_000_000,
+} as const;
+
+export const MIN_LENGTH = { title: 3, summary: 10, description: 30, justification: 80 } as const;
+
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g;
+
+/** Strips control and bidi-override characters, normalises newlines and trims. */
+export function cleanText(value: string): string {
+  return value.replace(/\r\n?/g, '\n').replace(CONTROL_CHARS, '').trim();
+}
+
+const text = (max: number, min = 0) => z.string().transform(cleanText).pipe(z.string().min(min).max(max));
+const line = (max: number, min = 0) => z.string().transform((value) => cleanText(value).replace(/\s+/g, ' ')).pipe(z.string().min(min).max(max));
+
+export const PACK_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/;
+export const VERSION_PATTERN = /^[0-9A-Za-z](?:[0-9A-Za-z.-]{0,30}[0-9A-Za-z])?$/;
+export const POLICY_FILE_PATTERN = /^\d{2}-[a-z0-9-]{1,60}\.json$/;
+
+export const PackIdSchema = z.string().regex(PACK_ID_PATTERN, 'Use 1-50 lowercase letters, numbers and single hyphens.').refine((id) => !id.includes('--'), 'Use single hyphens.');
+export const VersionSchema = z.string().regex(VERSION_PATTERN, 'Use 1-32 letters, numbers, dots or hyphens.');
+
+const ReferenceSchema = z.string().trim().max(LIMITS.referenceLength).refine((value) => {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}, 'References must be https:// links.');
+
+/** Fields the contributor edits. Everything else in the manifest is derived server-side. */
+export const ManifestInputSchema = z.object({
+  id: PackIdSchema,
+  version: VersionSchema,
+  title: line(LIMITS.title, MIN_LENGTH.title),
+  summary: line(LIMITS.summary, MIN_LENGTH.summary),
+  description: text(LIMITS.description, MIN_LENGTH.description),
+  justification: text(LIMITS.justification, MIN_LENGTH.justification),
+  purpose: z.enum(Object.keys(PURPOSES) as [Purpose, ...Purpose[]]),
+  framework: z.object({
+    name: line(LIMITS.frameworkName, 2),
+    version: line(LIMITS.frameworkVersion).optional(),
+  }).optional(),
+  references: z.array(ReferenceSchema).max(LIMITS.references).default([]),
+  notes: text(LIMITS.notes).optional(),
+  changeNotes: text(LIMITS.changeNotes).optional(),
+  catalogSnapshot: z.string().regex(/^\d{4}-\d{2}-\d{2}/).optional(),
+}).strict();
+export type ManifestInput = z.input<typeof ManifestInputSchema>;
+
+const SettingEntrySchema = z.object({ settingInstance: SettingInstanceSchema });
+
+export const PolicyInputSchema = z.object({
+  name: line(LIMITS.policyName, 1),
+  description: text(LIMITS.policyDescription).default(''),
+  platforms: z.enum(COMMUNITY_PLATFORM_IDS as [CommunityPlatform, ...CommunityPlatform[]]),
+  technologies: z.string(),
+  settings: z.array(SettingEntrySchema).min(1, 'Add at least one setting.'),
+}).strict().superRefine((policy, ctx) => {
+  if (!(COMMUNITY_PLATFORMS[policy.platforms].technologies as readonly string[]).includes(policy.technologies)) {
+    ctx.addIssue({ code: 'custom', path: ['technologies'], message: `Unsupported technologies for ${COMMUNITY_PLATFORMS[policy.platforms].label}.` });
+  }
+});
+export type PolicyInput = z.input<typeof PolicyInputSchema>;
+
+export const SubmissionSchema = z.object({
+  mode: z.enum(['new', 'edit', 'newVersion']),
+  source: z.object({ id: PackIdSchema, version: VersionSchema }).optional(),
+  manifest: ManifestInputSchema,
+  policies: z.array(PolicyInputSchema).min(1, 'Add at least one policy.').max(LIMITS.policies),
+}).strict().superRefine((submission, ctx) => {
+  if (submission.mode !== 'new' && !submission.source) {
+    ctx.addIssue({ code: 'custom', path: ['source'], message: 'Missing the pack being edited.' });
+  }
+  if (submission.mode === 'edit' && submission.source && (submission.source.id !== submission.manifest.id || submission.source.version !== submission.manifest.version)) {
+    ctx.addIssue({ code: 'custom', path: ['manifest', 'version'], message: 'An edit cannot change the pack id or version.' });
+  }
+  if (submission.mode === 'newVersion' && submission.source && submission.source.id !== submission.manifest.id) {
+    ctx.addIssue({ code: 'custom', path: ['manifest', 'id'], message: 'A new version keeps the pack id.' });
+  }
+  if (submission.mode === 'newVersion' && submission.source?.version === submission.manifest.version) {
+    ctx.addIssue({ code: 'custom', path: ['manifest', 'version'], message: 'Choose a new version label.' });
+  }
+  if (submission.mode !== 'new' && !submission.manifest.changeNotes) {
+    ctx.addIssue({ code: 'custom', path: ['manifest', 'changeNotes'], message: 'Describe what changed.' });
+  }
+  const names = new Set<string>();
+  let settings = 0;
+  submission.policies.forEach((policy, index) => {
+    const key = policy.name.toLowerCase();
+    if (names.has(key)) ctx.addIssue({ code: 'custom', path: ['policies', index, 'name'], message: 'Policy names must be unique.' });
+    names.add(key);
+    for (const { settingInstance } of policy.settings) settings += countInstances(settingInstance);
+  });
+  if (settings > LIMITS.settings) {
+    ctx.addIssue({ code: 'custom', path: ['policies'], message: `A pack can contain at most ${LIMITS.settings} settings.` });
+  }
+});
+export type Submission = z.output<typeof SubmissionSchema>;
+export type SubmissionInput = z.input<typeof SubmissionSchema>;
+
+const PersonSchema: z.ZodType<Person> = z.object({ login: z.string().regex(/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/), id: z.number().int().positive() });
+
+export const ManifestSchema = ManifestInputSchema.extend({
+  schemaVersion: z.literal(COMMUNITY_SCHEMA_VERSION),
+  authors: z.array(PersonSchema).min(1),
+  contributors: z.array(PersonSchema).default([]),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  basedOn: z.object({ id: PackIdSchema, version: VersionSchema }).optional(),
+  platforms: z.array(z.enum(COMMUNITY_PLATFORM_IDS as [CommunityPlatform, ...CommunityPlatform[]])).min(1),
+  policies: z.array(z.object({
+    file: z.string().regex(POLICY_FILE_PATTERN),
+    name: z.string(),
+    platforms: z.enum(COMMUNITY_PLATFORM_IDS as [CommunityPlatform, ...CommunityPlatform[]]),
+    technologies: z.string(),
+    settingCount: z.number().int().nonnegative(),
+  })).min(1),
+}).strict();
+export type CommunityManifest = z.output<typeof ManifestSchema>;
+
+export const PolicyFileSchema = PolicyInputSchema;
+export type CommunityPolicy = z.output<typeof PolicyInputSchema>;
+
+/** One pack version as the site serves it (`public/community-packs/<id>/<version>.json`). */
+export type CommunityPackVersion = { manifest: CommunityManifest; policies: Array<CommunityPolicy & { file: string }> };
+
+export function slugify(value: string, max = 50): string {
+  return value.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, max).replace(/-+$/, '');
+}
+
+export function policyFileName(index: number, name: string): string {
+  return `${String(index + 1).padStart(2, '0')}-${slugify(name, 60) || 'policy'}.json`;
+}
+
+export function packPath(id: string, version: string): string {
+  return `community-packs/${id}/${version}`;
+}
+
+export function countInstances(instance: SettingInstance): number {
+  return 1 + instanceChildren(instance).reduce((sum, child) => sum + countInstances(child), 0);
+}
+
+export function instanceChildren(instance: SettingInstance): SettingInstance[] {
+  switch (instance['@odata.type']) {
+    case '#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance':
+      return instance.choiceSettingValue.children;
+    case '#microsoft.graph.deviceManagementConfigurationChoiceSettingCollectionInstance':
+      return instance.choiceSettingCollectionValue.flatMap((value) => value.children);
+    case '#microsoft.graph.deviceManagementConfigurationGroupSettingInstance':
+      return instance.groupSettingValue.children;
+    case '#microsoft.graph.deviceManagementConfigurationGroupSettingCollectionInstance':
+      return instance.groupSettingCollectionValue.flatMap((value) => value.children);
+    default:
+      return [];
+  }
+}
+
+/** Builds the stored manifest. Identity and timestamps come from the caller (the Worker), never the browser. */
+export function buildManifest(submission: Submission, meta: {
+  authors: Person[];
+  contributors: Person[];
+  createdAt: string;
+  updatedAt: string;
+  basedOn?: { id: string; version: string };
+}): { manifest: CommunityManifest; files: Array<{ file: string; policy: CommunityPolicy }> } {
+  const files = submission.policies.map((policy, index) => ({ file: policyFileName(index, policy.name), policy }));
+  if (new Set(files.map(({ file }) => file)).size !== files.length) throw new Error('Two policies produce the same file name. Rename one of them.');
+  const manifest = ManifestSchema.parse({
+    ...submission.manifest,
+    schemaVersion: COMMUNITY_SCHEMA_VERSION,
+    ...meta,
+    platforms: [...new Set(submission.policies.map((policy) => policy.platforms))],
+    policies: files.map(({ file, policy }) => ({
+      file,
+      name: policy.name,
+      platforms: policy.platforms,
+      technologies: policy.technologies,
+      settingCount: policy.settings.reduce((sum, { settingInstance }) => sum + countInstances(settingInstance), 0),
+    })),
+  });
+  return { manifest, files };
+}
+
+// ─── Catalog validation ───────────────────────────────────────────────────────
+
+export type Issue = { level: 'error' | 'warning'; policy?: number; settingId?: string; message: string };
+export type DefinitionLookup = (id: string) => SettingDefinition | undefined;
+
+const T = {
+  choice: '#microsoft.graph.deviceManagementConfigurationChoiceSettingDefinition',
+  choiceCollection: '#microsoft.graph.deviceManagementConfigurationChoiceSettingCollectionDefinition',
+  simple: '#microsoft.graph.deviceManagementConfigurationSimpleSettingDefinition',
+  simpleCollection: '#microsoft.graph.deviceManagementConfigurationSimpleSettingCollectionDefinition',
+  group: '#microsoft.graph.deviceManagementConfigurationSettingGroupDefinition',
+  groupCollection: '#microsoft.graph.deviceManagementConfigurationSettingGroupCollectionDefinition',
+} as const;
+
+export const INSTANCE = {
+  choice: '#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance',
+  choiceCollection: '#microsoft.graph.deviceManagementConfigurationChoiceSettingCollectionInstance',
+  simple: '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance',
+  simpleCollection: '#microsoft.graph.deviceManagementConfigurationSimpleSettingCollectionInstance',
+  group: '#microsoft.graph.deviceManagementConfigurationGroupSettingInstance',
+  groupCollection: '#microsoft.graph.deviceManagementConfigurationGroupSettingCollectionInstance',
+} as const;
+
+const VALUE = {
+  integer: '#microsoft.graph.deviceManagementConfigurationIntegerSettingValue',
+  string: '#microsoft.graph.deviceManagementConfigurationStringSettingValue',
+  secret: '#microsoft.graph.deviceManagementConfigurationSecretSettingValue',
+  reference: '#microsoft.graph.deviceManagementConfigurationReferenceSettingValue',
+} as const;
+
+function flags(value: string | undefined): string[] {
+  return (value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
+}
+
+/** Whether a catalog setting can live in a policy for this platform/technology. */
+export function isCompatible(definition: SettingDefinition, platform: CommunityPlatform, technologies: string): boolean {
+  if (!flags(definition.settingUsage || 'configuration').includes('configuration')) return false;
+  if (definition['@odata.type'] === '#microsoft.graph.deviceManagementConfigurationRedirectSettingDefinition') return false;
+  if (!flags(definition.applicability?.platform).includes(platform)) return false;
+  const supported = flags(definition.applicability?.technologies);
+  return flags(technologies).some((technology) => supported.includes(technology));
+}
+
+export function isIntegerDefinition(definition: SettingDefinition): boolean {
+  return definition.valueDefinition?.['@odata.type']?.includes('Integer') ?? false;
+}
+
+function expectedInstanceTypes(definition: SettingDefinition): string[] {
+  switch (definition['@odata.type']) {
+    case T.choice: return [INSTANCE.choice];
+    case T.choiceCollection: return [INSTANCE.choiceCollection];
+    case T.simple: return [INSTANCE.simple];
+    case T.simpleCollection: return [INSTANCE.simpleCollection];
+    case T.group: return [INSTANCE.group, INSTANCE.groupCollection];
+    case T.groupCollection: return [INSTANCE.groupCollection, INSTANCE.group];
+    default: return [];
+  }
+}
+
+function checkSimpleValue(value: { '@odata.type': string; value: string | number }, definition: SettingDefinition, report: (message: string) => void) {
+  if (value['@odata.type'] === VALUE.secret) return report('Secret values cannot be shared in a community pack.');
+  if (value['@odata.type'] === VALUE.reference) return report('Reference values point to tenant objects and cannot be shared.');
+  const valueDefinition = definition.valueDefinition;
+  if (isIntegerDefinition(definition)) {
+    if (value['@odata.type'] !== VALUE.integer || typeof value.value !== 'number') return report('Expected a whole number.');
+    if (valueDefinition?.minimumValue !== undefined && value.value < valueDefinition.minimumValue) report(`Must be at least ${valueDefinition.minimumValue}.`);
+    if (valueDefinition?.maximumValue !== undefined && value.value > valueDefinition.maximumValue) report(`Must be at most ${valueDefinition.maximumValue}.`);
+    return;
+  }
+  if (value['@odata.type'] !== VALUE.string || typeof value.value !== 'string') return report('Expected text.');
+  const length = value.value.length;
+  if (length > LIMITS.stringValue) return report(`Text is longer than ${LIMITS.stringValue} characters.`);
+  if (valueDefinition?.minimumLength && length < valueDefinition.minimumLength) report(`Must be at least ${valueDefinition.minimumLength} characters.`);
+  if (valueDefinition?.maximumLength && length > valueDefinition.maximumLength) report(`Must be at most ${valueDefinition.maximumLength} characters.`);
+}
+
+/** Ids a choice option allows as children. */
+export function optionChildIds(definition: SettingDefinition, optionId: string): string[] {
+  return definition.options?.find((option) => option.itemId === optionId)?.dependedOnBy?.map((item) => item.dependedOnBy) ?? [];
+}
+
+function checkChildren(children: SettingInstance[], allowed: string[], parent: SettingDefinition, report: (message: string, settingId?: string) => void, visit: (child: SettingInstance) => void) {
+  const seen = new Set<string>();
+  for (const child of children) {
+    if (seen.has(child.settingDefinitionId)) report('Appears more than once in the same parent.', child.settingDefinitionId);
+    seen.add(child.settingDefinitionId);
+    if (!allowed.includes(child.settingDefinitionId)) report(`Not a valid child of ${parent.displayName || parent.id}.`, child.settingDefinitionId);
+    else visit(child);
+  }
+}
+
+/** Checks one policy against the catalog: definitions exist, types and values are valid, platform matches. */
+export function validatePolicy(policy: Pick<CommunityPolicy, 'platforms' | 'technologies' | 'settings'>, lookup: DefinitionLookup, policyIndex?: number): Issue[] {
+  const issues: Issue[] = [];
+  const topLevel = new Set<string>();
+
+  const visit = (instance: SettingInstance, depth: number, root: boolean) => {
+    const id = instance.settingDefinitionId;
+    const error = (message: string, settingId = id) => issues.push({ level: 'error', policy: policyIndex, settingId, message });
+    if (depth > LIMITS.depth) return error('Settings are nested too deeply.');
+    const definition = lookup(id);
+    if (!definition) return error('Not found in the current settings catalog.');
+    if (!expectedInstanceTypes(definition).includes(instance['@odata.type'])) return error('Value type does not match the catalog definition.');
+    if (root) {
+      if (definition.rootDefinitionId && definition.rootDefinitionId !== id) error('This is a child setting. Add its parent setting instead.');
+      if (!isCompatible(definition, policy.platforms, policy.technologies)) error(`Not available for ${COMMUNITY_PLATFORMS[policy.platforms].label} (${policy.technologies}) configuration policies.`);
+    }
+    const descend = (child: SettingInstance) => visit(child, depth + 1, false);
+
+    switch (instance['@odata.type']) {
+      case INSTANCE.choice: {
+        const value = instance.choiceSettingValue.value;
+        if (!definition.options?.some((option) => option.itemId === value)) return error('Selected option does not exist.');
+        checkChildren(instance.choiceSettingValue.children, optionChildIds(definition, value), definition, error, descend);
+        break;
+      }
+      case INSTANCE.choiceCollection: {
+        const values = instance.choiceSettingCollectionValue;
+        if (!values.length) error('Select at least one option.');
+        if (new Set(values.map((value) => value.value)).size !== values.length) error('Options are selected more than once.');
+        for (const value of values) {
+          if (!definition.options?.some((option) => option.itemId === value.value)) error('Selected option does not exist.');
+          else checkChildren(value.children, optionChildIds(definition, value.value), definition, error, descend);
+        }
+        break;
+      }
+      case INSTANCE.simple:
+        checkSimpleValue(instance.simpleSettingValue, definition, error);
+        break;
+      case INSTANCE.simpleCollection: {
+        const values = instance.simpleSettingCollectionValue;
+        if (!values.length) error('Add at least one value.');
+        if (values.length > LIMITS.collectionValues) error(`At most ${LIMITS.collectionValues} values.`);
+        if (definition.maximumCount && values.length > definition.maximumCount) error(`At most ${definition.maximumCount} values.`);
+        values.forEach((value) => checkSimpleValue(value, definition, error));
+        break;
+      }
+      case INSTANCE.group:
+        checkChildren(instance.groupSettingValue.children, definition.childIds ?? [], definition, error, descend);
+        break;
+      case INSTANCE.groupCollection: {
+        const groups = instance.groupSettingCollectionValue;
+        if (!groups.length) error('Add at least one entry.');
+        if (definition.maximumCount && groups.length > definition.maximumCount) error(`At most ${definition.maximumCount} entries.`);
+        if (groups.length > LIMITS.collectionValues) error(`At most ${LIMITS.collectionValues} entries.`);
+        for (const group of groups) {
+          if (!group.children.length) error('An entry has no settings.');
+          checkChildren(group.children, definition.childIds ?? [], definition, error, descend);
+        }
+        break;
+      }
+    }
+  };
+
+  for (const { settingInstance } of policy.settings) {
+    if (topLevel.has(settingInstance.settingDefinitionId)) {
+      issues.push({ level: 'error', policy: policyIndex, settingId: settingInstance.settingDefinitionId, message: 'Configured more than once in this policy.' });
+    }
+    topLevel.add(settingInstance.settingDefinitionId);
+    visit(settingInstance, 0, true);
+  }
+  return issues;
+}
+
+/** Catalog checks for a whole pack, plus cross-policy duplicate warnings. */
+export function validatePack(policies: Array<Pick<CommunityPolicy, 'platforms' | 'technologies' | 'settings'>>, lookup: DefinitionLookup): Issue[] {
+  const issues = policies.flatMap((policy, index) => validatePolicy(policy, lookup, index));
+  const owners = new Map<string, number>();
+  policies.forEach((policy, index) => {
+    for (const { settingInstance } of policy.settings) {
+      const key = `${policy.platforms}|${settingInstance.settingDefinitionId}`;
+      const owner = owners.get(key);
+      if (owner !== undefined && owner !== index) {
+        issues.push({ level: 'warning', policy: index, settingId: settingInstance.settingDefinitionId, message: `Also configured in policy ${owner + 1}. Assigning both to the same devices causes a conflict.` });
+      } else owners.set(key, index);
+    }
+  });
+  return issues;
+}
+
+// ─── Default instances (editor) ───────────────────────────────────────────────
+
+function defaultSimpleValue(definition: SettingDefinition) {
+  if (isIntegerDefinition(definition)) {
+    const raw = (definition.defaultValue as { value?: unknown } | undefined)?.value;
+    const min = definition.valueDefinition?.minimumValue;
+    const max = definition.valueDefinition?.maximumValue;
+    let value = typeof raw === 'number' && Number.isInteger(raw) ? raw : (min ?? 0);
+    if (min !== undefined && value < min) value = min;
+    if (max !== undefined && value > max) value = max;
+    return { '@odata.type': VALUE.integer, value } as const;
+  }
+  const raw = (definition.defaultValue as { value?: unknown } | undefined)?.value;
+  return { '@odata.type': VALUE.string, value: typeof raw === 'string' ? raw : '' } as const;
+}
+
+/** Children Intune adds when an option is chosen: all of the option's dependents that the catalog knows. */
+export function defaultOptionChildren(definition: SettingDefinition, optionId: string, lookup: DefinitionLookup, depth = 0): SettingInstance[] {
+  return optionChildIds(definition, optionId).flatMap((childId) => {
+    const child = lookup(childId);
+    return child ? [createInstance(child, lookup, depth + 1)] : [];
+  });
+}
+
+/** Group children start with the required ones, or all non-collection children when none are marked required. */
+export function defaultGroupChildren(definition: SettingDefinition, lookup: DefinitionLookup, depth = 0): SettingInstance[] {
+  const required = new Set((definition.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
+  const ids = definition.childIds ?? [];
+  const chosen = required.size ? ids.filter((id) => required.has(id)) : ids.filter((id) => {
+    const type = lookup(id)?.['@odata.type'];
+    return type !== T.simpleCollection && type !== T.choiceCollection;
+  });
+  return chosen.flatMap((childId) => {
+    const child = lookup(childId);
+    return child ? [createInstance(child, lookup, depth + 1)] : [];
+  });
+}
+
+export function createInstance(definition: SettingDefinition, lookup: DefinitionLookup, depth = 0): SettingInstance {
+  const id = definition.id;
+  if (depth > LIMITS.depth) throw new Error('Settings are nested too deeply.');
+  switch (definition['@odata.type']) {
+    case T.choice: {
+      const optionId = definition.options?.some((option) => option.itemId === definition.defaultOptionId)
+        ? definition.defaultOptionId!
+        : definition.options?.[0]?.itemId ?? '';
+      return { '@odata.type': INSTANCE.choice, settingDefinitionId: id, choiceSettingValue: { value: optionId, children: defaultOptionChildren(definition, optionId, lookup, depth) } };
+    }
+    case T.choiceCollection:
+      return { '@odata.type': INSTANCE.choiceCollection, settingDefinitionId: id, choiceSettingCollectionValue: [] };
+    case T.simple:
+      return { '@odata.type': INSTANCE.simple, settingDefinitionId: id, simpleSettingValue: defaultSimpleValue(definition) };
+    case T.simpleCollection:
+      return { '@odata.type': INSTANCE.simpleCollection, settingDefinitionId: id, simpleSettingCollectionValue: [] };
+    case T.group:
+      return { '@odata.type': INSTANCE.group, settingDefinitionId: id, groupSettingValue: { children: defaultGroupChildren(definition, lookup, depth) } };
+    case T.groupCollection:
+      return { '@odata.type': INSTANCE.groupCollection, settingDefinitionId: id, groupSettingCollectionValue: [{ children: defaultGroupChildren(definition, lookup, depth) }] };
+    default:
+      throw new Error(`${definition.displayName || id} cannot be added to a policy.`);
+  }
+}
+
+export function newSimpleValue(definition: SettingDefinition) {
+  return defaultSimpleValue(definition);
+}
+
+/** All definition ids the catalog may need to render or extend an instance tree. */
+export function referencedIds(instance: SettingInstance, lookup: DefinitionLookup, out = new Set<string>()): Set<string> {
+  out.add(instance.settingDefinitionId);
+  const definition = lookup(instance.settingDefinitionId);
+  for (const id of definition?.childIds ?? []) out.add(id);
+  for (const option of definition?.options ?? []) for (const item of option.dependedOnBy ?? []) out.add(item.dependedOnBy);
+  for (const child of instanceChildren(instance)) referencedIds(child, lookup, out);
+  return out;
+}
+
+// ─── Import (Graph / IntuneManagement exports) ─────────────────────────────────
+
+const ImportedPolicySchema = z.object({
+  name: z.string().optional(),
+  displayName: z.string().optional(),
+  description: z.string().nullable().optional(),
+  platforms: z.string().optional(),
+  technologies: z.string().optional(),
+  settings: z.array(z.object({ settingInstance: SettingInstanceSchema })),
+});
+
+export type ImportedPolicy = { name: string; description: string; platforms: CommunityPlatform; technologies: string; settings: Array<{ settingInstance: SettingInstance }> };
+
+/** Parses a Settings Catalog policy exported from Graph, Intune or Micke K's IntuneManagement. */
+export function parseImportedPolicy(value: unknown, fallbackName: string): ImportedPolicy {
+  const parsed = ImportedPolicySchema.safeParse(value);
+  if (!parsed.success) throw new Error('This file is not a Settings Catalog policy export (it has no settings[].settingInstance).');
+  const policy = parsed.data;
+  const platform = flags(policy.platforms).find((item): item is CommunityPlatform => item in COMMUNITY_PLATFORMS)
+    ?? (flags(policy.platforms).includes('android') ? 'androidEnterprise' : undefined);
+  if (!platform) throw new Error(`Platform "${policy.platforms ?? 'unknown'}" is not supported in community packs.`);
+  const options = COMMUNITY_PLATFORMS[platform].technologies as readonly string[];
+  const technologies = options.includes(policy.technologies ?? '') ? policy.technologies! : options[0];
+  return {
+    name: cleanText(policy.name || policy.displayName || fallbackName).slice(0, LIMITS.policyName) || fallbackName,
+    description: cleanText(policy.description ?? '').slice(0, LIMITS.policyDescription),
+    platforms: platform,
+    technologies,
+    settings: policy.settings.map(({ settingInstance }) => ({ settingInstance })),
+  };
+}
+
+/** Fixes harmless export quirks: whole numbers exported as text for integer settings. */
+export function normalizeInstance(instance: SettingInstance, lookup: DefinitionLookup): SettingInstance {
+  const definition = lookup(instance.settingDefinitionId);
+  const fix = <V extends { '@odata.type': string; value: string | number }>(value: V) =>
+    definition && isIntegerDefinition(definition) && value['@odata.type'] === VALUE.string && /^-?\d{1,15}$/.test(String(value.value).trim())
+      ? { '@odata.type': VALUE.integer, value: Number(String(value.value).trim()) } as const
+      : value;
+  const children = (list: SettingInstance[]) => list.map((child) => normalizeInstance(child, lookup));
+  switch (instance['@odata.type']) {
+    case INSTANCE.simple:
+      return { ...instance, simpleSettingValue: fix(instance.simpleSettingValue) };
+    case INSTANCE.simpleCollection:
+      return { ...instance, simpleSettingCollectionValue: instance.simpleSettingCollectionValue.map(fix) };
+    case INSTANCE.choice:
+      return { ...instance, choiceSettingValue: { ...instance.choiceSettingValue, children: children(instance.choiceSettingValue.children) } };
+    case INSTANCE.choiceCollection:
+      return { ...instance, choiceSettingCollectionValue: instance.choiceSettingCollectionValue.map((value) => ({ ...value, children: children(value.children) })) };
+    case INSTANCE.group:
+      return { ...instance, groupSettingValue: { ...instance.groupSettingValue, children: children(instance.groupSettingValue.children) } };
+    case INSTANCE.groupCollection:
+      return { ...instance, groupSettingCollectionValue: instance.groupSettingCollectionValue.map((value) => ({ ...value, children: children(value.children) })) };
+  }
+}
+
+/** manifest.md placed in the ZIP, matching the Microsoft packs. */
+export function manifestMarkdown({ manifest, policies }: CommunityPackVersion): string {
+  const people = (list: Person[]) => list.map((person) => `@${person.login}`).join(', ');
+  const lines = [
+    `# ${manifest.title} — Version ${manifest.version}`,
+    '',
+    `Community policy pack \`${manifest.id}\`. Contributed by ${people(manifest.authors)}${manifest.contributors.length ? `, with changes from ${people(manifest.contributors)}` : ''}.`,
+    '',
+    '**Community packs are reviewed for format and catalog validity, not endorsed by Microsoft. Test in a pilot group before broad deployment.**',
+    '',
+    manifest.summary,
+    '',
+    '## Description',
+    '',
+    manifest.description,
+    '',
+    '## Why this pack exists',
+    '',
+    manifest.justification,
+  ];
+  if (manifest.framework) lines.push('', `Framework: ${manifest.framework.name}${manifest.framework.version ? ` ${manifest.framework.version}` : ''}`);
+  if (manifest.changeNotes) lines.push('', '## Changes in this version', '', manifest.changeNotes);
+  if (manifest.notes) lines.push('', '## Deployment notes', '', manifest.notes);
+  if (manifest.references.length) lines.push('', '## References', '', ...manifest.references.map((reference) => `- ${reference}`));
+  lines.push('', '## Policy files', '', ...policies.map((policy) => `- ${policy.file} — ${policy.name}; ${COMMUNITY_PLATFORMS[policy.platforms].label}; ${policy.settings.length} top-level settings`), '');
+  return lines.join('\n');
+}
+
+export function issueText(issues: Issue[]): string {
+  return issues.map((issue) => `${issue.level}${issue.policy !== undefined ? ` policy ${issue.policy + 1}` : ''}${issue.settingId ? ` ${issue.settingId}` : ''}: ${issue.message}`).join('\n');
+}
+
+export function zodMessages(error: z.ZodError): string[] {
+  return error.issues.map((issue) => `${issue.path.join('.') || 'submission'}: ${issue.message}`);
+}

@@ -22,6 +22,7 @@
     "check-baseline-pack-groups": "tsx scripts/baseline-pack-groups-check.ts",
     "check-baseline-pack": "tsx scripts/baseline-pack-check.ts",
     "check-policy-pack-combine": "tsx scripts/policy-pack-combine-check.ts",
+    "check-community-packs": "tsx scripts/community-pack-check.ts",
     "check-baseline-diff": "tsx scripts/baseline-diff-check.ts",
     "check-custom-baseline": "tsx scripts/custom-baseline-check.ts",
     "generate-changelog": "tsx scripts/generate-changelog.ts",

@@ -1,0 +1,53 @@
+{
+  "id": "cyber-essentials-example",
+  "version": "2025.1",
+  "title": "Cyber Essentials (example)",
+  "summary": "Fixture pack used by the self-checks and local previews.",
+  "description": "A small example pack that exercises choice children, group collections and more than one platform.",
+  "justification": "This fixture exists so the community pages, editor and checks can be tested without committing real community content to community-packs/.",
+  "purpose": "framework",
+  "framework": {
+    "name": "Cyber Essentials",
+    "version": "v3.2"
+  },
+  "references": [
+    "https://www.ncsc.gov.uk/cyberessentials/overview"
+  ],
+  "schemaVersion": 1,
+  "authors": [
+    {
+      "login": "octocat",
+      "id": 583231
+    }
+  ],
+  "contributors": [],
+  "createdAt": "2025-03-01T00:00:00.000Z",
+  "updatedAt": "2025-03-01T00:00:00.000Z",
+  "platforms": [
+    "windows10",
+    "macOS"
+  ],
+  "policies": [
+    {
+      "file": "01-ce-windows-firewall.json",
+      "name": "CE - Windows - Firewall",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 40
+    },
+    {
+      "file": "02-ce-windows-device-lock.json",
+      "name": "CE - Windows - Device lock",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 4
+    },
+    {
+      "file": "03-ce-macos-dock.json",
+      "name": "CE - macOS - Dock",
+      "platforms": "macOS",
+      "technologies": "mdm,appleRemoteManagement",
+      "settingCount": 48
+    }
+  ]
+}

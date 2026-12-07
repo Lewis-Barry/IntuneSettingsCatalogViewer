@@ -37,6 +37,7 @@ public/setting-definitions/
 data/setting-definitions-manifest.json
 public/settings-bundles/
 public/policy-pack-downloads/
+public/community-packs/
 data/category-load-manifest.json
 data/search-index-manifest.json
 
