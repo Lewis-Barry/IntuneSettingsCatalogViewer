@@ -8,6 +8,9 @@ import {
   buildManifest,
   cleanText,
   createInstance,
+  createInstanceWithRequiredChild,
+  instanceChildren,
+  isCompatible,
   normalizeInstance,
   parseImportedPolicy,
   validatePack,
@@ -50,15 +53,13 @@ const integer = (value: number | string, type = 'Integer'): SettingInstance => (
 const submission = (overrides: Partial<SubmissionInput['manifest']> = {}, rest: Partial<SubmissionInput> = {}): SubmissionInput => ({
   mode: 'new',
   licenseAccepted: true,
+  justification: 'Cyber Essentials is a UK government scheme that many organisations must certify against every year, and Microsoft does not ship a matching baseline.',
   manifest: {
     id: 'cyber-essentials',
     version: '2025.1',
     title: 'Cyber Essentials',
-    summary: 'Windows settings that map to Cyber Essentials controls.',
-    description: 'Device configuration that covers the secure configuration and malware protection controls.',
-    justification: 'Cyber Essentials is a UK government scheme that many organisations must certify against every year, and Microsoft does not ship a matching baseline.',
-    purpose: 'framework',
-    framework: { name: 'Cyber Essentials', version: 'v3.2' },
+    edition: 'Montpellier',
+    description: 'Windows settings that map to the Cyber Essentials secure configuration controls.',
     references: ['https://www.ncsc.gov.uk/cyberessentials/overview'],
     ...overrides,
   },
@@ -80,7 +81,15 @@ check('license agreement is required and fixed on the manifest', () => {
   });
   assert.equal(manifest.license, COMMUNITY_LICENSE);
 });
-check('short justification is rejected', () => assert.ok(!SubmissionSchema.safeParse(submission({ justification: 'Because.' })).success));
+check('new packs need a justification, which stays out of the manifest', () => {
+  assert.ok(!SubmissionSchema.safeParse(submission({}, { justification: 'Because.' })).success);
+  assert.ok(!SubmissionSchema.safeParse(submission({}, { justification: undefined })).success);
+  const { manifest } = buildManifest(SubmissionSchema.parse(submission()), {
+    authors: [{ login: 'octocat', id: 1 }], contributors: [], createdAt: '2025-01-01T00:00:00.000Z', updatedAt: '2025-01-01T00:00:00.000Z',
+  });
+  assert.ok(!('justification' in manifest));
+});
+check('descriptions are limited to card length', () => assert.ok(!SubmissionSchema.safeParse(submission({ description: 'x'.repeat(201) })).success));
 check('non-https references are rejected', () => {
   assert.ok(!SubmissionSchema.safeParse(submission({ references: ['http://example.com'] })).success);
   assert.ok(!SubmissionSchema.safeParse(submission({ references: ['javascript:alert(1)'] })).success);
@@ -131,6 +140,24 @@ check('child settings cannot be top level', () => {
 check('platform mismatch is rejected', () => {
   const mac = createInstance(lookup(MAC_ID)!, lookup);
   assert.ok(errors([mac]).some((message) => message.startsWith('Not available for Windows')));
+});
+check('Windows policies accept settings tagged for any Windows technology', () => {
+  const setting = [...definitions.values()].find((definition) =>
+    definition.applicability?.platform === 'windows10' &&
+    definition.applicability.technologies?.split(',').includes('microsoftSense')
+  );
+  assert.ok(setting, 'expected a Windows Microsoft Defender for Endpoint setting');
+  assert.ok(isCompatible(setting, 'windows10', 'mdm'));
+});
+check('selecting a nested setting includes its required parent path', () => {
+  const configRefresh = lookup('device_vendor_msft_dmclient_provider_{providerid}_configrefresh_enabled')!;
+  const parent = lookup(configRefresh.rootDefinitionId!)!;
+  const instance = createInstanceWithRequiredChild(parent, configRefresh.id, lookup);
+  const contains = (item: SettingInstance): boolean =>
+    item.settingDefinitionId === configRefresh.id || instanceChildren(item).some(contains);
+  assert.equal(instance.settingDefinitionId, parent.id);
+  assert.ok(contains(instance));
+  assert.deepEqual(errors([instance]), []);
 });
 check('duplicates are rejected within a policy and warned across policies', () => {
   assert.ok(errors([integer(5), integer(6)]).includes('Configured more than once in this policy.'));

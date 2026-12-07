@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, memo } from 'react';
+import { useState, memo, useContext } from 'react';
 import Link from 'next/link';
 import type { SettingDefinition, MatchSource } from '@/lib/types';
 import { getSettingScope, getScopeBadgeClass, getSettingTypeLabel } from '@/lib/types';
@@ -8,6 +8,7 @@ import { getAsrRuleInfo } from '@/lib/asr-rules';
 import { settingSlug } from '@/lib/slug';
 import SettingDetail from './SettingDetail';
 import HighlightText from './HighlightText';
+import { SettingPickerContext } from './SettingPickerContext';
 
 interface SettingRowProps {
   setting: SettingDefinition;
@@ -45,6 +46,7 @@ function getAllDependedOnBy(setting: SettingDefinition): Array<{ dependedOnBy: s
 
 export default memo(function SettingRow({ setting, childSettings = [], highlightQuery, matchSources, disambiguationLabel, valueBadge, activeOptionIds, activeSimpleValue, activeLabel, hideScope }: SettingRowProps) {
   const [expanded, setExpanded] = useState(false);
+  const pickerAction = useContext(SettingPickerContext);
   const scope = getSettingScope(setting.baseUri);
   const isGroup = setting['@odata.type']?.includes('SettingGroup');
   const isCollectionGroup =
@@ -224,6 +226,7 @@ export default memo(function SettingRow({ setting, childSettings = [], highlight
         >
           i
         </Link>
+        {pickerAction && <div className="flex-shrink-0" onClick={(e) => e.stopPropagation()}>{pickerAction(setting)}</div>}
       </div>
 
       {/* Expanded detail panel */}

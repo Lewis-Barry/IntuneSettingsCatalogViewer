@@ -34,7 +34,7 @@ export default function CommunityPolicyPacksPage() {
       </p>
       <div className="mt-6 rounded-lg border border-amber-500/50 px-5 py-4 text-sm leading-6 text-fluent-text-secondary">
         Community packs are checked against the settings catalog before they are approved, but they are not written or endorsed by Microsoft.
-        Read the pack&apos;s description and justification, and test it with a pilot group first.
+        Read the pack&apos;s description and settings, and test it with a pilot group first.
       </div>
       {packs.length ? (
         <CommunityPackGrid packs={packs} />

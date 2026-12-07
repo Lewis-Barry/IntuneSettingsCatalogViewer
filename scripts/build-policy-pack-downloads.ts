@@ -79,7 +79,9 @@ const categoryPath = (id: string) => {
 };
 const usable = (setting: (typeof settings)[number]) => (Object.keys(COMMUNITY_PLATFORMS) as CommunityPlatform[]).some((platform) =>
   COMMUNITY_PLATFORMS[platform].technologies.some((technologies) => isCompatible(setting, platform, technologies)));
-const isRoot = (setting: (typeof settings)[number]) => !setting.rootDefinitionId || setting.rootDefinitionId === setting.id;
+const settingIds = new Set(settings.map((setting) => setting.id));
+const isRoot = (setting: (typeof settings)[number]) =>
+  !setting.rootDefinitionId || setting.rootDefinitionId === setting.id || !settingIds.has(setting.rootDefinitionId);
 const editorRoots = settings.filter((setting) => isRoot(setting) && usable(setting));
 const rootIds = new Set(editorRoots.map((setting) => setting.id));
 const buckets: SettingDefinition[][] = Array.from({ length: EDITOR_BUCKETS }, () => []);

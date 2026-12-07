@@ -2,14 +2,8 @@
   "id": "cyber-essentials-example",
   "version": "2026.1",
   "title": "Cyber Essentials (example)",
-  "summary": "Fixture pack used by the self-checks and local previews.",
-  "description": "A small example pack that exercises choice children, group collections and more than one platform.",
-  "justification": "This fixture exists so the community pages, editor and checks can be tested without committing real community content to community-packs/.",
-  "purpose": "framework",
-  "framework": {
-    "name": "Cyber Essentials",
-    "version": "v3.2"
-  },
+  "edition": "Montpellier",
+  "description": "Example pack used by the self-checks and local previews of the community pages.",
   "references": [
     "https://www.ncsc.gov.uk/cyberessentials/overview"
   ],

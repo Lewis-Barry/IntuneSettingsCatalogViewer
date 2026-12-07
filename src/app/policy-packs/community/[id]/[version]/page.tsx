@@ -6,7 +6,7 @@ import { loadSettings } from '@/lib/data';
 import { buildChildren } from '@/lib/custom-baseline-settings';
 import { SettingInstanceSchema } from '@/lib/export-schemas';
 import { loadCommunityPacks } from '@/lib/community-data';
-import { COMMUNITY_PLATFORMS, PURPOSES, TECHNOLOGY_LABELS, communityDirectory, editorHref, validatePack } from '@/lib/community-pack';
+import { COMMUNITY_PLATFORMS, communityDirectory, editorHref, validatePack } from '@/lib/community-pack';
 import { AuthorLine } from '@/components/CommunityPackGrid';
 import PackVersionSelect from '@/components/PackVersionSelect';
 import PolicySettingTree from '@/components/PolicySettingTree';
@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   const found = find(await params);
   if (!found) return { title: 'Community policy pack — Intune Settings Catalog Viewer' };
   const { manifest } = found.entry;
-  return { title: `${manifest.title} ${manifest.version} — Community policy pack`, description: manifest.summary };
+  return { title: `${manifest.title} ${manifest.version} — Community policy pack`, description: manifest.description };
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -65,9 +65,9 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
       <Link href="/policy-packs/community/" className="text-sm font-medium text-fluent-blue hover:underline">← Community policy packs</Link>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <p className="text-xs font-semibold uppercase tracking-wide text-fluent-text-secondary">Community pack · {PURPOSES[manifest.purpose]}</p>
+          <p className="text-xs font-semibold uppercase tracking-wide text-fluent-text-secondary">Community pack{manifest.edition ? ` · ${manifest.edition}` : ''}</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-fluent-text break-words">{manifest.title}</h1>
-          <p className="mt-1 text-sm text-fluent-text-secondary">{manifest.summary}</p>
+          <p className="mt-1 text-sm text-fluent-text-secondary">{manifest.description}</p>
           <p className="mt-1 text-sm text-fluent-text-secondary">{policies.length} {policies.length === 1 ? 'policy' : 'policies'} · {totalSettings} {totalSettings === 1 ? 'setting' : 'settings'} · {manifest.platforms.map((platform) => COMMUNITY_PLATFORMS[platform].label).join(', ')}</p>
           <p className="mt-1 text-sm text-fluent-text-secondary"><AuthorLine authors={manifest.authors} contributors={manifest.contributors} /></p>
         </div>
@@ -91,9 +91,6 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
           {drift.length > 20 && <p className="mt-1">…and {drift.length - 20} more.</p>}
         </div>
       )}
-      {manifest.framework && <Section title="Framework">{manifest.framework.name}{manifest.framework.version ? ` ${manifest.framework.version}` : ''}</Section>}
-      <Section title="Description">{manifest.description}</Section>
-      <Section title="Why this pack">{manifest.justification}</Section>
       {manifest.changeNotes && <Section title={`What changed in ${manifest.version}`}>{manifest.changeNotes}</Section>}
       {manifest.basedOn && (
         <Section title="Based on">
@@ -117,7 +114,7 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
               <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <span className="min-w-0 text-sm font-semibold break-words">{policy.name}</span>
                 <span className="text-xs text-fluent-text-secondary sm:ml-auto">
-                  {COMMUNITY_PLATFORMS[policy.platforms].label} · {TECHNOLOGY_LABELS[policy.technologies] ?? policy.technologies} · {policy.tree.length} top-level {policy.tree.length === 1 ? 'setting' : 'settings'}
+                  {COMMUNITY_PLATFORMS[policy.platforms].label} · {policy.tree.length} top-level {policy.tree.length === 1 ? 'setting' : 'settings'}
                 </span>
               </span>
             </summary>

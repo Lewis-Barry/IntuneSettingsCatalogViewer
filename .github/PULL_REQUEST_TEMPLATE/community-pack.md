@@ -1,7 +1,7 @@
 ## Community pack maintainer review
 
 - [ ] The justification explains the audience and why an existing Microsoft baseline does not serve this use case.
-- [ ] Setting values and platforms match the stated framework or scenario.
+- [ ] Setting values and platforms match the stated scenario, name and edition.
 - [ ] References, deployment notes, conflicts and licensing implications are understood.
 - [ ] `check-community-packs` passes.
 

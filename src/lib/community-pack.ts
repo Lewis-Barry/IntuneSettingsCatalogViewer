@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SettingInstanceSchema, type SettingInstance } from './export-schemas';
 import type { SettingDefinition } from './types';
-import { COMMUNITY_LICENSE, COMMUNITY_PLATFORMS, COMMUNITY_PLATFORM_IDS, PURPOSES, type CommunityPlatform, type Person, type Purpose } from './community-constants';
+import { COMMUNITY_LICENSE, COMMUNITY_PLATFORMS, COMMUNITY_PLATFORM_IDS, type CommunityPlatform, type Person } from './community-constants';
 
 export * from './community-constants';
 
@@ -11,14 +11,13 @@ export * from './community-constants';
 export const COMMUNITY_SCHEMA_VERSION = 1;
 
 export const LIMITS = {
-  title: 80,
-  summary: 160,
-  description: 4000,
-  justification: 4000,
+  title: 60,
+  edition: 40,
+  // Shown on the pack card, so it stays short.
+  description: 200,
+  justification: 2000,
   notes: 2000,
-  changeNotes: 2000,
-  frameworkName: 80,
-  frameworkVersion: 40,
+  changeNotes: 1000,
   references: 10,
   referenceLength: 300,
   policies: 40,
@@ -31,7 +30,7 @@ export const LIMITS = {
   submissionBytes: 2_000_000,
 } as const;
 
-export const MIN_LENGTH = { title: 3, summary: 10, description: 30, justification: 80 } as const;
+export const MIN_LENGTH = { title: 3, description: 20, justification: 80 } as const;
 
 const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g;
 
@@ -67,14 +66,8 @@ export const ManifestInputSchema = z.object({
   id: PackIdSchema,
   version: VersionSchema,
   title: line(LIMITS.title, MIN_LENGTH.title),
-  summary: line(LIMITS.summary, MIN_LENGTH.summary),
-  description: text(LIMITS.description, MIN_LENGTH.description),
-  justification: text(LIMITS.justification, MIN_LENGTH.justification),
-  purpose: z.enum(Object.keys(PURPOSES) as [Purpose, ...Purpose[]]),
-  framework: z.object({
-    name: line(LIMITS.frameworkName, 2),
-    version: line(LIMITS.frameworkVersion).optional(),
-  }).optional(),
+  edition: line(LIMITS.edition, 1).optional(),
+  description: line(LIMITS.description, MIN_LENGTH.description),
   references: z.array(ReferenceSchema).max(LIMITS.references).default([]),
   notes: text(LIMITS.notes).optional(),
   changeNotes: text(LIMITS.changeNotes).optional(),
@@ -102,8 +95,13 @@ export const SubmissionSchema = z.object({
   licenseAccepted: z.boolean(),
   source: z.object({ id: PackIdSchema, version: VersionSchema }).optional(),
   manifest: ManifestInputSchema,
+  // Goes into the pull request body only; never published in the manifest.
+  justification: text(LIMITS.justification).optional(),
   policies: z.array(PolicyInputSchema).min(1, 'Add at least one policy.').max(LIMITS.policies),
 }).strict().superRefine((submission, ctx) => {
+  if (submission.mode === 'new' && (submission.justification?.length ?? 0) < MIN_LENGTH.justification) {
+    ctx.addIssue({ code: 'custom', path: ['justification'], message: `Explain why this pack should be added (at least ${MIN_LENGTH.justification} characters).` });
+  }
   if (!submission.licenseAccepted) {
     ctx.addIssue({ code: 'custom', path: ['licenseAccepted'], message: `Agree to the ${COMMUNITY_LICENSE} license before submitting.` });
   }
@@ -262,6 +260,8 @@ export function isCompatible(definition: SettingDefinition, platform: CommunityP
   if (!flags(definition.settingUsage || 'configuration').includes('configuration')) return false;
   if (definition['@odata.type'] === '#microsoft.graph.deviceManagementConfigurationRedirectSettingDefinition') return false;
   if (!flags(definition.applicability?.platform).includes(platform)) return false;
+  // The editor presents Windows as one platform; retain the stored technology field for old packs.
+  if (platform === 'windows10') return true;
   const supported = flags(definition.applicability?.technologies);
   return flags(technologies).some((technology) => supported.includes(technology));
 }
@@ -466,6 +466,99 @@ export function createInstance(definition: SettingDefinition, lookup: Definition
   }
 }
 
+function childDefinitionIds(definition: SettingDefinition): string[] {
+  switch (definition['@odata.type']) {
+    case T.choice:
+    case T.choiceCollection:
+      return definition.options?.flatMap((option) => option.dependedOnBy?.map((item) => item.dependedOnBy) ?? []) ?? [];
+    case T.group:
+    case T.groupCollection:
+      return definition.childIds ?? [];
+    default:
+      return [];
+  }
+}
+
+function containsDefinition(definition: SettingDefinition, targetId: string, lookup: DefinitionLookup, visited = new Set<string>()): boolean {
+  if (definition.id === targetId) return true;
+  if (visited.has(definition.id)) return false;
+  visited.add(definition.id);
+  return childDefinitionIds(definition).some((id) => {
+    const child = lookup(id);
+    return !!child && containsDefinition(child, targetId, lookup, visited);
+  });
+}
+
+/** Builds the required ancestor path plus required siblings when a user selects a nested setting. */
+export function createInstanceWithRequiredChild(
+  definition: SettingDefinition,
+  targetId: string,
+  lookup: DefinitionLookup,
+  depth = 0,
+): SettingInstance {
+  if (depth > LIMITS.depth) throw new Error('Settings are nested too deeply.');
+  if (definition.id === targetId) return createInstance(definition, lookup, depth);
+
+  const includesTarget = (id: string) => {
+    const child = lookup(id);
+    return !!child && containsDefinition(child, targetId, lookup);
+  };
+  const requireDefinition = (id: string) => {
+    const child = lookup(id);
+    if (!child) throw new Error(`Required setting ${id} could not be loaded.`);
+    return includesTarget(id)
+      ? createInstanceWithRequiredChild(child, targetId, lookup, depth + 1)
+      : createInstance(child, lookup, depth + 1);
+  };
+
+  switch (definition['@odata.type']) {
+    case T.group: {
+      const required = new Set((definition.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
+      const children = (definition.childIds ?? []).filter((id) => required.has(id) || includesTarget(id)).map(requireDefinition);
+      if (!children.some((child) => {
+        const childDefinition = lookup(child.settingDefinitionId);
+        return child.settingDefinitionId === targetId || (!!childDefinition && containsDefinition(childDefinition, targetId, lookup));
+      })) {
+        throw new Error(`${targetId} is not a child of ${definition.displayName || definition.id}.`);
+      }
+      return { '@odata.type': INSTANCE.group, settingDefinitionId: definition.id, groupSettingValue: { children } };
+    }
+    case T.groupCollection: {
+      const required = new Set((definition.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
+      const children = (definition.childIds ?? []).filter((id) => required.has(id) || includesTarget(id)).map(requireDefinition);
+      if (!children.some((child) => {
+        const childDefinition = lookup(child.settingDefinitionId);
+        return child.settingDefinitionId === targetId || (!!childDefinition && containsDefinition(childDefinition, targetId, lookup));
+      })) {
+        throw new Error(`${targetId} is not a child of ${definition.displayName || definition.id}.`);
+      }
+      return { '@odata.type': INSTANCE.groupCollection, settingDefinitionId: definition.id, groupSettingCollectionValue: [{ children }] };
+    }
+    case T.choice: {
+      const option = definition.options?.find((item) => item.dependedOnBy?.some((child) => includesTarget(child.dependedOnBy)));
+      if (!option) throw new Error(`${targetId} is not available under ${definition.displayName || definition.id}.`);
+      const required = new Set((option.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
+      const children = (option.dependedOnBy ?? [])
+        .map((item) => item.dependedOnBy)
+        .filter((id) => required.has(id) || includesTarget(id))
+        .map(requireDefinition);
+      return { '@odata.type': INSTANCE.choice, settingDefinitionId: definition.id, choiceSettingValue: { value: option.itemId, children } };
+    }
+    case T.choiceCollection: {
+      const option = definition.options?.find((item) => item.dependedOnBy?.some((child) => includesTarget(child.dependedOnBy)));
+      if (!option) throw new Error(`${targetId} is not available under ${definition.displayName || definition.id}.`);
+      const required = new Set((option.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
+      const children = (option.dependedOnBy ?? [])
+        .map((item) => item.dependedOnBy)
+        .filter((id) => required.has(id) || includesTarget(id))
+        .map(requireDefinition);
+      return { '@odata.type': INSTANCE.choiceCollection, settingDefinitionId: definition.id, choiceSettingCollectionValue: [{ value: option.itemId, children }] };
+    }
+    default:
+      throw new Error(`${targetId} cannot be nested under ${definition.displayName || definition.id}.`);
+  }
+}
+
 export function newSimpleValue(definition: SettingDefinition) {
   return defaultSimpleValue(definition);
 }
@@ -546,17 +639,9 @@ export function manifestMarkdown({ manifest, policies }: CommunityPackVersion): 
     '',
     '**Community packs are reviewed for format and catalog validity, not endorsed by Microsoft. Test in a pilot group before broad deployment.**',
     '',
-    manifest.summary,
-    '',
-    '## Description',
-    '',
     manifest.description,
-    '',
-    '## Why this pack exists',
-    '',
-    manifest.justification,
   ];
-  if (manifest.framework) lines.push('', `Framework: ${manifest.framework.name}${manifest.framework.version ? ` ${manifest.framework.version}` : ''}`);
+  if (manifest.edition) lines.push('', `Edition: ${manifest.edition}`);
   if (manifest.changeNotes) lines.push('', '## Changes in this version', '', manifest.changeNotes);
   if (manifest.notes) lines.push('', '## Deployment notes', '', manifest.notes);
   if (manifest.references.length) lines.push('', '## References', '', ...manifest.references.map((reference) => `- ${reference}`));

@@ -26,8 +26,8 @@ Use this file to locate code quickly. Paths are relative to the repository root.
 | `/baselines/changelog/` | `src/app/baselines/changelog/page.tsx` | `src/components/BaselineChangelogViewer.tsx` | Compare Microsoft baseline versions or imports |
 | `/policy-packs/` | `src/app/policy-packs/page.tsx` | `src/components/PolicyPackGrid.tsx` | Download generated Microsoft baseline policy packs by version |
 | `/policy-packs/community/` | `src/app/policy-packs/community/page.tsx` | `src/components/CommunityPackGrid.tsx` | Browse approved community packs and their versions |
-| `/policy-packs/community/[id]/[version]/` | `src/app/policy-packs/community/[id]/[version]/page.tsx` | `src/components/PolicySettingTree.tsx`, `src/components/PackVersionSelect.tsx` | Browse a community pack version, justification, authors and configured settings |
-| `/policy-packs/community/editor/` | `src/app/policy-packs/community/editor/page.tsx` | `src/components/CommunityPackEditor.tsx`, `src/components/CommunitySettingEditor.tsx` | Create, edit or version a community pack; drafts stay in localStorage until explicit submission |
+| `/policy-packs/community/[id]/[version]/` | `src/app/policy-packs/community/[id]/[version]/page.tsx` | `src/components/PolicySettingTree.tsx`, `src/components/PackVersionSelect.tsx` | Browse a community pack version, description, authors and configured settings |
+| `/policy-packs/community/editor/` | `src/app/policy-packs/community/editor/page.tsx` | `src/components/CommunityPackEditor.tsx`, `src/components/CommunitySettingEditor.tsx`, `src/components/SettingPickerContext.tsx` | Create, edit or version a community pack; add settings from Endpoint Security or the Settings Catalog tabs; drafts stay in localStorage until explicit submission |
 | `/policy-packs/combine/` | `src/app/policy-packs/combine/page.tsx` | `src/components/PolicyPackCombiner.tsx` | Resolve overlapping settings, review neutral output policies and download a combined ZIP |
 | `/policy-packs/[directory]/` | `src/app/policy-packs/[directory]/page.tsx` | `src/components/PackVersionSelect.tsx` | Browse a pack version's generated policies, nested settings and configured values |
 | `/mcp/` | `src/app/mcp/page.tsx` | `src/components/McpInstallGuide.tsx` | MCP installation and usage guide |
@@ -83,13 +83,14 @@ The main browse/search feature spans these files:
 
 | File | Responsibility |
 |---|---|
-| `src/app/page.tsx` | Build-time loads slim category tree, category maps, catalog stats, last-updated value |
-| `src/components/SettingsCatalogBrowser.tsx` | Catalog state machine: category selection, search, platform/deprecated/compatibility filters, lazy shards, exports |
+| `src/app/page.tsx` | Build-time loads shared slim-tree/category-map props via `loadBrowseProps()` |
+| `src/lib/data.ts` | Build-time JSON loaders, including `loadBrowseProps()` shared by home and community editor |
+| `src/components/SettingsCatalogBrowser.tsx` | Catalog state machine: category selection, search, platform/deprecated/compatibility filters, lazy shards, exports; optional fixed-platform picker and Endpoint Security filter modes |
 | `src/components/SearchBar.tsx` | Debounced search input and loading state |
 | `src/components/CategoryTree.tsx` | Hierarchical desktop/mobile category tree |
 | `src/components/BrowserSidebar.tsx` | Shared sidebar shell, mobile drawer, resize state |
 | `src/components/SettingsList.tsx` | Virtualized browse/search result list and setting grouping |
-| `src/components/SettingRow.tsx` | Expandable setting row shared by catalog and baseline-style browsers |
+| `src/components/SettingRow.tsx` | Expandable setting row shared by catalog and baseline-style browsers; supports an optional picker action through `SettingPickerContext` |
 | `src/components/SettingDetail.tsx` | Expanded setting fields, options, descriptions, CSP information |
 | `src/components/PlatformFilter.tsx` | Platform filter UI |
 | `src/components/PlatformIcons.tsx` | Platform icon and label mappings |

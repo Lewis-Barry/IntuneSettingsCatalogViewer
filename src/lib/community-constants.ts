@@ -16,14 +16,6 @@ export const TECHNOLOGY_LABELS: Record<string, string> = {
   android: 'Android Enterprise',
 };
 
-export const PURPOSES = {
-  framework: 'Compliance framework',
-  hardening: 'Security hardening',
-  productivity: 'User experience / productivity',
-  industry: 'Industry or scenario specific',
-  other: 'Other',
-} as const;
-export type Purpose = keyof typeof PURPOSES;
 export const COMMUNITY_LICENSE = 'GPL-3.0-only';
 
 export type Person = { login: string; id: number };
@@ -32,9 +24,8 @@ export type CommunityPackIndex = {
   packs: Array<{
     id: string;
     title: string;
-    summary: string;
-    purpose: Purpose;
-    framework?: { name: string; version?: string };
+    description: string;
+    edition?: string;
     authors: Person[];
     versions: Array<{ version: string; createdAt: string; updatedAt: string; policies: number; settings: number; platforms: CommunityPlatform[] }>;
   }>;

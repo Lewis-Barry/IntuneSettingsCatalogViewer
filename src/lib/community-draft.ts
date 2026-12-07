@@ -4,7 +4,6 @@ import {
   slugify,
   type CommunityPackVersion,
   type CommunityPlatform,
-  type Purpose,
   type SubmissionInput,
 } from './community-pack';
 
@@ -30,12 +29,9 @@ export type Draft = {
     id: string;
     version: string;
     title: string;
-    summary: string;
+    edition: string;
     description: string;
     justification: string;
-    purpose: Purpose;
-    frameworkName: string;
-    frameworkVersion: string;
     references: string;
     notes: string;
     changeNotes: string;
@@ -60,10 +56,9 @@ export function emptyDraft(): Draft {
     idTouched: false,
     licenseAccepted: false,
     manifest: {
-      id: '', version: '1.0', title: '', summary: '', description: '', justification: '', purpose: 'framework',
-      frameworkName: '', frameworkVersion: '', references: '', notes: '', changeNotes: '',
+      id: '', version: '1.0', title: '', edition: '', description: '', justification: '', references: '', notes: '', changeNotes: '',
     },
-    policies: [newPolicy()],
+    policies: [],
   };
 }
 
@@ -80,12 +75,9 @@ export function draftFromVersion({ manifest, policies }: CommunityPackVersion, m
       id: manifest.id,
       version: mode === 'edit' ? manifest.version : '',
       title: manifest.title,
-      summary: manifest.summary,
+      edition: manifest.edition ?? '',
       description: manifest.description,
-      justification: manifest.justification,
-      purpose: manifest.purpose,
-      frameworkName: manifest.framework?.name ?? '',
-      frameworkVersion: manifest.framework?.version ?? '',
+      justification: '',
       references: manifest.references.join('\n'),
       notes: manifest.notes ?? '',
       changeNotes: '',
@@ -116,15 +108,13 @@ export function toSubmission(draft: Draft): SubmissionInput {
     mode: draft.mode,
     licenseAccepted: draft.licenseAccepted,
     ...(draft.source ? { source: draft.source } : {}),
+    justification: optional(m.justification),
     manifest: {
       id: effectiveId(draft),
       version: m.version.trim(),
       title: m.title,
-      summary: m.summary,
+      edition: optional(m.edition),
       description: m.description,
-      justification: m.justification,
-      purpose: m.purpose,
-      ...(m.frameworkName.trim() ? { framework: { name: m.frameworkName, ...(m.frameworkVersion.trim() ? { version: m.frameworkVersion } : {}) } } : {}),
       references: m.references.split(/\s*\n\s*/).map((item) => item.trim()).filter(Boolean),
       notes: optional(m.notes),
       changeNotes: optional(m.changeNotes),

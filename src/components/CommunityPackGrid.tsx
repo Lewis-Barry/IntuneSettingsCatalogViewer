@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { basePath } from '@/lib/basePath';
-import { COMMUNITY_PLATFORMS, PURPOSES, communityDirectory, type CommunityPackIndex } from '@/lib/community-constants';
+import { COMMUNITY_PLATFORMS, communityDirectory, type CommunityPackIndex } from '@/lib/community-constants';
 
 type Pack = CommunityPackIndex['packs'][number];
 
@@ -37,15 +37,13 @@ function CommunityPackCard({ pack }: { pack: Pack }) {
         </span>
         <div className="min-w-0 flex-1 basis-[10rem] break-words">
           <h2 className="text-[17px] font-semibold leading-6 text-fluent-text"><Link href={href} prefetch={false} className="hover:text-fluent-blue hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue">{pack.title}</Link></h2>
-          <p className="mt-1 text-sm leading-6 text-fluent-text-secondary">{pack.summary}</p>
+          <p className="mt-1 text-sm leading-6 text-fluent-text-secondary">{pack.description}</p>
           <p className="mt-1 text-xs text-fluent-text-secondary"><AuthorLine authors={pack.authors} /></p>
         </div>
       </div>
-      <div className="mt-4 flex flex-wrap gap-1.5 text-xs">
-        <span className="rounded-full bg-fluent-blue/10 px-2 py-0.5 font-medium text-fluent-blue">{pack.framework ? `${pack.framework.name}${pack.framework.version ? ` ${pack.framework.version}` : ''}` : PURPOSES[pack.purpose]}</span>
-        {version.platforms.map((platform) => <span key={platform} className="rounded-full border border-fluent-border px-2 py-0.5 text-fluent-text-secondary">{COMMUNITY_PLATFORMS[platform].label}</span>)}
-      </div>
-      <p className="mt-4 text-xs font-medium text-fluent-text-secondary">{version.policies} {version.policies === 1 ? 'policy' : 'policies'} · {version.settings} settings</p>
+      <p className="mt-4 text-xs font-medium text-fluent-text-secondary">
+        {[pack.edition, version.platforms.map((platform) => COMMUNITY_PLATFORMS[platform].label).join(', '), `${version.policies} ${version.policies === 1 ? 'policy' : 'policies'}`, `${version.settings} settings`].filter(Boolean).join(' · ')}
+      </p>
       <div className="mt-auto pt-5 flex flex-wrap items-end gap-2">
         <label className="relative min-w-[min(100%,12rem)] max-w-full flex-[1_1_12rem] text-xs font-medium text-fluent-text-secondary">
           Version{selected === pack.versions[0].version ? ' · latest' : ''}

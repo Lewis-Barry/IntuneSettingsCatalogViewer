@@ -116,9 +116,8 @@ export function buildCommunityIndex(packs: CommunityPack[]): CommunityPackIndex 
       return {
         id,
         title: latest.title,
-        summary: latest.summary,
-        purpose: latest.purpose,
-        ...(latest.framework ? { framework: latest.framework } : {}),
+        description: latest.description,
+        ...(latest.edition ? { edition: latest.edition } : {}),
         authors: latest.authors,
         versions: versions.map(({ manifest }) => ({
           version: manifest.version,

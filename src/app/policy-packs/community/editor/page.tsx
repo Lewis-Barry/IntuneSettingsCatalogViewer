@@ -2,6 +2,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import CommunityPackEditor from '@/components/CommunityPackEditor';
+import { loadBrowseProps } from '@/lib/data';
 
 export const metadata: Metadata = {
   title: 'Community Policy Pack Editor — Intune Settings Catalog Viewer',
@@ -21,7 +22,7 @@ export default function CommunityPackEditorPage() {
         Your work is saved in this browser as you go. Nothing leaves the browser until you submit.
       </p>
       <Suspense fallback={<p className="mt-8 text-sm text-fluent-text-secondary">Loading the editor…</p>}>
-        <CommunityPackEditor />
+        <CommunityPackEditor browse={loadBrowseProps()} />
       </Suspense>
     </div>
   );
