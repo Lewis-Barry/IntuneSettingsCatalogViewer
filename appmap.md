@@ -25,6 +25,9 @@ Use this file to locate code quickly. Paths are relative to the repository root.
 | `/baselines/` | `src/app/baselines/page.tsx` | `src/components/BaselineBrowser.tsx` | Microsoft Security Baselines browser |
 | `/baselines/changelog/` | `src/app/baselines/changelog/page.tsx` | `src/components/BaselineChangelogViewer.tsx` | Compare Microsoft baseline versions or imports |
 | `/policy-packs/` | `src/app/policy-packs/page.tsx` | `src/components/PolicyPackGrid.tsx` | Download generated Microsoft baseline policy packs by version |
+| `/policy-packs/community/` | `src/app/policy-packs/community/page.tsx` | `src/components/CommunityPackGrid.tsx` | Browse approved community packs and their versions |
+| `/policy-packs/community/[id]/[version]/` | `src/app/policy-packs/community/[id]/[version]/page.tsx` | `src/components/PolicySettingTree.tsx`, `src/components/PackVersionSelect.tsx` | Browse a community pack version, justification, authors and configured settings |
+| `/policy-packs/community/editor/` | `src/app/policy-packs/community/editor/page.tsx` | `src/components/CommunityPackEditor.tsx`, `src/components/CommunitySettingEditor.tsx` | Create, edit or version a community pack; drafts stay in localStorage until explicit submission |
 | `/policy-packs/combine/` | `src/app/policy-packs/combine/page.tsx` | `src/components/PolicyPackCombiner.tsx` | Resolve overlapping settings, review neutral output policies and download a combined ZIP |
 | `/policy-packs/[directory]/` | `src/app/policy-packs/[directory]/page.tsx` | `src/components/PackVersionSelect.tsx` | Browse a pack version's generated policies, nested settings and configured values |
 | `/mcp/` | `src/app/mcp/page.tsx` | `src/components/McpInstallGuide.tsx` | MCP installation and usage guide |
@@ -46,6 +49,14 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
   - Mobile hamburger/menu behavior
 - `src/components/PolicyPackGrid.tsx`
   - Version-selectable policy pack cards, detail links and downloads
+- `src/components/CommunityPackGrid.tsx`, `CommunityPackDetail.tsx`
+  - Community pack list and version detail UI; loads static data built from `community-packs/`
+- `src/components/CommunityPackEditor.tsx`, `CommunitySettingEditor.tsx`
+  - LocalStorage-backed pack editor with Settings Catalog filtering, nested setting value editors, review and submission
+- `src/lib/community-pack.ts`, `community-data.ts`, `community-draft.ts`, `community-catalog.ts`, `community-submit-client.ts`
+  - Shared schema and catalog validation, build-time pack loader, editor draft/catalog helpers, and optional submission Worker client
+- `community-submit/`
+  - Standalone Cloudflare Worker for GitHub identity sign-in and maintainer-reviewed PR submission; requires a configured GitHub App and `NEXT_PUBLIC_COMMUNITY_API`
 - `src/components/PolicyPackCombiner.tsx`
   - Browser-side ZIP combiner with expandable identical/conflicting/unique setting tables, conflict choices, optional output-name prefix, output-policy summary and finalized CSV/HTML report exports
 - `src/lib/policy-pack-combine.ts`
@@ -232,9 +243,12 @@ Data boundaries:
 | `scripts/capture-baseline-pack-sources.ts` | Capture raw baseline and Endpoint Security Graph templates for granular pack development |
 | `scripts/baseline-pack-convert.ts` | Convert typed Graph baseline defaults into policy setting instances |
 | `scripts/generate-baseline-packs.ts` | Generate policy packs grouped by category hierarchy and product, plus exception manifests; classify new settings with DeepSeek |
-| `scripts/build-policy-pack-downloads.ts` | Build and verify downloadable ZIPs from generated policy folders before dev/build |
+| `scripts/build-policy-pack-downloads.ts` | Build policy-pack ZIPs, community pack shards/index, and the community editor definition catalog before dev/build |
+| `scripts/community-pack-check.ts` | Validate community pack manifests/policies against the Settings Catalog; `npm run check-community-packs` |
 | `scripts/fetch-compliance-templates.ts` | Rebuild classic compliance reference catalog |
 | `scripts/check-selection.mjs` | Select PR self-checks from changed files and transitive TypeScript imports; data and build configuration changes select all checks |
+| `community-submit/src/index.ts` | Cloudflare Worker routes for GitHub OAuth/PKCE, session validation, catalog checks and pull-request creation |
+| `public/community-editor/` | Generated roots, definition-root map and definition buckets; deployed as static assets for the editor and Worker |
 
 Use `package.json` for the exact refresh/check/build commands.
 
@@ -248,7 +262,7 @@ Use `package.json` for the exact refresh/check/build commands.
 
 The push deploy filters exclude repository documentation, agent instructions, `.github/**`, `mcp/**`, test-only files, generated data, and data-refresh-only public assets. Keep application source, generators, `package.json`, and site-facing files under `public/` outside the exclusion list; MCP-only and test-only changes must not trigger a Pages deployment.
 
-`tests/browser/catalog.spec.ts` exercises search, filtering, expansion and category-load failure/retry against the static export. `scripts/check-selection.test.mjs` verifies the PR selection rules.
+`tests/browser/catalog.spec.ts` exercises search, filtering, expansion and category-load failure/retry against the static export. `tests/browser/policy-packs.spec.ts` covers baseline downloads and the community editor's license gate. `scripts/check-selection.test.mjs` verifies the PR selection rules.
 
 ## MCP server
 

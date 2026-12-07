@@ -28,6 +28,20 @@ test('download the selected baseline pack version', async ({ page }) => {
   expect(Object.keys(contents).every((name) => !name.includes('/'))).toBe(true);
 });
 
+test('community pack drafts require explicit license acceptance', async ({ page }) => {
+  await page.goto('/policy-packs/community/');
+  await page.getByRole('link', { name: 'Add community baseline' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Build a community policy pack' })).toBeVisible();
+  const license = page.getByRole('checkbox', { name: /GPL-3\.0-only/ });
+  await expect(license).not.toBeChecked();
+  await page.getByRole('button', { name: '3. Review and submit' }).click();
+  await expect(page.getByText(/licenseAccepted: Agree to the GPL-3\.0-only license/)).toBeVisible();
+  await page.getByRole('button', { name: '1. Details' }).click();
+  await license.check();
+  await page.getByRole('button', { name: '3. Review and submit' }).click();
+  await expect(page.getByText(/licenseAccepted: Agree to the GPL-3\.0-only license/)).toHaveCount(0);
+});
+
 test('policy packs are accessible from mobile navigation', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');

@@ -101,6 +101,7 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
         </Section>
       )}
       {manifest.notes && <Section title="Notes">{manifest.notes}</Section>}
+      <Section title="License">{manifest.license}</Section>
       {manifest.references.length > 0 && (
         <Section title="References">
           <ul className="list-disc space-y-1 pl-5">{manifest.references.map((url) => <li key={url} className="break-all"><a href={url} rel="noopener noreferrer nofollow" target="_blank" className="text-fluent-blue hover:underline">{url}</a></li>)}</ul>

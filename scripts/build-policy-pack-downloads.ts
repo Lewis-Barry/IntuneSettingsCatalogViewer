@@ -101,4 +101,8 @@ const pickerRoots: EditorRoot[] = editorRoots
   });
 const catalog: EditorCatalog = { version: editorVersion, categories: categoryNames, roots: pickerRoots };
 fs.writeFileSync(path.join(editorOutput, 'roots.json'), JSON.stringify(catalog));
+const definitionRoots = Object.fromEntries(settings
+  .filter((setting) => rootIds.has(isRoot(setting) ? setting.id : setting.rootDefinitionId!))
+  .map((setting) => [setting.id, isRoot(setting) ? setting.id : setting.rootDefinitionId!]));
+fs.writeFileSync(path.join(editorOutput, 'definition-roots.json'), JSON.stringify(definitionRoots));
 console.log(`Built community editor catalog: ${pickerRoots.length} settings in ${EDITOR_BUCKETS} buckets.`);

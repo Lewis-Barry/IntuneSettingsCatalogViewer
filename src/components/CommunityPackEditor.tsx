@@ -7,6 +7,7 @@ import { basePath } from '@/lib/basePath';
 import {
   COMMUNITY_PLATFORMS,
   COMMUNITY_PLATFORM_IDS,
+  COMMUNITY_LICENSE,
   LIMITS,
   MIN_LENGTH,
   PURPOSES,
@@ -113,7 +114,9 @@ export default function CommunityPackEditor() {
         if (saved) {
           if (cancelled) return;
           setDraft(saved);
-          if (saved.policies.length > 0 || saved.manifest.title) setNotice(`Restored your draft from ${saved.savedAt ? new Date(saved.savedAt).toLocaleString() : 'this browser'}.`);
+          const hasContent = Object.entries(saved.manifest).some(([key, value]) => !['version', 'purpose'].includes(key) && value.trim())
+            || saved.policies.some((policy) => (policy.name !== 'New policy' || policy.description.trim() || policy.settings.length > 0));
+          if (hasContent) setNotice(`Restored your draft from ${saved.savedAt ? new Date(saved.savedAt).toLocaleString() : 'this browser'}.`);
           await loadDefinitions(rootIds(saved.policies));
         } else if (source.mode === 'new') {
           setDraft(emptyDraft());
@@ -350,6 +353,16 @@ function DetailsStep({ draft, update, idTaken }: { draft: Draft; update: Update;
         {draft.mode !== 'new' && <Field label="What changed?" hint="Required for edits and new versions. Shown on the pack page." value={m.changeNotes} min={1} max={LIMITS.changeNotes} multiline onChange={set('changeNotes')} />}
         <Field label="Notes (optional)" hint="Deployment advice, known conflicts or exclusions." value={m.notes} max={LIMITS.notes} multiline onChange={set('notes')} />
       </div>
+      <label htmlFor="license-accepted" className="flex items-start gap-3 rounded-md border border-fluent-border p-3 text-sm text-fluent-text lg:col-span-2">
+        <input
+          id="license-accepted"
+          type="checkbox"
+          className="mt-1 h-4 w-4 accent-[#0078d4]"
+          checked={draft.licenseAccepted}
+          onChange={(event) => update((current) => ({ ...current, licenseAccepted: event.target.checked }))}
+        />
+        <span>I confirm I have the right to contribute this pack and agree it is distributed under <a href="https://github.com/Lewis-Barry/IntuneSettingsCatalogViewer/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" className="text-fluent-blue underline">{COMMUNITY_LICENSE}</a>, the repository license.</span>
+      </label>
     </div>
   );
 }

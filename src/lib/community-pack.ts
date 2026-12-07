@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SettingInstanceSchema, type SettingInstance } from './export-schemas';
 import type { SettingDefinition } from './types';
-import { COMMUNITY_PLATFORMS, COMMUNITY_PLATFORM_IDS, PURPOSES, type CommunityPlatform, type Person, type Purpose } from './community-constants';
+import { COMMUNITY_LICENSE, COMMUNITY_PLATFORMS, COMMUNITY_PLATFORM_IDS, PURPOSES, type CommunityPlatform, type Person, type Purpose } from './community-constants';
 
 export * from './community-constants';
 
@@ -99,10 +99,14 @@ export type PolicyInput = z.input<typeof PolicyInputSchema>;
 
 export const SubmissionSchema = z.object({
   mode: z.enum(['new', 'edit', 'newVersion']),
+  licenseAccepted: z.boolean(),
   source: z.object({ id: PackIdSchema, version: VersionSchema }).optional(),
   manifest: ManifestInputSchema,
   policies: z.array(PolicyInputSchema).min(1, 'Add at least one policy.').max(LIMITS.policies),
 }).strict().superRefine((submission, ctx) => {
+  if (!submission.licenseAccepted) {
+    ctx.addIssue({ code: 'custom', path: ['licenseAccepted'], message: `Agree to the ${COMMUNITY_LICENSE} license before submitting.` });
+  }
   if (submission.mode !== 'new' && !submission.source) {
     ctx.addIssue({ code: 'custom', path: ['source'], message: 'Missing the pack being edited.' });
   }
@@ -137,6 +141,7 @@ const PersonSchema: z.ZodType<Person> = z.object({ login: z.string().regex(/^[A-
 
 export const ManifestSchema = ManifestInputSchema.extend({
   schemaVersion: z.literal(COMMUNITY_SCHEMA_VERSION),
+  license: z.literal(COMMUNITY_LICENSE),
   authors: z.array(PersonSchema).min(1),
   contributors: z.array(PersonSchema).default([]),
   createdAt: z.iso.datetime(),
@@ -203,6 +208,7 @@ export function buildManifest(submission: Submission, meta: {
   if (new Set(files.map(({ file }) => file)).size !== files.length) throw new Error('Two policies produce the same file name. Rename one of them.');
   const manifest = ManifestSchema.parse({
     ...submission.manifest,
+    license: COMMUNITY_LICENSE,
     schemaVersion: COMMUNITY_SCHEMA_VERSION,
     ...meta,
     platforms: [...new Set(submission.policies.map((policy) => policy.platforms))],
@@ -281,7 +287,7 @@ function checkSimpleValue(value: { '@odata.type': string; value: string | number
   if (value['@odata.type'] === VALUE.reference) return report('Reference values point to tenant objects and cannot be shared.');
   const valueDefinition = definition.valueDefinition;
   if (isIntegerDefinition(definition)) {
-    if (value['@odata.type'] !== VALUE.integer || typeof value.value !== 'number') return report('Expected a whole number.');
+    if (value['@odata.type'] !== VALUE.integer || typeof value.value !== 'number' || !Number.isInteger(value.value)) return report('Expected a whole number.');
     if (valueDefinition?.minimumValue !== undefined && value.value < valueDefinition.minimumValue) report(`Must be at least ${valueDefinition.minimumValue}.`);
     if (valueDefinition?.maximumValue !== undefined && value.value > valueDefinition.maximumValue) report(`Must be at most ${valueDefinition.maximumValue}.`);
     return;

@@ -24,6 +24,7 @@ export const PURPOSES = {
   other: 'Other',
 } as const;
 export type Purpose = keyof typeof PURPOSES;
+export const COMMUNITY_LICENSE = 'GPL-3.0-only';
 
 export type Person = { login: string; id: number };
 

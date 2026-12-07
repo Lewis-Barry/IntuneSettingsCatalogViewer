@@ -25,6 +25,7 @@ export type Draft = {
   mode: DraftMode;
   source?: { id: string; version: string };
   idTouched: boolean;
+  licenseAccepted: boolean;
   manifest: {
     id: string;
     version: string;
@@ -57,6 +58,7 @@ export function emptyDraft(): Draft {
     schema: 1,
     mode: 'new',
     idTouched: false,
+    licenseAccepted: false,
     manifest: {
       id: '', version: '1.0', title: '', summary: '', description: '', justification: '', purpose: 'framework',
       frameworkName: '', frameworkVersion: '', references: '', notes: '', changeNotes: '',
@@ -73,6 +75,7 @@ export function draftFromVersion({ manifest, policies }: CommunityPackVersion, m
     mode,
     source: { id: manifest.id, version: manifest.version },
     idTouched: true,
+    licenseAccepted: false,
     manifest: {
       id: manifest.id,
       version: mode === 'edit' ? manifest.version : '',
@@ -111,6 +114,7 @@ export function toSubmission(draft: Draft): SubmissionInput {
   const optional = (value: string) => (value.trim() ? value : undefined);
   return {
     mode: draft.mode,
+    licenseAccepted: draft.licenseAccepted,
     ...(draft.source ? { source: draft.source } : {}),
     manifest: {
       id: effectiveId(draft),
@@ -144,6 +148,7 @@ export function parseDraft(value: unknown): Draft | undefined {
   return {
     ...base,
     ...draft,
+    licenseAccepted: false,
     manifest: { ...base.manifest, ...draft.manifest },
     policies: draft.policies
       .filter((policy) => policy && typeof policy === 'object' && policy.platforms in COMMUNITY_PLATFORMS && Array.isArray(policy.settings))

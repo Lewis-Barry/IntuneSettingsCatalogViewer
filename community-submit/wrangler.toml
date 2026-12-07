@@ -1,0 +1,10 @@
+name = "intune-community-pack-submit"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+SITE_ORIGIN = "https://lewis-barry.github.io"
+PUBLIC_WORKER_URL = "https://intune-community-pack-submit.workers.dev"
+GITHUB_REPOSITORY = "Lewis-Barry/IntuneSettingsCatalogViewer"
+GITHUB_DEFAULT_BRANCH = "main"
+CATALOG_BASE_URL = "https://lewis-barry.github.io/IntuneSettingsCatalogViewer/community-editor"

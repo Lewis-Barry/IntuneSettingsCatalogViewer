@@ -15,6 +15,7 @@
   ],
   "changeNotes": "Adds one more firewall setting.",
   "schemaVersion": 1,
+  "license": "GPL-3.0-only",
   "authors": [
     {
       "login": "octocat",

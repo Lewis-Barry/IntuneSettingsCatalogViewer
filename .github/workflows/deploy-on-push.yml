@@ -83,6 +83,8 @@ jobs:
         run: npx tsx scripts/generate-changelog-settings.ts
 
       - name: Build site
+        env:
+          NEXT_PUBLIC_COMMUNITY_API: ${{ vars.NEXT_PUBLIC_COMMUNITY_API }}
         run: npm run build
 
       - name: Setup Pages

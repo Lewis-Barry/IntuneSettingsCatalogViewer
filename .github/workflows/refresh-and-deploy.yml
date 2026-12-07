@@ -126,6 +126,8 @@ jobs:
           npm run check-search-worker
 
       - name: Build site
+        env:
+          NEXT_PUBLIC_COMMUNITY_API: ${{ vars.NEXT_PUBLIC_COMMUNITY_API }}
         run: npm run build
 
       # ── Commit updated data files back to repo ──

@@ -14,6 +14,7 @@
     "https://www.ncsc.gov.uk/cyberessentials/overview"
   ],
   "schemaVersion": 1,
+  "license": "GPL-3.0-only",
   "authors": [
     {
       "login": "octocat",

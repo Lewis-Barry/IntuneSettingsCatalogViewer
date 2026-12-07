@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   SubmissionSchema,
+  COMMUNITY_LICENSE,
   buildManifest,
   cleanText,
   createInstance,
@@ -48,6 +49,7 @@ const integer = (value: number | string, type = 'Integer'): SettingInstance => (
 
 const submission = (overrides: Partial<SubmissionInput['manifest']> = {}, rest: Partial<SubmissionInput> = {}): SubmissionInput => ({
   mode: 'new',
+  licenseAccepted: true,
   manifest: {
     id: 'cyber-essentials',
     version: '2025.1',
@@ -67,6 +69,17 @@ const submission = (overrides: Partial<SubmissionInput['manifest']> = {}, rest: 
 // ─── Schema ─────────────────────────────────────────────────────────────────
 
 check('valid submission parses', () => assert.ok(SubmissionSchema.safeParse(submission()).success));
+check('license agreement is required and fixed on the manifest', () => {
+  assert.ok(!SubmissionSchema.safeParse({ ...submission(), licenseAccepted: false }).success);
+  const parsed = SubmissionSchema.parse(submission());
+  const { manifest } = buildManifest(parsed, {
+    authors: [{ login: 'octocat', id: 1 }],
+    contributors: [],
+    createdAt: '2025-01-01T00:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
+  });
+  assert.equal(manifest.license, COMMUNITY_LICENSE);
+});
 check('short justification is rejected', () => assert.ok(!SubmissionSchema.safeParse(submission({ justification: 'Because.' })).success));
 check('non-https references are rejected', () => {
   assert.ok(!SubmissionSchema.safeParse(submission({ references: ['http://example.com'] })).success);
@@ -103,6 +116,7 @@ check('text is cleaned', () => {
 // ─── Catalog validation ─────────────────────────────────────────────────────
 
 check('valid integer passes', () => assert.deepEqual(errors([integer(5)]), []));
+check('fractional integer is rejected', () => assert.deepEqual(errors([integer(1.5)]), ['Expected a whole number.']));
 check('out of range integer fails', () => assert.ok(errors([integer(0)]).some((message) => message.startsWith('Must be at least'))));
 check('integer as text fails until normalised', () => {
   assert.deepEqual(errors([integer('5', 'String')]), ['Expected a whole number.']);
