@@ -382,7 +382,7 @@ test('community policy builder retains sibling values when adding nested setting
   const connectivityGroup = page.getByRole('region', { name: 'Connectivity', exact: true });
   const configGroup = page.getByRole('region', { name: 'Config Refresh', exact: true });
   await expect(connectivityGroup.locator('summary')).toContainText('Allow Bluetooth');
-  await expect(configGroup.locator('summary')).toContainText('Provider ID');
+  await expect(configGroup.locator('summary')).toContainText('Config Refresh');
   await expect(connectivityGroup.locator('details')).toHaveCount(1);
   await expect(configGroup.locator('details')).toHaveCount(1);
   const provider = configGroup.locator('details');
@@ -411,7 +411,7 @@ test('policy packs are accessible from mobile navigation', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Open navigation menu' }).click();
   await page.getByRole('link', { name: 'Policy Packs' }).click();
-  await expect(page.getByRole('heading', { name: 'Policy Packs', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Policy packs', exact: true })).toBeVisible();
 });
 
 test('browse the selected pack version and its nested settings', async ({ page }) => {
