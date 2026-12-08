@@ -57,7 +57,7 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
 - `src/lib/community-pack.ts`, `community-data.ts`, `community-draft.ts`, `community-catalog.ts`, `community-submit-client.ts`
   - Shared schema and catalog validation, build-time pack loader, editor draft/catalog helpers, and optional submission Worker client
   - Catalog validation (editor and `check-community-packs`; the Worker checks the schema only) also rejects missing required children, plain text on secret settings and technologies no setting supports. Policies may carry a `templateReference` (and settings their template ids) so Endpoint Security exports round-trip. Pack titles are unique; ids and versions exclude Windows device names.
-  - The editor catalog labels synthetic top-level groups with their catalog category name (for example, AirPlay) and omits the synthetic placeholder description; stored setting IDs are unchanged.
+  - The editor catalog labels wrapper top-level groups with their catalog category name and omits the wrapper's description; stored setting IDs are unchanged. A wrapper (`isWrapperGroup`) is a synthetic group (AirPlay) or a single-instance group named after a CSP path placeholder or payload key (" Provider ID" → Config Refresh, `com.apple.font` → Font).
 - `community-submit/`
   - Standalone Cloudflare Worker for GitHub identity sign-in and maintainer-reviewed PR submission; requires a configured GitHub App and `NEXT_PUBLIC_COMMUNITY_API`
   - One branch per user, pack and version (`community-<user id>-<pack id>--<version>`): resubmitting updates the open pull request, and the three-open-PR limit and duplicate-id check read these branch names

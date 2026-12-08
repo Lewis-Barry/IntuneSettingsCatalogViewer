@@ -27,6 +27,7 @@ import {
   type DefinitionLookup,
   type SubmissionInput,
 } from '../src/lib/community-pack';
+import { isWrapperGroup } from '../src/lib/community-catalog';
 import { buildCommunityIndex, loadCommunityPacks } from '../src/lib/community-data';
 import { effectiveId, emptyDraft, parseDraft } from '../src/lib/community-draft';
 import { loadSettings } from '../src/lib/data';
@@ -77,6 +78,13 @@ const submission = (overrides: Partial<SubmissionInput['manifest']> = {}, rest: 
 
 // ─── Schema ─────────────────────────────────────────────────────────────────
 
+check('wrapper groups are relabelled, repeatable ones are not', () => {
+  const group = (displayName: string, maximumCount = 1) => ({ displayName, maximumCount, childIds: ['child'] });
+  for (const name of ['Top Level Setting Group Collection', ' Provider ID', 'VM Creator Id', 'com.apple.font']) assert.ok(isWrapperGroup(group(name)), name);
+  for (const name of ['Attack Surface Reduction Rules', 'Device-scoped settings', 'Android']) assert.ok(!isWrapperGroup(group(name)), name);
+  assert.ok(!isWrapperGroup(group(' Firewall Rule Name', 100)));
+  assert.ok(!isWrapperGroup({ displayName: 'Tenant ID', childIds: [] }));
+});
 check('valid submission parses', () => assert.ok(SubmissionSchema.safeParse(submission()).success));
 check('license agreement is required and fixed on the manifest', () => {
   assert.ok(!SubmissionSchema.safeParse({ ...submission(), licenseAccepted: false }).success);

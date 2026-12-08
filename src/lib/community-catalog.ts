@@ -49,6 +49,17 @@ export function editorDefinition(setting: SettingDefinition): SettingDefinition 
   return JSON.parse(JSON.stringify(slim)) as SettingDefinition;
 }
 
+/**
+ * True when a group's name is no label for its contents: Graph's synthetic wrapper, a CSP path
+ * placeholder ("Provider ID") or a payload key ("com.apple.font") on a group that appears once.
+ * The editor shows the category name instead. Repeatable groups keep theirs ("Firewall Rule Name").
+ */
+export function isWrapperGroup(definition: Pick<SettingDefinition, 'displayName' | 'childIds' | 'maximumCount'>): boolean {
+  const name = (definition.displayName ?? '').trim();
+  if (name === 'Top Level Setting Group Collection') return true;
+  return !!definition.childIds?.length && (definition.maximumCount ?? 1) <= 1 && (/\bid$/i.test(name) || /^[\w-]+(\.[\w-]+)+$/.test(name));
+}
+
 // ─── Browser loader ───────────────────────────────────────────────────────────
 
 let catalogRequest: Promise<EditorCatalog> | null = null;
@@ -79,13 +90,14 @@ export async function ensureDefinitions(rootIds: Iterable<string>): Promise<void
       request = fetchJson<SettingDefinition[]>(`${EDITOR_DIRECTORY}/defs-${bucket}.json?v=${catalog.version}`)
         .then((list) => {
           for (const definition of list) {
-            if (definition.displayName === 'Top Level Setting Group Collection') {
-              const root = catalog.roots.find(([id]) => id === definition.id);
-              const name = root && catalog.categories[root[2]]?.split(' › ').at(-1);
+            const root = isWrapperGroup(definition) && catalog.roots.find(([id]) => id === definition.id);
+            const name = root && catalog.categories[root[2]]?.split(' › ').at(-1);
+            // A nested group is left alone unless it is Graph's synthetic wrapper, which has no name to keep.
+            if (name || definition.displayName === 'Top Level Setting Group Collection') {
               definitions.set(definition.id, {
                 ...definition,
                 displayName: name || 'Settings group',
-                description: definition.description?.trim() === 'Synthetic Top Level Setting Group Collection' ? undefined : definition.description,
+                description: undefined, // it describes the wrapper node, not the settings inside it
               });
             } else definitions.set(definition.id, definition);
           }
