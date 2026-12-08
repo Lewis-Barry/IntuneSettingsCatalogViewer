@@ -98,7 +98,18 @@ export function draftStorageKey(mode: DraftMode, source?: { id: string; version:
 }
 
 export function effectiveId(draft: Draft): string {
-  return draft.idTouched ? draft.manifest.id : slugify(draft.manifest.title);
+  if (draft.idTouched) return draft.manifest.id;
+  const { title, edition, version } = draft.manifest;
+  if (!slugify(title)) return '';
+
+  const versionSlug = slugify(version, 32);
+  let editionSlug = slugify(edition, 40);
+  if (editionSlug.length + versionSlug.length + (editionSlug && versionSlug ? 1 : 0) > 49) {
+    editionSlug = editionSlug.slice(0, Math.max(0, 48 - versionSlug.length)).replace(/-+$/, '');
+  }
+  const suffix = [editionSlug, versionSlug].filter(Boolean).join('-');
+  const titleSlug = slugify(title, Math.max(0, 50 - suffix.length - (suffix ? 1 : 0)));
+  return [titleSlug, suffix].filter(Boolean).join('-');
 }
 
 export function toSubmission(draft: Draft): SubmissionInput {

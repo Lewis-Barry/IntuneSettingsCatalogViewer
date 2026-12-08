@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { SettingInstanceSchema, type SettingInstance } from './export-schemas';
 import type { SettingDefinition } from './types';
-import { COMMUNITY_LICENSE, COMMUNITY_PLATFORMS, COMMUNITY_PLATFORM_IDS, type CommunityPlatform, type Person } from './community-constants';
+import { COMMUNITY_LICENSE, COMMUNITY_PLATFORMS, COMMUNITY_PLATFORM_IDS, COMMUNITY_TECHNOLOGIES, type CommunityPlatform, type Person } from './community-constants';
 
 export * from './community-constants';
 
@@ -84,7 +84,7 @@ export const PolicyInputSchema = z.object({
   technologies: z.string(),
   settings: z.array(SettingEntrySchema).min(1, 'Add at least one setting.'),
 }).strict().superRefine((policy, ctx) => {
-  if (!(COMMUNITY_PLATFORMS[policy.platforms].technologies as readonly string[]).includes(policy.technologies)) {
+  if (!isKnownTechnologies(policy.technologies)) {
     ctx.addIssue({ code: 'custom', path: ['technologies'], message: `Unsupported technologies for ${COMMUNITY_PLATFORMS[policy.platforms].label}.` });
   }
 });
@@ -255,15 +255,58 @@ function flags(value: string | undefined): string[] {
   return (value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
 }
 
-/** Whether a catalog setting can live in a policy for this platform/technology. */
-export function isCompatible(definition: SettingDefinition, platform: CommunityPlatform, technologies: string): boolean {
-  if (!flags(definition.settingUsage || 'configuration').includes('configuration')) return false;
-  if (definition['@odata.type'] === '#microsoft.graph.deviceManagementConfigurationRedirectSettingDefinition') return false;
-  if (!flags(definition.applicability?.platform).includes(platform)) return false;
-  // The editor presents Windows as one platform; retain the stored technology field for old packs.
-  if (platform === 'windows10') return true;
-  const supported = flags(definition.applicability?.technologies);
-  return flags(technologies).some((technology) => supported.includes(technology));
+export function isRedirect(definition: SettingDefinition): boolean {
+  return definition['@odata.type'] === '#microsoft.graph.deviceManagementConfigurationRedirectSettingDefinition';
+}
+
+/**
+ * Whether a catalog setting can live in a policy for this platform. Every technology and usage is allowed, so
+ * anything the catalog browser lists can be added; only redirects (Intune says "use a template") are excluded.
+ */
+export function isCompatible(definition: SettingDefinition, platform: CommunityPlatform): boolean {
+  if (isRedirect(definition)) return false;
+  const platforms = flags(definition.applicability?.platform);
+  // Exchange Online (Outlook quiet time) settings are tagged "android" rather than "androidEnterprise".
+  return platforms.includes(platform) || (platform === 'androidEnterprise' && platforms.includes('android'));
+}
+
+// Technologies Intune deploys as their own policy type; any other mix (mdm, Defender, Apple DDM, Android) shares one profile.
+const SEPARATE_TECHNOLOGIES: Record<string, string> = {
+  exchangeOnline: 'Exchange Online',
+  enrollment: 'Enrollment',
+  mobileApplicationManagement: 'App management',
+  endpointPrivilegeManagement: 'Endpoint Privilege Management',
+  windowsOsRecovery: 'Windows recovery',
+  intuneOpenExtensibility: 'Open extensibility',
+  linuxMdm: 'Linux MDM',
+};
+
+/** The Intune policy type a setting deploys as, e.g. "Device configuration". Settings of different kinds cannot share a policy. */
+export function deploymentKind(definition: Pick<SettingDefinition, 'applicability' | 'settingUsage'>): string {
+  const technologies = flags(definition.applicability?.technologies);
+  const usage = flags(definition.settingUsage);
+  const special = technologies.map((technology) => SEPARATE_TECHNOLOGIES[technology]).find(Boolean);
+  const base = special ?? (technologies.length === 1 && technologies[0] === 'configManager' ? 'Configuration Manager' : 'Device');
+  return `${base} ${usage.includes('compliance') && !usage.includes('configuration') ? 'compliance' : 'configuration'}`;
+}
+
+/** Kind of the first top-level setting whose definition is known, or undefined for an empty policy. */
+export function policyKind(settings: Array<{ settingInstance: SettingInstance }>, lookup: DefinitionLookup): string | undefined {
+  for (const { settingInstance } of settings) {
+    const definition = lookup(settingInstance.settingDefinitionId);
+    if (definition) return deploymentKind(definition);
+  }
+}
+
+export function isKnownTechnologies(value: string): boolean {
+  const list = flags(value);
+  return list.length > 0 && list.every((technology) => (COMMUNITY_TECHNOLOGIES as readonly string[]).includes(technology));
+}
+
+/** A policy's `technologies`: every technology its top-level settings use, or the platform default when empty. */
+export function policyTechnologies(platform: CommunityPlatform, settings: Array<{ settingInstance: SettingInstance }>, lookup: DefinitionLookup): string {
+  const used = new Set(settings.flatMap(({ settingInstance }) => flags(lookup(settingInstance.settingDefinitionId)?.applicability?.technologies)));
+  return COMMUNITY_TECHNOLOGIES.filter((technology) => used.has(technology)).join(',') || COMMUNITY_PLATFORMS[platform].technologies[0];
 }
 
 export function isIntegerDefinition(definition: SettingDefinition): boolean {
@@ -328,7 +371,8 @@ export function validatePolicy(policy: Pick<CommunityPolicy, 'platforms' | 'tech
     if (!expectedInstanceTypes(definition).includes(instance['@odata.type'])) return error('Value type does not match the catalog definition.');
     if (root) {
       if (definition.rootDefinitionId && definition.rootDefinitionId !== id) error('This is a child setting. Add its parent setting instead.');
-      if (!isCompatible(definition, policy.platforms, policy.technologies)) error(`Not available for ${COMMUNITY_PLATFORMS[policy.platforms].label} (${policy.technologies}) configuration policies.`);
+      if (isRedirect(definition)) error('Intune configures this with a template policy, not the settings catalog.');
+      else if (!isCompatible(definition, policy.platforms)) error(`Not available for ${COMMUNITY_PLATFORMS[policy.platforms].label} policies.`);
     }
     const descend = (child: SettingInstance) => visit(child, depth + 1, false);
 
@@ -377,11 +421,16 @@ export function validatePolicy(policy: Pick<CommunityPolicy, 'platforms' | 'tech
     }
   };
 
+  const kind = policyKind(policy.settings, lookup);
   for (const { settingInstance } of policy.settings) {
     if (topLevel.has(settingInstance.settingDefinitionId)) {
       issues.push({ level: 'error', policy: policyIndex, settingId: settingInstance.settingDefinitionId, message: 'Configured more than once in this policy.' });
     }
     topLevel.add(settingInstance.settingDefinitionId);
+    const definition = lookup(settingInstance.settingDefinitionId);
+    if (definition && kind && deploymentKind(definition) !== kind) {
+      issues.push({ level: 'error', policy: policyIndex, settingId: settingInstance.settingDefinitionId, message: `Intune deploys ${deploymentKind(definition)} settings separately from ${kind} settings. Move it to its own policy.` });
+    }
     visit(settingInstance, 0, true);
   }
   return issues;
@@ -494,10 +543,15 @@ export function createInstanceWithRequiredChild(
   definition: SettingDefinition,
   targetId: string,
   lookup: DefinitionLookup,
+  existing?: SettingInstance,
   depth = 0,
 ): SettingInstance {
   if (depth > LIMITS.depth) throw new Error('Settings are nested too deeply.');
-  if (definition.id === targetId) return createInstance(definition, lookup, depth);
+  if (definition.id === targetId) return existing ?? createInstance(definition, lookup, depth);
+
+  let savedChildren = existing?.['@odata.type'] === INSTANCE.groupCollection
+    ? existing.groupSettingCollectionValue[0]?.children ?? []
+    : existing ? instanceChildren(existing) : [];
 
   const includesTarget = (id: string) => {
     const child = lookup(id);
@@ -506,15 +560,16 @@ export function createInstanceWithRequiredChild(
   const requireDefinition = (id: string) => {
     const child = lookup(id);
     if (!child) throw new Error(`Required setting ${id} could not be loaded.`);
+    const saved = savedChildren.find((item) => item.settingDefinitionId === id);
     return includesTarget(id)
-      ? createInstanceWithRequiredChild(child, targetId, lookup, depth + 1)
-      : createInstance(child, lookup, depth + 1);
+      ? createInstanceWithRequiredChild(child, targetId, lookup, saved, depth + 1)
+      : saved ?? createInstance(child, lookup, depth + 1);
   };
 
   switch (definition['@odata.type']) {
     case T.group: {
       const required = new Set((definition.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
-      const children = (definition.childIds ?? []).filter((id) => required.has(id) || includesTarget(id)).map(requireDefinition);
+      const children = (definition.childIds ?? []).filter((id) => required.has(id) || includesTarget(id) || savedChildren.some((item) => item.settingDefinitionId === id)).map(requireDefinition);
       if (!children.some((child) => {
         const childDefinition = lookup(child.settingDefinitionId);
         return child.settingDefinitionId === targetId || (!!childDefinition && containsDefinition(childDefinition, targetId, lookup));
@@ -525,34 +580,42 @@ export function createInstanceWithRequiredChild(
     }
     case T.groupCollection: {
       const required = new Set((definition.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
-      const children = (definition.childIds ?? []).filter((id) => required.has(id) || includesTarget(id)).map(requireDefinition);
+      const children = (definition.childIds ?? []).filter((id) => required.has(id) || includesTarget(id) || savedChildren.some((item) => item.settingDefinitionId === id)).map(requireDefinition);
       if (!children.some((child) => {
         const childDefinition = lookup(child.settingDefinitionId);
         return child.settingDefinitionId === targetId || (!!childDefinition && containsDefinition(childDefinition, targetId, lookup));
       })) {
         throw new Error(`${targetId} is not a child of ${definition.displayName || definition.id}.`);
       }
-      return { '@odata.type': INSTANCE.groupCollection, settingDefinitionId: definition.id, groupSettingCollectionValue: [{ children }] };
+      return { '@odata.type': INSTANCE.groupCollection, settingDefinitionId: definition.id, groupSettingCollectionValue: [{ children }, ...(existing?.['@odata.type'] === INSTANCE.groupCollection ? existing.groupSettingCollectionValue.slice(1) : [])] };
     }
     case T.choice: {
-      const option = definition.options?.find((item) => item.dependedOnBy?.some((child) => includesTarget(child.dependedOnBy)));
+      const savedValue = existing?.['@odata.type'] === INSTANCE.choice ? existing.choiceSettingValue : undefined;
+      const supportsTarget = (item: NonNullable<SettingDefinition['options']>[number]) => item.dependedOnBy?.some((child) => includesTarget(child.dependedOnBy));
+      const option = definition.options?.find((item) => item.itemId === savedValue?.value && supportsTarget(item))
+        ?? definition.options?.find(supportsTarget);
       if (!option) throw new Error(`${targetId} is not available under ${definition.displayName || definition.id}.`);
+      savedChildren = savedValue?.value === option.itemId ? savedValue.children : [];
       const required = new Set((option.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
       const children = (option.dependedOnBy ?? [])
         .map((item) => item.dependedOnBy)
-        .filter((id) => required.has(id) || includesTarget(id))
+        .filter((id) => required.has(id) || includesTarget(id) || savedChildren.some((item) => item.settingDefinitionId === id))
         .map(requireDefinition);
       return { '@odata.type': INSTANCE.choice, settingDefinitionId: definition.id, choiceSettingValue: { value: option.itemId, children } };
     }
     case T.choiceCollection: {
-      const option = definition.options?.find((item) => item.dependedOnBy?.some((child) => includesTarget(child.dependedOnBy)));
+      const savedValues = existing?.['@odata.type'] === INSTANCE.choiceCollection ? existing.choiceSettingCollectionValue : [];
+      const supportsTarget = (item: NonNullable<SettingDefinition['options']>[number]) => item.dependedOnBy?.some((child) => includesTarget(child.dependedOnBy));
+      const option = definition.options?.find((item) => savedValues.some((value) => value.value === item.itemId) && supportsTarget(item))
+        ?? definition.options?.find(supportsTarget);
       if (!option) throw new Error(`${targetId} is not available under ${definition.displayName || definition.id}.`);
+      savedChildren = savedValues.find((item) => item.value === option.itemId)?.children ?? [];
       const required = new Set((option.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
       const children = (option.dependedOnBy ?? [])
         .map((item) => item.dependedOnBy)
-        .filter((id) => required.has(id) || includesTarget(id))
+        .filter((id) => required.has(id) || includesTarget(id) || savedChildren.some((item) => item.settingDefinitionId === id))
         .map(requireDefinition);
-      return { '@odata.type': INSTANCE.choiceCollection, settingDefinitionId: definition.id, choiceSettingCollectionValue: [{ value: option.itemId, children }] };
+      return { '@odata.type': INSTANCE.choiceCollection, settingDefinitionId: definition.id, choiceSettingCollectionValue: [...savedValues.filter((item) => item.value !== option.itemId), { value: option.itemId, children }] };
     }
     default:
       throw new Error(`${targetId} cannot be nested under ${definition.displayName || definition.id}.`);
@@ -594,8 +657,7 @@ export function parseImportedPolicy(value: unknown, fallbackName: string): Impor
   const platform = flags(policy.platforms).find((item): item is CommunityPlatform => item in COMMUNITY_PLATFORMS)
     ?? (flags(policy.platforms).includes('android') ? 'androidEnterprise' : undefined);
   if (!platform) throw new Error(`Platform "${policy.platforms ?? 'unknown'}" is not supported in community packs.`);
-  const options = COMMUNITY_PLATFORMS[platform].technologies as readonly string[];
-  const technologies = options.includes(policy.technologies ?? '') ? policy.technologies! : options[0];
+  const technologies = isKnownTechnologies(policy.technologies ?? '') ? policy.technologies! : COMMUNITY_PLATFORMS[platform].technologies[0];
   return {
     name: cleanText(policy.name || policy.displayName || fallbackName).slice(0, LIMITS.policyName) || fallbackName,
     description: cleanText(policy.description ?? '').slice(0, LIMITS.policyDescription),

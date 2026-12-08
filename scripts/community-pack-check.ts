@@ -9,10 +9,15 @@ import {
   cleanText,
   createInstance,
   createInstanceWithRequiredChild,
+  deploymentKind,
   instanceChildren,
   isCompatible,
+  isKnownTechnologies,
+  isRedirect,
   normalizeInstance,
   parseImportedPolicy,
+  policyTechnologies,
+  COMMUNITY_PLATFORM_IDS,
   validatePack,
   validatePolicy,
   issueText,
@@ -113,7 +118,7 @@ check('duplicate policy names are rejected', () => {
   assert.ok(!SubmissionSchema.safeParse(submission({}, { policies: [policy, { ...policy, name: policy.name.toUpperCase() }] })).success);
 });
 check('unsupported technologies are rejected', () => {
-  const policy = { ...submission().policies[0], technologies: 'configManager' };
+  const policy = { ...submission().policies[0], technologies: 'mdm,bogus' };
   assert.ok(!SubmissionSchema.safeParse(submission({}, { policies: [policy] })).success);
 });
 check('text is cleaned', () => {
@@ -141,13 +146,31 @@ check('platform mismatch is rejected', () => {
   const mac = createInstance(lookup(MAC_ID)!, lookup);
   assert.ok(errors([mac]).some((message) => message.startsWith('Not available for Windows')));
 });
-check('Windows policies accept settings tagged for any Windows technology', () => {
-  const setting = [...definitions.values()].find((definition) =>
-    definition.applicability?.platform === 'windows10' &&
-    definition.applicability.technologies?.split(',').includes('microsoftSense')
-  );
-  assert.ok(setting, 'expected a Windows Microsoft Defender for Endpoint setting');
-  assert.ok(isCompatible(setting, 'windows10', 'mdm'));
+check('every catalog root except template redirects can be added to some policy', () => {
+  const blocked = [...definitions.values()].filter((definition) =>
+    (!definition.rootDefinitionId || definition.rootDefinitionId === definition.id) && !isRedirect(definition) &&
+    !COMMUNITY_PLATFORM_IDS.some((platform) => isCompatible(definition, platform)));
+  assert.deepEqual(blocked.map((definition) => definition.id), []);
+  assert.ok(isCompatible(lookup('device_vendor_msft_policy_config_quiettime_mutenotificationsclockedout')!, 'iOS'));
+});
+check('policy technologies follow the settings they contain', () => {
+  const quiet = createInstance(lookup('device_vendor_msft_policy_config_quiettime_mutenotificationsclockedout')!, lookup);
+  assert.equal(policyTechnologies('iOS', [{ settingInstance: quiet }], lookup), 'exchangeOnline');
+  assert.equal(policyTechnologies('iOS', [], lookup), 'mdm,appleRemoteManagement');
+  assert.ok(isKnownTechnologies('mdm,exchangeOnline'));
+  assert.ok(!isKnownTechnologies('mdm,bogus'));
+});
+check('settings Intune deploys as different policy types cannot share a policy', () => {
+  const quiet = createInstance(lookup('device_vendor_msft_policy_config_quiettime_mutenotificationsclockedout')!, lookup);
+  const iosDevice = [...definitions.values()].find((definition) => definition.id === definition.rootDefinitionId && !isRedirect(definition) &&
+    definition.applicability?.platform === 'iOS' && definition.applicability?.technologies === 'mdm,appleRemoteManagement')!;
+  const device = createInstance(iosDevice, lookup);
+  const mixed = validatePolicy({ platforms: 'iOS', technologies: 'mdm,exchangeOnline', settings: [{ settingInstance: device }, { settingInstance: quiet }] }, lookup);
+  assert.deepEqual(mixed.filter((issue) => issue.message.startsWith('Intune deploys')).map((issue) => issue.settingId), [quiet.settingDefinitionId]);
+  assert.equal(deploymentKind(lookup(quiet.settingDefinitionId)!), 'Exchange Online configuration');
+  assert.equal(deploymentKind(iosDevice), 'Device configuration');
+  assert.equal(deploymentKind({ applicability: { technologies: 'mdm,microsoftSense' } }), 'Device configuration');
+  assert.equal(deploymentKind({ applicability: { technologies: 'linuxMdm' }, settingUsage: 'compliance' }), 'Linux MDM compliance');
 });
 check('selecting a nested setting includes its required parent path', () => {
   const configRefresh = lookup('device_vendor_msft_dmclient_provider_{providerid}_configrefresh_enabled')!;
@@ -158,6 +181,28 @@ check('selecting a nested setting includes its required parent path', () => {
   assert.equal(instance.settingDefinitionId, parent.id);
   assert.ok(contains(instance));
   assert.deepEqual(errors([instance]), []);
+});
+check('adding a nested setting preserves configured siblings and collection entries', () => {
+  const enabled = lookup('device_vendor_msft_dmclient_provider_{providerid}_configrefresh_enabled')!;
+  const cadence = lookup('device_vendor_msft_dmclient_provider_{providerid}_configrefresh_cadence')!;
+  const parent = lookup(enabled.rootDefinitionId!)!;
+  const existing = createInstanceWithRequiredChild(parent, cadence.id, lookup);
+  assert.equal(existing['@odata.type'], INSTANCE.groupCollection);
+  if (existing['@odata.type'] !== INSTANCE.groupCollection) throw new Error('Expected Provider ID collection.');
+  const savedCadence = existing.groupSettingCollectionValue[0].children[0];
+  assert.equal(savedCadence['@odata.type'], INSTANCE.simple);
+  if (savedCadence['@odata.type'] !== INSTANCE.simple) throw new Error('Expected a cadence value.');
+  savedCadence.simpleSettingValue.value = 120;
+  const next = createInstanceWithRequiredChild(parent, enabled.id, lookup, existing);
+  assert.equal(next['@odata.type'], INSTANCE.groupCollection);
+  if (next['@odata.type'] !== INSTANCE.groupCollection) throw new Error('Expected Provider ID collection.');
+  assert.deepEqual(next.groupSettingCollectionValue[0].children.find((child) => child.settingDefinitionId === cadence.id), savedCadence);
+  assert.ok(next.groupSettingCollectionValue[0].children.some((child) => child.settingDefinitionId === enabled.id));
+  assert.deepEqual(errors([next]), []);
+  existing.groupSettingCollectionValue.push(structuredClone(existing.groupSettingCollectionValue[0]));
+  const multiple = createInstanceWithRequiredChild(parent, enabled.id, lookup, existing);
+  if (multiple['@odata.type'] !== INSTANCE.groupCollection) throw new Error('Expected Provider ID collection.');
+  assert.deepEqual(multiple.groupSettingCollectionValue[1], existing.groupSettingCollectionValue[1]);
 });
 check('duplicates are rejected within a policy and warned across policies', () => {
   assert.ok(errors([integer(5), integer(6)]).includes('Configured more than once in this policy.'));
@@ -205,7 +250,7 @@ check('IntuneManagement exports import', () => {
   }, 'fallback');
   assert.equal(imported.name, 'Exported');
   assert.deepEqual(errors([normalizeInstance(imported.settings[0].settingInstance, lookup)]), []);
-  assert.throws(() => parseImportedPolicy({ name: 'x', platforms: 'linux', settings: [] }, 'x'), /not supported/);
+  assert.throws(() => parseImportedPolicy({ name: 'x', platforms: 'windows8', settings: [] }, 'x'), /not supported/);
   assert.throws(() => parseImportedPolicy({ omaSettings: [] }, 'x'), /not a Settings Catalog/);
 });
 

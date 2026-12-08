@@ -52,9 +52,11 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
 - `src/components/CommunityPackGrid.tsx`, `CommunityPackDetail.tsx`
   - Community pack list and version detail UI; loads static data built from `community-packs/`
 - `src/components/CommunityPackEditor.tsx`, `CommunitySettingEditor.tsx`
-  - LocalStorage-backed pack editor with Settings Catalog filtering, nested setting value editors, review and submission
+  - LocalStorage-backed pack editor with a read-only expandable policy list and separate create/edit screens (pack steps are hidden while building a policy). New pack IDs are suggested from the pack name, optional edition and version; an explicit custom ID remains available, and published IDs stay stable across later versions. Endpoint Security shows only for Windows and macOS; other platforms (including Linux, Android AOSP, tvOS and visionOS) start on Settings Catalog. Every catalog root for the policy's platform is selectable regardless of technology or usage, except template-only redirect definitions (labelled "Template only"); the policy's `technologies` are derived from its settings (`policyTechnologies` in `src/lib/community-pack.ts`). A policy holds one Intune deployment kind (`deploymentKind`: device configuration, compliance, Exchange Online, enrollment, app management, EPM, Linux MDM, etc.); once it has settings, catalog rows of another kind show "Separate policy" and `validatePolicy` rejects mixes. Expanded catalog rows stage clickable options or inputs before Add confirms them, without platform/technology chips or CSP paths; descriptions sit below values. The amber Edit action expands an already selected catalog row; changes save immediately to the draft, with validation errors shown. The Selected Settings tab has an amber underline once settings are added, groups settings under alphabetically sorted top-level catalog category headings, and provides the same option cards with Confirm changes/Cancel. Review shows name, version and edition alongside theme-aware validation checks and submission.
+  - The policy list groups policies under platform headings styled with the browser's OS pills; editing keeps the original draft policy order. Nested value forms use aligned label/input rows, inline description controls and shared collection entry regions instead of recursively indented cards. Single-entry wrappers are flattened visually; Clear configuration and Add entry preserve their editing controls.
 - `src/lib/community-pack.ts`, `community-data.ts`, `community-draft.ts`, `community-catalog.ts`, `community-submit-client.ts`
   - Shared schema and catalog validation, build-time pack loader, editor draft/catalog helpers, and optional submission Worker client
+  - The editor catalog labels synthetic top-level groups with their catalog category name (for example, AirPlay) and omits the synthetic placeholder description; stored setting IDs are unchanged.
 - `community-submit/`
   - Standalone Cloudflare Worker for GitHub identity sign-in and maintainer-reviewed PR submission; requires a configured GitHub App and `NEXT_PUBLIC_COMMUNITY_API`
 - `src/components/PolicyPackCombiner.tsx`
@@ -90,7 +92,7 @@ The main browse/search feature spans these files:
 | `src/components/CategoryTree.tsx` | Hierarchical desktop/mobile category tree |
 | `src/components/BrowserSidebar.tsx` | Shared sidebar shell, mobile drawer, resize state |
 | `src/components/SettingsList.tsx` | Virtualized browse/search result list and setting grouping |
-| `src/components/SettingRow.tsx` | Expandable setting row shared by catalog and baseline-style browsers; supports an optional picker action through `SettingPickerContext` |
+| `src/components/SettingRow.tsx` | Expandable setting row shared by catalog and baseline-style browsers; supports optional picker actions and editable detail panels through `SettingPickerContext` without changing the read-only catalog |
 | `src/components/SettingDetail.tsx` | Expanded setting fields, options, descriptions, CSP information |
 | `src/components/PlatformFilter.tsx` | Platform filter UI |
 | `src/components/PlatformIcons.tsx` | Platform icon and label mappings |

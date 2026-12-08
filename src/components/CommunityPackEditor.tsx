@@ -17,10 +17,15 @@ import {
   createInstanceWithRequiredChild,
   instanceChildren,
   isCompatible,
+  deploymentKind,
+  policyKind,
+  isRedirect,
   normalizeInstance,
   parseImportedPolicy,
+  policyTechnologies,
   referencedIds,
   validatePack,
+  validatePolicy,
   type CommunityPackIndex,
   type CommunityPackVersion,
   type CommunityPlatform,
@@ -46,7 +51,11 @@ import { buildChildren } from '@/lib/custom-baseline-settings';
 import type { BrowseProps } from '@/lib/data';
 import type { BrowseTreeNode } from '@/lib/types';
 import type { SettingDefinition } from '@/lib/types';
+import type { SettingInstance } from '@/lib/export-schemas';
+import { groupBy } from '@/lib/group-by';
+import { pillClass } from '@/lib/pill';
 import PolicySettingTree from './PolicySettingTree';
+import { PLATFORM_ICONS } from './PlatformIcons';
 
 const inputClass = 'w-full rounded-md border border-fluent-border bg-fluent-bg px-3 py-2 text-sm text-fluent-text focus:border-[#0078d4] focus:outline-none';
 const primaryButton = 'inline-flex min-h-10 items-center justify-center rounded-md bg-[#0078d4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#106ebe] disabled:cursor-not-allowed disabled:opacity-50';
@@ -98,6 +107,7 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
   const [definitionsVersion, setDefinitionsVersion] = useState(0);
   const [index, setIndex] = useState<CommunityPackIndex | null>(null);
   const [notice, setNotice] = useState('');
+  const [policyScreen, setPolicyScreen] = useState<Screen>({ kind: 'list' });
 
   const loadDefinitions = useCallback(async (ids: string[]) => {
     if (!ids.length) return;
@@ -168,9 +178,28 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
   const existing = index?.packs.find((pack) => pack.id === (source.id ?? effectiveId(draft)));
   const latest = existing?.versions[0]?.version;
 
+  const policiesStep = (
+    <PoliciesStep
+      draft={draft}
+      update={update}
+      browse={browse}
+      loadDefinitions={loadDefinitions}
+      definitionsVersion={definitionsVersion}
+      screen={policyScreen}
+      setScreen={setPolicyScreen}
+    />
+  );
+  if (policyScreen.kind !== 'list') return policiesStep;
+
   return (
-    <div className="mt-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <div>
+      <Link href="/policy-packs/community/" className="text-sm text-[#0078d4] hover:underline">← Community packs</Link>
+      <h1 className="mt-3 text-3xl sm:text-4xl font-semibold tracking-tight text-fluent-text">Build a community policy pack</h1>
+      <p className="mt-3 max-w-3xl text-base leading-7 text-fluent-text-secondary">
+        Describe the pack, add Settings Catalog policies and choose their values, then submit it for review.
+        Your work is saved in this browser as you go. Nothing leaves the browser until you submit.
+      </p>
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm text-fluent-text-secondary">
           {source.mode === 'new' && 'New community pack'}
           {source.mode === 'edit' && <>Editing <Link className="text-[#0078d4] hover:underline" href={communityHref(source.id!, source.version!)}>{source.id} {source.version}</Link></>}
@@ -218,15 +247,7 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
       </ol>
       <div className="mt-6">
         {step === 0 && <DetailsStep draft={draft} update={update} idTaken={source.mode === 'new' && !!existing} />}
-        {step === 1 && (
-          <PoliciesStep
-            draft={draft}
-            update={update}
-            browse={browse}
-            loadDefinitions={loadDefinitions}
-            definitionsVersion={definitionsVersion}
-          />
-        )}
+        {step === 1 && policiesStep}
         {step === 2 && <ReviewStep draft={draft} definitionsVersion={definitionsVersion} idTaken={source.mode === 'new' && !!existing} onSubmitted={() => localStorage.removeItem(storageKey)} />}
       </div>
       <div className="mt-8 flex justify-between">
@@ -341,9 +362,9 @@ function DetailsStep({ draft, update, idTaken }: { draft: Draft; update: Update;
           mono
           value={effectiveId(draft)}
           max={50}
-          placeholder="cyber-essentials"
+          placeholder="cyber-essentials-montpellier-1-0"
           disabled={draft.mode !== 'new'}
-          hint={draft.mode === 'new' ? 'Suggested from the name. Used in the URL; it cannot change after publishing.' : undefined}
+          hint={draft.mode === 'new' ? 'Suggested from the name, edition and version. Used in the URL; it cannot change after publishing.' : undefined}
           // Clearing the field goes back to the suggestion.
           onChange={(value) => update((current) => ({ ...current, idTouched: value !== '', manifest: { ...current.manifest, id: value.toLowerCase() } }))}
         />
@@ -392,9 +413,10 @@ function DetailsStep({ draft, update, idTaken }: { draft: Draft; update: Update;
 
 const smallPrimary = 'inline-flex min-h-8 items-center justify-center rounded-md bg-[#0078d4] px-3 text-xs font-semibold text-white hover:bg-[#106ebe] disabled:cursor-not-allowed disabled:opacity-50';
 const smallSecondary = 'inline-flex min-h-8 items-center justify-center rounded-md border border-fluent-border px-3 text-xs font-semibold text-fluent-text hover:bg-fluent-bg-alt disabled:cursor-not-allowed disabled:opacity-50';
+const smallEdit = 'inline-flex min-h-8 items-center justify-center rounded-md bg-amber-500 px-3 text-xs font-semibold text-black hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue';
 const chevron = <svg aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-fluent-text-secondary transition-transform group-open:rotate-90 motion-reduce:transition-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>;
-// The catalog browser's platform filter names Android "android"; the others match.
-const BROWSER_PLATFORM: Record<CommunityPlatform, string> = { windows10: 'windows10', macOS: 'macOS', iOS: 'iOS', androidEnterprise: 'android' };
+// The catalog browser's platform filter names Android Enterprise "android"; the others match.
+const BROWSER_PLATFORM: Record<CommunityPlatform, string> = { windows10: 'windows10', macOS: 'macOS', iOS: 'iOS', androidEnterprise: 'android', aosp: 'aosp', linux: 'linux', tvOS: 'tvOS', visionOS: 'visionOS' };
 
 function endpointSecurityBrowse(browse: BrowseProps, catalog: EditorCatalog | null) {
   if (!catalog) return browse;
@@ -435,7 +457,7 @@ function policySettingCount(policy: DraftPolicy) {
 
 function policyMeta(policy: DraftPolicy) {
   const count = policySettingCount(policy);
-  return `${COMMUNITY_PLATFORMS[policy.platforms].label} · ${count} ${count === 1 ? 'setting' : 'settings'}`;
+  return `${count} ${count === 1 ? 'setting' : 'settings'}`;
 }
 
 /** The read-only name/value summary the pack page shows, built from the loaded definitions. */
@@ -450,12 +472,16 @@ function settingSummary(instance: DraftPolicy['settings'][number]['settingInstan
 
 type Screen = { kind: 'list' } | { kind: 'basics'; index: number; policy: DraftPolicy } | { kind: 'settings'; index: number };
 
-function PoliciesStep({ draft, update, loadDefinitions, definitionsVersion, browse }: {
+function PoliciesStep({ draft, update, loadDefinitions, definitionsVersion, browse, screen, setScreen }: {
   draft: Draft; update: Update; loadDefinitions: (ids: string[]) => Promise<void>; definitionsVersion: number; browse: BrowseProps;
+  screen: Screen; setScreen: (screen: Screen) => void;
 }) {
-  const [screen, setScreen] = useState<Screen>({ kind: 'list' });
   const setPolicy = (index: number) => (change: (policy: DraftPolicy) => DraftPolicy) =>
-    update((current) => ({ ...current, policies: current.policies.map((item, position) => (position === index ? change(item) : item)) }));
+    update((current) => ({ ...current, policies: current.policies.map((item, position) => {
+      if (position !== index) return item;
+      const next = change(item);
+      return { ...next, technologies: policyTechnologies(next.platforms, next.settings, getDefinition) };
+    }) }));
 
   if (screen.kind === 'basics') {
     const isNew = screen.index >= draft.policies.length;
@@ -485,11 +511,13 @@ function PoliciesStep({ draft, update, loadDefinitions, definitionsVersion, brow
     );
   }
 
+  const groupedPolicies = groupBy(draft.policies.map((policy, index) => ({ policy, index })), ({ policy }) => policy.platforms);
+
   return (
     <div data-definitions={definitionsVersion}>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-fluent-text">Policies</h2>
+          <h2 className="text-lg font-semibold text-fluent-text">Policy Configurations in {draft.manifest.title.trim() || 'Untitled pack'}</h2>
           <p className="mt-0.5 text-sm text-fluent-text-secondary">Expand a policy to review its selected settings and configured values.</p>
         </div>
         <button
@@ -504,42 +532,58 @@ function PoliciesStep({ draft, update, loadDefinitions, definitionsVersion, brow
       {draft.policies.length === 0 ? (
         <p className="mt-3 rounded-lg border border-dashed border-fluent-border px-4 py-8 text-center text-sm text-fluent-text-secondary">No policies yet. Create one to start adding settings.</p>
       ) : (
-        <div className="mt-3 overflow-hidden rounded-lg border border-fluent-border-strong">
-          {draft.policies.map((policy) => (
-            <details key={policy.key} className="group border-b border-fluent-border-strong last:border-b-0">
-              <summary className="flex min-h-11 cursor-pointer list-none items-start gap-3 bg-fluent-bg-alt px-4 py-2.5 text-fluent-text hover:bg-fluent-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fluent-blue [&::-webkit-details-marker]:hidden">
-                {chevron}
-                <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                  <span className="min-w-0 text-sm font-semibold break-words">{policy.name || 'Untitled policy'}</span>
-                  <span className="text-xs text-fluent-text-secondary sm:ml-auto">{policyMeta(policy)}</span>
-                </span>
-              </summary>
-              <div className="border-t border-fluent-border-strong bg-fluent-bg px-4 pb-3">
-                <div className="flex flex-wrap items-start justify-between gap-3 pt-3">
-                  <p className="min-w-0 flex-1 whitespace-pre-line text-sm text-fluent-text-secondary">{policy.description || 'No description.'}</p>
+        <div className="mt-3 space-y-4">
+          {[...groupedPolicies].map(([platform, policies]) => {
+            const Icon = PLATFORM_ICONS[platform === 'aosp' ? 'android' : BROWSER_PLATFORM[platform]];
+            return (
+              <section key={platform} aria-labelledby={`policy-platform-${platform}`}>
+                <h3 id={`policy-platform-${platform}`} className="mb-2">
+                  <span className={pillClass(false)}>
+                    {Icon && <Icon className="h-4 w-4" />}
+                    {COMMUNITY_PLATFORMS[platform].label}
+                  </span>
+                </h3>
+                <div className="overflow-hidden rounded-lg border border-fluent-border-strong">
+                  {policies.map(({ policy, index }) => (
+                    <details key={policy.key} className="group border-b border-fluent-border-strong last:border-b-0">
+                      <summary className="flex min-h-11 cursor-pointer list-none items-start gap-3 bg-fluent-bg-alt px-4 py-2.5 text-fluent-text hover:bg-fluent-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fluent-blue [&::-webkit-details-marker]:hidden">
+                        {chevron}
+                        <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                          <span className="min-w-0 text-sm font-semibold break-words">{policy.name || 'Untitled policy'}</span>
+                          <span className="text-xs text-fluent-text-secondary sm:ml-auto">{policyMeta(policy)}</span>
+                        </span>
+                      </summary>
+                      <div className="border-t border-fluent-border-strong bg-fluent-bg px-4 pb-3">
+                        <div className="flex flex-wrap items-start justify-between gap-3 pt-3">
+                          <p className="min-w-0 flex-1 whitespace-pre-line text-sm text-fluent-text-secondary">{policy.description || 'No description.'}</p>
+                          <button type="button" className={smallSecondary} onClick={() => setScreen({ kind: 'basics', index, policy })}>Edit policy</button>
+                        </div>
+                        {policy.settings.length === 0 ? (
+                          <p className="mt-3 text-sm text-fluent-text-secondary">No settings yet.</p>
+                        ) : (
+                          <>
+                            <div className="mt-2 hidden grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 border-b border-fluent-border-strong py-2 text-xs font-semibold uppercase tracking-wide text-[#005a9e] dark:text-fluent-blue sm:grid">
+                              <span>Setting</span><span>Configured value</span>
+                            </div>
+                            <ul className="divide-y divide-fluent-border">
+                              {policy.settings.map(({ settingInstance }) => {
+                                const summary = settingSummary(settingInstance);
+                                return (
+                                  <li key={settingInstance.settingDefinitionId}>
+                                    <PolicySettingTree settings={[summary]} />
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          </>
+                        )}
+                      </div>
+                    </details>
+                  ))}
                 </div>
-                {policy.settings.length === 0 ? (
-                  <p className="mt-3 text-sm text-fluent-text-secondary">No settings yet.</p>
-                ) : (
-                  <>
-                    <div className="mt-2 hidden grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 border-b border-fluent-border-strong py-2 pl-7 text-xs font-semibold uppercase tracking-wide text-[#005a9e] dark:text-fluent-blue sm:grid">
-                      <span>Setting</span><span>Configured value</span>
-                    </div>
-                    <ul className="divide-y divide-fluent-border">
-                      {policy.settings.map(({ settingInstance }, settingIndex) => {
-                        const summary = settingSummary(settingInstance);
-                        return (
-                          <li key={settingInstance.settingDefinitionId}>
-                            <PolicySettingTree settings={[summary]} />
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </>
-                )}
-              </div>
-            </details>
-          ))}
+              </section>
+            );
+          })}
         </div>
       )}
     </div>
@@ -553,10 +597,7 @@ function PolicyBasics({ initial, isNew, onCancel, onNext }: { initial: DraftPoli
       className="max-w-2xl space-y-4"
       onSubmit={(event) => {
         event.preventDefault();
-        const technologies = policy.platforms === 'windows10'
-          ? 'mdm,microsoftSense'
-          : COMMUNITY_PLATFORMS[policy.platforms].technologies[0];
-        onNext({ ...policy, name: policy.name.trim(), technologies });
+        onNext({ ...policy, name: policy.name.trim(), technologies: policyTechnologies(policy.platforms, policy.settings, getDefinition) });
       }}
     >
       <div>
@@ -603,13 +644,12 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
   onBack: () => void;
   onDone: () => void;
 }) {
-  const [picking, setPicking] = useState(false);
   const [catalog, setCatalog] = useState<EditorCatalog | null>(null);
-  const [busy, setBusy] = useState('');
+  const [candidates, setCandidates] = useState<Record<string, SettingInstance>>({});
   const [error, setError] = useState('');
-  const [sourceTab, setSourceTab] = useState<'endpointSecurity' | 'settingsCatalog' | 'selectedSettings'>('endpointSecurity');
+  const showEndpointSecurity = policy.platforms === 'windows10' || policy.platforms === 'macOS';
+  const [sourceTab, setSourceTab] = useState<'endpointSecurity' | 'settingsCatalog' | 'selectedSettings'>(showEndpointSecurity ? 'endpointSecurity' : 'settingsCatalog');
   const roots = useMemo(() => new Set(catalog?.roots.map(([id]) => id)), [catalog]);
-  const topLevel = useMemo(() => new Set(policy.settings.map(({ settingInstance }) => settingInstance.settingDefinitionId)), [policy.settings]);
   const present = useMemo(() => policy.settings.reduce((ids, { settingInstance }) => instanceSettingIds(settingInstance, ids), new Set<string>()), [policy.settings]);
   const endpointRoots = useMemo(() => catalog?.roots.filter(([, , , platforms, technologies]) =>
     platforms.split(',').includes('windows10') && technologies.split(',').includes('microsoftSense')
@@ -620,154 +660,252 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
     loadEditorCatalog().then(setCatalog).catch((reason) => setError(String(reason)));
   }, []);
 
-  useEffect(() => {
-    if (!picking) return;
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setPicking(false); };
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    window.addEventListener('keydown', close);
-    return () => { document.body.style.overflow = overflow; window.removeEventListener('keydown', close); };
-  }, [picking]);
+  const stage = useCallback((id: string, instance: SettingInstance | null) => {
+    setCandidates((current) => {
+      if (instance) return { ...current, [id]: instance };
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  }, []);
 
-  const add = useCallback(async (id: string, rootId: string) => {
-    setBusy(id);
+  const saveSetting = (instance: SettingInstance, allowInvalid = false) => {
+    const errors = validatePolicy({ ...policy, settings: [{ settingInstance: instance }] }, getDefinition).filter((issue) => issue.level === 'error');
+    if (errors.length) {
+      setError(errors.map((issue) => `${settingName(issue.settingId)}: ${issue.message}`).join(' '));
+      if (!allowInvalid) return false;
+    } else setError('');
+    setPolicy((item) => {
+      const exists = item.settings.some((entry) => entry.settingInstance.settingDefinitionId === instance.settingDefinitionId);
+      return { ...item, settings: exists
+        ? item.settings.map((entry) => entry.settingInstance.settingDefinitionId === instance.settingDefinitionId ? { settingInstance: instance } : entry)
+        : [...item.settings, { settingInstance: instance }] };
+    });
+    return errors.length === 0;
+  };
+
+  const remove = (id: string) => {
     setError('');
-    try {
-      await loadDefinitions([rootId]);
-      const definition = getDefinition(id);
-      const rootDefinition = getDefinition(rootId);
-      if (!definition) throw new Error('This setting could not be loaded.');
-      if (!rootDefinition) throw new Error('The required parent setting could not be loaded.');
-      const settingInstance = id === rootId
-        ? createInstance(definition, getDefinition)
-        : createInstanceWithRequiredChild(rootDefinition, id, getDefinition);
-      setPolicy((item) => (item.settings.some((entry) => entry.settingInstance.settingDefinitionId === rootId) ? item : { ...item, settings: [...item.settings, { settingInstance }] }));
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setBusy('');
-    }
-  }, [loadDefinitions, setPolicy]);
+    setPolicy((item) => ({ ...item, settings: item.settings.filter((entry) => entry.settingInstance.settingDefinitionId !== id) }));
+  };
 
-  const remove = useCallback((id: string) => setPolicy((item) => ({ ...item, settings: item.settings.filter((entry) => entry.settingInstance.settingDefinitionId !== id) })), [setPolicy]);
-
-  const renderAction = useCallback((setting: SettingDefinition) => {
-    if (topLevel.has(setting.id)) return <button type="button" className={smallSecondary} onClick={() => remove(setting.id)} aria-label={`Remove ${setting.displayName}`}>Remove</button>;
-    if (present.has(setting.id)) return <span className="inline-flex min-h-8 items-center text-xs text-fluent-text-secondary">Selected with parent</span>;
+  const rootFor = (setting: SettingDefinition) => roots.has(setting.id) ? setting.id : setting.rootDefinitionId;
+  const kind = policyKind(policy.settings, getDefinition);
+  const otherKind = (setting: SettingDefinition) => !!kind && !present.has(setting.id) && deploymentKind(setting) !== kind;
+  const kindMessage = (setting: SettingDefinition) => `Intune deploys ${deploymentKind(setting)} settings separately from the ${kind} settings in this policy. Add it to its own policy.`;
+  const available = (setting: SettingDefinition) => {
+    const rootId = rootFor(setting);
+    return !!rootId && roots.has(rootId) && isCompatible(setting, policy.platforms) && !otherKind(setting);
+  };
+  const renderAction = (setting: SettingDefinition, expanded: boolean, expand: () => void) => {
     if (!catalog) return <span className="text-xs text-fluent-text-secondary">Loading…</span>;
-    const rootId = roots.has(setting.id) ? setting.id : setting.rootDefinitionId;
-    if (rootId && topLevel.has(rootId)) return <span className="inline-flex min-h-8 items-center text-xs text-fluent-text-secondary">Add from selected parent</span>;
-    if (!rootId || !roots.has(rootId) || !isCompatible(setting, policy.platforms, policy.technologies)) {
-      return <span className="inline-flex min-h-8 items-center text-xs text-fluent-text-tertiary" title={`Not available for ${COMMUNITY_PLATFORMS[policy.platforms].label} Settings Catalog policies`}>Not available</span>;
-    }
-    return <button type="button" className={smallPrimary} disabled={!!busy} onClick={() => add(setting.id, rootId)} aria-label={`Add ${setting.displayName}`}>{busy === setting.id ? 'Adding…' : 'Add'}</button>;
-  }, [add, busy, catalog, policy.platforms, policy.technologies, present, remove, roots, topLevel]);
+    if (isRedirect(setting)) return <span className="text-xs text-fluent-text-secondary" title="Intune configures this with a template policy, not the settings catalog.">Template only</span>;
+    if (otherKind(setting)) return <span className="text-xs text-fluent-text-secondary" title={kindMessage(setting)}>Separate policy</span>;
+    if (!available(setting)) return <span className="text-xs text-fluent-text-secondary">Not available</span>;
+    const selected = present.has(setting.id);
+    return (
+      <button
+        type="button"
+        className={selected ? smallEdit : smallPrimary}
+        disabled={!selected && expanded && !candidates[setting.id]}
+        onClick={() => {
+          if (selected || !expanded) expand();
+          else if (candidates[setting.id]) saveSetting(candidates[setting.id]);
+        }}
+        aria-label={`${selected ? 'Edit' : 'Add'} ${setting.displayName}`}
+      >
+        {selected ? 'Edit' : 'Add'}
+      </button>
+    );
+  };
+
+  const renderDetail = (setting: SettingDefinition) => {
+    const rootId = rootFor(setting);
+    if (!rootId || !available(setting)) return <p className="p-4 text-sm text-fluent-text-secondary">{isRedirect(setting) ? 'Intune configures this with a template policy, not the settings catalog.' : otherKind(setting) ? kindMessage(setting) : 'This setting is not available for this policy.'}</p>;
+    return (
+      <CatalogSettingValues
+        key={setting.id}
+        setting={setting}
+        rootId={rootId}
+        saved={policy.settings.find((entry) => entry.settingInstance.settingDefinitionId === rootId)?.settingInstance}
+        loadDefinitions={loadDefinitions}
+        onStage={stage}
+        onEdit={present.has(setting.id) ? (next) => { saveSetting(next, true); } : undefined}
+      />
+    );
+  };
 
   const target = COMMUNITY_PLATFORMS[policy.platforms].label;
+  const selectedGroups = [...groupBy(policy.settings, ({ settingInstance }) => {
+    let categoryId = getDefinition(settingInstance.settingDefinitionId)?.categoryId ?? '';
+    const seen = new Set<string>();
+    while (browse.categoryMap[browse.categoryParentMap[categoryId]] && !seen.has(categoryId)) {
+      seen.add(categoryId);
+      categoryId = browse.categoryParentMap[categoryId];
+    }
+    return browse.categoryMap[categoryId] ?? 'Other';
+  })].sort(([a], [b]) => a.localeCompare(b));
   const selectedContent = (
-    <div className="mx-auto max-w-5xl px-4 py-4 sm:px-6">
-      <h3 className="text-sm font-semibold uppercase tracking-wide text-fluent-text-secondary">Selected settings</h3>
+    <div className="space-y-5 px-4 py-4 sm:px-6">
       {policy.settings.length === 0 ? (
-        <p className="mt-3 rounded-lg border border-dashed border-fluent-border px-4 py-8 text-center text-sm text-fluent-text-secondary">No settings selected yet. Choose settings from either catalog tab.</p>
+        <p className="rounded-lg border border-dashed border-fluent-border px-4 py-8 text-center text-sm text-fluent-text-secondary">No settings selected yet. Choose settings from the catalog.</p>
       ) : (
-        <ul className="mt-2 divide-y divide-fluent-border">
-          {policy.settings.map(({ settingInstance }, index) => {
-            const summary = settingSummary(settingInstance);
-            return (
-              <li key={settingInstance.settingDefinitionId} className="py-2">
-                <PolicySettingTree settings={[summary]} />
-                <details className="mb-2 ml-7">
-                  <summary className="cursor-pointer py-1 text-xs font-semibold text-fluent-blue hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue">
-                    Set value
-                  </summary>
-                  <div className="mt-2 rounded-lg border border-fluent-border bg-fluent-bg p-4">
-                    <CommunitySettingEditor
-                      instance={settingInstance}
-                      onChange={(next) => setPolicy((item) => ({ ...item, settings: item.settings.map((entry, position) => (position === index ? { settingInstance: next } : entry)) }))}
-                      onRemove={() => remove(settingInstance.settingDefinitionId)}
-                    />
-                  </div>
-                </details>
-              </li>
-            );
-          })}
-        </ul>
+        selectedGroups.map(([category, settings]) => (
+          <section key={category} aria-label={category}>
+            <h2 className="mb-2 text-sm font-semibold text-fluent-text">{category}</h2>
+            <div className="overflow-hidden rounded-lg border border-fluent-border-strong">
+              {settings.map(({ settingInstance }) => (
+                <SelectedSettingEditor
+                  key={settingInstance.settingDefinitionId}
+                  instance={settingInstance}
+                  onConfirm={saveSetting}
+                  onRemove={() => remove(settingInstance.settingDefinitionId)}
+                />
+              ))}
+            </div>
+          </section>
+        ))
       )}
     </div>
   );
 
   return (
-    <div className="space-y-4" data-definitions={definitionsVersion}>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-fluent-text break-words">{policy.name}: configuration settings</h2>
-          <p className="mt-0.5 text-sm text-fluent-text-secondary">{target}</p>
-        </div>
-        <button type="button" className={primaryButton} onClick={() => setPicking(true)}>+ Add settings</button>
-      </div>
-      {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
-      {policy.settings.length === 0 && (
-        <p className="rounded-lg border border-dashed border-fluent-border px-4 py-8 text-center text-sm text-fluent-text-secondary">No settings yet. Use Add settings to browse the Settings Catalog.</p>
-      )}
-      {policy.settings.length > 0 && (
-        <div className="overflow-hidden rounded-lg border border-fluent-border-strong px-4">
-          <div className="hidden grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 border-b border-fluent-border-strong py-2 text-xs font-semibold uppercase tracking-wide text-[#005a9e] dark:text-fluent-blue sm:grid">
-            <span>Setting</span><span>Configured value</span>
-          </div>
-          <PolicySettingTree settings={policy.settings.map(({ settingInstance }) => settingSummary(settingInstance))} />
-        </div>
-      )}
-      <div className="flex justify-between gap-3 pt-2">
-        <button type="button" className={secondaryButton} onClick={onBack}>Back: Basics</button>
-        <button type="button" className={primaryButton} onClick={onDone}>Done</button>
-      </div>
-      {picking && (
-        <div role="dialog" aria-modal="true" aria-label={`Add settings to ${policy.name}`} className="fixed inset-0 z-50 bg-white dark:bg-[#1c1c1e]">
-          <SettingPickerContext.Provider value={renderAction}>
-            <SettingsCatalogBrowser
-              key={sourceTab}
-              {...(sourceTab === 'endpointSecurity' ? endpointBrowse : browse)}
-              picker={{
-                platform: BROWSER_PLATFORM[policy.platforms],
-                endpointSecurity: sourceTab === 'endpointSecurity',
-                selectedSettings: sourceTab === 'selectedSettings',
-                selectedContent,
-                availableCount: catalog ? endpointRoots.length : browse.totalSettings,
-                heading: (
-                  <div>
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <h2 className="text-fluent-2xl font-semibold text-fluent-text break-words">{sourceTab === 'selectedSettings' ? `Selected settings for ${policy.name}` : `Add settings to ${policy.name}`}</h2>
-                        <p className="text-fluent-sm text-fluent-text-secondary mt-1">{target} · {policy.settings.length} selected</p>
-                      </div>
-                      <button type="button" className={primaryButton} onClick={() => setPicking(false)}>Done</button>
-                    </div>
-                    <div role="tablist" aria-label="Settings source" className="mt-3 flex gap-5 border-b border-fluent-border">
-                      {([
-                        ['endpointSecurity', 'Endpoint Security'],
-                        ['settingsCatalog', 'Settings Catalog'],
-                        ['selectedSettings', 'Selected Settings'],
-                      ] as const).map(([id, label]) => (
-                        <button
-                          key={id}
-                          type="button"
-                          role="tab"
-                          aria-selected={sourceTab === id}
-                          onClick={() => setSourceTab(id)}
-                          className={`-mb-px min-h-10 border-b-2 px-1 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue ${sourceTab === id ? 'border-fluent-blue text-fluent-text' : 'border-transparent text-fluent-text-secondary hover:text-fluent-text'}`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </div>
+    <div className="flex h-[calc(100dvh-120px)] min-h-[480px] flex-col" data-definitions={definitionsVersion}>
+      {error && <p className="border border-red-500 p-3 text-sm text-red-600" role="alert">{error}</p>}
+      <SettingPickerContext.Provider value={{ action: renderAction, detail: renderDetail }}>
+        <SettingsCatalogBrowser
+          key={sourceTab}
+          {...(sourceTab === 'endpointSecurity' ? endpointBrowse : browse)}
+          picker={{
+            platform: BROWSER_PLATFORM[policy.platforms],
+            endpointSecurity: sourceTab === 'endpointSecurity',
+            selectedSettings: sourceTab === 'selectedSettings',
+            selectedContent,
+            availableCount: catalog ? endpointRoots.length : browse.totalSettings,
+            heading: (
+              <div>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <h1 className="text-fluent-2xl font-semibold text-fluent-text break-words">{policy.name}</h1>
+                    <p className="text-fluent-sm text-fluent-text-secondary mt-1">{target} · {policy.settings.length} selected</p>
                   </div>
-                ),
-              }}
-            />
-          </SettingPickerContext.Provider>
-        </div>
-      )}
+                  <div className="flex gap-2">
+                    <button type="button" className={secondaryButton} onClick={onBack}>Back: Basics</button>
+                    <button type="button" className={primaryButton} onClick={onDone}>Done</button>
+                  </div>
+                </div>
+                <div role="tablist" aria-label="Settings source" className="mt-3 flex gap-3 border-b border-fluent-border sm:gap-5">
+                  {([
+                    ['endpointSecurity', 'Endpoint Security'],
+                    ['settingsCatalog', 'Settings Catalog'],
+                    ['selectedSettings', 'Selected Settings'],
+                  ] as const).filter(([id]) => id !== 'endpointSecurity' || showEndpointSecurity).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={sourceTab === id}
+                      onClick={() => { setSourceTab(id); setError(''); }}
+                      className={`-mb-px min-h-10 border-b-2 px-1 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue ${id === 'selectedSettings' ? 'ml-auto' : ''} ${id === 'selectedSettings' && policy.settings.length ? 'border-amber-500 text-fluent-text' : sourceTab === id ? 'border-fluent-blue text-fluent-text' : 'border-transparent text-fluent-text-secondary hover:text-fluent-text'}`}
+                    >
+                      {label}{id === 'selectedSettings' && policy.settings.length > 0 ? ` (${policy.settings.length})` : ''}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ),
+          }}
+        />
+      </SettingPickerContext.Provider>
     </div>
+  );
+}
+
+function CatalogSettingValues({ setting, rootId, saved, loadDefinitions, onStage, onEdit }: {
+  setting: SettingDefinition; rootId: string; saved?: SettingInstance;
+  loadDefinitions: (ids: string[]) => Promise<void>;
+  onStage: (id: string, instance: SettingInstance | null) => void;
+  onEdit?: (instance: SettingInstance) => void;
+}) {
+  const [instance, setInstance] = useState<SettingInstance | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        await loadDefinitions([rootId]);
+        const definition = getDefinition(rootId);
+        if (!definition) throw new Error('The required setting definition could not be loaded.');
+        const next = saved && instanceSettingIds(saved).has(setting.id) ? saved
+          : setting.id === rootId ? createInstance(definition, getDefinition)
+          : createInstanceWithRequiredChild(definition, setting.id, getDefinition, saved);
+        if (!cancelled) {
+          setInstance(next);
+          onStage(setting.id, next);
+        }
+      } catch (reason) {
+        if (!cancelled) setError(reason instanceof Error ? reason.message : String(reason));
+      }
+    })();
+    return () => { cancelled = true; onStage(setting.id, null); };
+  }, [rootId, setting.id, saved, loadDefinitions, onStage]);
+
+  return (
+    <div className="space-y-4 p-4 sm:px-6">
+      {error ? <p role="alert" className="text-sm text-red-600">{error}</p> : instance ? (
+        <div>
+          <h3 className="text-xs font-semibold text-fluent-text-secondary">{setting.options?.length ? `Options (${setting.options.length})` : 'Configured value'}</h3>
+          <CommunitySettingEditor
+            instance={instance}
+            hideHeading
+            optionsAsButtons
+            onChange={(next) => { setInstance(next); onStage(setting.id, next); onEdit?.(next); }}
+          />
+        </div>
+      ) : <p className="text-sm text-fluent-text-secondary">Loading values…</p>}
+      {setting.description && <div>
+        <h3 className="text-xs font-semibold text-fluent-text-secondary">Description</h3>
+        <p className="mt-1 whitespace-pre-line text-sm leading-6 text-fluent-text">{setting.description}</p>
+      </div>}
+    </div>
+  );
+}
+
+function SelectedSettingEditor({ instance, onConfirm, onRemove }: {
+  instance: SettingInstance; onConfirm: (instance: SettingInstance) => boolean; onRemove: () => void;
+}) {
+  const [pending, setPending] = useState(instance);
+  const details = useRef<HTMLDetailsElement>(null);
+  const summary = settingSummary(instance);
+  const definition = getDefinition(instance.settingDefinitionId);
+  return (
+    <details ref={details} className="group border-b border-fluent-border-strong last:border-b-0">
+      <summary className="flex min-h-12 cursor-pointer list-none items-start gap-3 bg-fluent-bg-alt px-4 py-3 text-fluent-text hover:bg-fluent-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fluent-blue [&::-webkit-details-marker]:hidden">
+        {chevron}
+        <span className="min-w-0 flex-1 text-sm font-semibold break-words">{summary.displayName}</span>
+        <span className="max-w-[45%] text-right text-sm text-fluent-text-secondary break-words">{summary.value ?? `${countInstances(instance)} settings`}</span>
+      </summary>
+      <form className="space-y-4 border-t border-fluent-border-strong p-4" onSubmit={(event) => {
+        event.preventDefault();
+        if (onConfirm(pending) && details.current) details.current.open = false;
+      }}>
+        <div>
+          <h3 className="text-xs font-semibold text-fluent-text-secondary">{definition?.options?.length ? `Options (${definition.options.length})` : 'Configured value'}</h3>
+          <CommunitySettingEditor instance={pending} hideHeading optionsAsButtons onChange={setPending} />
+        </div>
+        <div className="flex flex-wrap justify-between gap-3">
+          <button type="button" className={smallSecondary} onClick={onRemove} aria-label={`Remove ${summary.displayName}`}>Remove</button>
+          <div className="flex gap-2">
+            <button type="button" className={smallSecondary} onClick={() => { setPending(instance); if (details.current) details.current.open = false; }}>Cancel</button>
+            <button type="submit" className={smallPrimary}>Confirm changes</button>
+          </div>
+        </div>
+        {definition?.description && <div>
+          <h3 className="text-xs font-semibold text-fluent-text-secondary">Description</h3>
+          <p className="mt-1 whitespace-pre-line text-sm leading-6 text-fluent-text">{definition.description}</p>
+        </div>}
+      </form>
+    </details>
   );
 }
 
@@ -782,13 +920,19 @@ function ReviewStep({ draft, definitionsVersion, idTaken, onSubmitted }: { draft
   const submission = useMemo(() => toSubmission(draft), [draft]);
   const issues = useMemo(() => {
     const list: Issue[] = [];
+    const fieldNames: Record<string, string> = {
+      id: 'Pack ID', title: 'Name', version: 'Version', edition: 'Edition', description: 'Description',
+      references: 'References', notes: 'Deployment notes', changeNotes: 'What changed?',
+      justification: 'Why should this pack be added?', licenseAccepted: 'License', policies: 'Policies',
+      name: 'Name', platforms: 'Platform', technologies: 'Technology', settings: 'Settings', source: 'Source pack',
+    };
     const parsed = SubmissionSchema.safeParse(submission);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
         const [first, position, field] = issue.path;
         const where = first === 'policies' && typeof position === 'number'
-          ? `Policy ${position + 1}${field ? ` ${String(field)}` : ''}`
-          : issue.path.filter((part) => part !== 'manifest').join(' ');
+          ? `Policy ${position + 1}${field ? ` ${fieldNames[String(field)] ?? String(field)}` : ''}`
+          : issue.path.filter((part) => part !== 'manifest').map((part) => fieldNames[String(part)] ?? String(part)).join(' ');
         list.push({ level: 'error', message: `${where ? `${where}: ` : ''}${issue.message}` });
       }
     }
@@ -801,28 +945,44 @@ function ReviewStep({ draft, definitionsVersion, idTaken, onSubmitted }: { draft
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [submission, idTaken, definitionsVersion]);
   const errors = issues.filter((issue) => issue.level === 'error');
-  const total = draft.policies.reduce((sum, policy) => sum + policySettingCount(policy), 0);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
-      <section>
-        <h2 className="text-lg font-semibold text-fluent-text">{draft.manifest.title || 'Untitled pack'} <span className="font-normal text-fluent-text-secondary">{draft.manifest.version}</span></h2>
-        <p className="mt-1 text-sm text-fluent-text-secondary">{draft.policies.length} {draft.policies.length === 1 ? 'policy' : 'policies'} · {total} settings</p>
-        <ul className="mt-3 space-y-1 text-sm text-fluent-text">
-          {draft.policies.map((policy, index) => <li key={policy.key}>{index + 1}. {policy.name} <span className="text-fluent-text-secondary">— {COMMUNITY_PLATFORMS[policy.platforms].label}, {policySettingCount(policy)} settings</span></li>)}
-        </ul>
-        <h3 className="mt-6 text-sm font-semibold uppercase tracking-wide text-fluent-text-secondary">Checks</h3>
-        {issues.length === 0 ? (
-          <p className="mt-2 text-sm text-green-700 dark:text-green-400">Everything checks out against the current settings catalog.</p>
-        ) : (
-          <ul className="mt-2 space-y-1.5 text-sm">
-            {issues.map((issue, index) => (
-              <li key={index} className={issue.level === 'error' ? 'text-red-600' : 'text-amber-600'}>
-                {issue.level === 'error' ? 'Error' : 'Warning'}: {issue.policy !== undefined ? `Policy ${issue.policy + 1}, ` : ''}{issue.settingId ? `${settingName(issue.settingId)}: ` : ''}{issue.message}
-              </li>
-            ))}
-          </ul>
-        )}
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
+      <section aria-label="Pack summary" className="min-w-0">
+        <dl className="grid gap-4 rounded-lg border border-fluent-border bg-fluent-bg-alt p-4 text-sm sm:grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)]">
+          <div className="min-w-0">
+            <dt className="text-fluent-text-secondary">Name</dt>
+            <dd className="mt-1 break-words font-semibold text-fluent-text">{draft.manifest.title.trim() || 'Untitled pack'}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-fluent-text-secondary">Version</dt>
+            <dd className="mt-1 break-words font-semibold text-fluent-text">{draft.manifest.version.trim() || 'Not specified'}</dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-fluent-text-secondary">Edition</dt>
+            <dd className="mt-1 break-words font-semibold text-fluent-text">{draft.manifest.edition.trim() || 'Not specified'}</dd>
+          </div>
+        </dl>
+        <section aria-labelledby="community-validation-heading" className="mt-6 overflow-hidden rounded-lg border border-fluent-border">
+          <h2 id="community-validation-heading" className="bg-fluent-bg-alt px-4 py-3 text-sm font-semibold text-fluent-text">Validation checks</h2>
+          {issues.length === 0 ? (
+            <div role="status" className="grid gap-1 border-t border-fluent-border px-4 py-3 text-sm sm:grid-cols-[4rem_minmax(0,1fr)]">
+              <span className="font-semibold text-fluent-success">Passed</span>
+              <p className="text-fluent-text">Everything checks out against the current settings catalog.</p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-fluent-border border-t border-fluent-border">
+              {issues.map((issue, index) => (
+                <li key={index} className={`grid gap-1 border-l-2 px-4 py-3 text-sm sm:grid-cols-[4rem_minmax(0,1fr)] ${issue.level === 'error' ? 'border-l-fluent-error' : 'border-l-fluent-warning'}`}>
+                  <span className={`font-semibold ${issue.level === 'error' ? 'text-fluent-error' : 'text-fluent-warning'}`}>{issue.level === 'error' ? 'Error' : 'Warning'}</span>
+                  <p className="min-w-0 break-words text-fluent-text">
+                    {issue.policy !== undefined ? `Policy ${issue.policy + 1}, ` : ''}{issue.settingId ? `${settingName(issue.settingId)}: ` : ''}{issue.message}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       </section>
       <SubmitPanel submission={submission} disabled={errors.length > 0} onSubmitted={onSubmitted} />
     </div>
@@ -875,8 +1035,8 @@ function SubmitPanel({ submission, disabled, onSubmitted }: { submission: Return
           <button type="button" className={`${primaryButton} mt-4 w-full`} onClick={signIn}>Sign in with GitHub</button>
         </>
       )}
-      {disabled && state.status !== 'done' && <p className="mt-3 text-xs text-red-600">Fix the errors before submitting.</p>}
-      {state.status === 'error' && <p className="mt-3 whitespace-pre-line text-sm text-red-600" role="alert">{state.message}</p>}
+      {disabled && state.status !== 'done' && <p className="mt-3 text-xs text-fluent-error">Fix the errors before submitting.</p>}
+      {state.status === 'error' && <p className="mt-3 whitespace-pre-line text-sm text-fluent-error" role="alert">{state.message}</p>}
     </aside>
   );
 }

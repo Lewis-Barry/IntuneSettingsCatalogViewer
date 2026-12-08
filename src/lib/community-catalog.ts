@@ -77,7 +77,19 @@ export async function ensureDefinitions(rootIds: Iterable<string>): Promise<void
     let request = bucketRequests.get(bucket);
     if (!request) {
       request = fetchJson<SettingDefinition[]>(`${EDITOR_DIRECTORY}/defs-${bucket}.json?v=${catalog.version}`)
-        .then((list) => { for (const definition of list) definitions.set(definition.id, definition); })
+        .then((list) => {
+          for (const definition of list) {
+            if (definition.displayName === 'Top Level Setting Group Collection') {
+              const root = catalog.roots.find(([id]) => id === definition.id);
+              const name = root && catalog.categories[root[2]]?.split(' › ').at(-1);
+              definitions.set(definition.id, {
+                ...definition,
+                displayName: name || 'Settings group',
+                description: definition.description?.trim() === 'Synthetic Top Level Setting Group Collection' ? undefined : definition.description,
+              });
+            } else definitions.set(definition.id, definition);
+          }
+        })
         .catch((error) => {
           bucketRequests.delete(bucket);
           throw error;

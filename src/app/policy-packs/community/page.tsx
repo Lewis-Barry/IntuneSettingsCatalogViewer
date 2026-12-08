@@ -32,10 +32,6 @@ export default function CommunityPolicyPacksPage() {
         Policy packs built by Intune admins for frameworks and scenarios Microsoft does not cover, such as Cyber Essentials.
         Anyone can build a pack in the browser and submit it for review. Approved packs appear here.
       </p>
-      <div className="mt-6 rounded-lg border border-amber-500/50 px-5 py-4 text-sm leading-6 text-fluent-text-secondary">
-        Community packs are checked against the settings catalog before they are approved, but they are not written or endorsed by Microsoft.
-        Read the pack&apos;s description and settings, and test it with a pilot group first.
-      </div>
       {packs.length ? (
         <CommunityPackGrid packs={packs} />
       ) : (

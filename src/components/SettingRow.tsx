@@ -46,7 +46,7 @@ function getAllDependedOnBy(setting: SettingDefinition): Array<{ dependedOnBy: s
 
 export default memo(function SettingRow({ setting, childSettings = [], highlightQuery, matchSources, disambiguationLabel, valueBadge, activeOptionIds, activeSimpleValue, activeLabel, hideScope }: SettingRowProps) {
   const [expanded, setExpanded] = useState(false);
-  const pickerAction = useContext(SettingPickerContext);
+  const picker = useContext(SettingPickerContext);
   const scope = getSettingScope(setting.baseUri);
   const isGroup = setting['@odata.type']?.includes('SettingGroup');
   const isCollectionGroup =
@@ -226,16 +226,16 @@ export default memo(function SettingRow({ setting, childSettings = [], highlight
         >
           i
         </Link>
-        {pickerAction && <div className="flex-shrink-0" onClick={(e) => e.stopPropagation()}>{pickerAction(setting)}</div>}
+        {picker && <div className="flex-shrink-0" onClick={(e) => e.stopPropagation()}>{picker.action(setting, expanded, () => setExpanded(true))}</div>}
       </div>
 
       {/* Expanded detail panel */}
       {expanded && (
         <div className="border-b border-fluent-border bg-fluent-bg">
-          <SettingDetail setting={setting} highlightQuery={highlightQuery} activeOptionIds={activeOptionIds} activeSimpleValue={activeSimpleValue} activeLabel={activeLabel} />
+          {picker ? picker.detail(setting) : <SettingDetail setting={setting} highlightQuery={highlightQuery} activeOptionIds={activeOptionIds} activeSimpleValue={activeSimpleValue} activeLabel={activeLabel} />}
 
           {/* Child settings nested under this root */}
-          {childSettings.length > 0 && (
+          {!picker && childSettings.length > 0 && (
             <div className={`ml-2 md:ml-4 border-l-[3px] ${isCollectionGroup ? 'border-purple-300 dark:border-purple-700 bg-purple-50/30 dark:bg-purple-900/10' : 'border-blue-300 dark:border-blue-700 bg-slate-50/40 dark:bg-blue-950/20'}`}>
               <div className={`px-3 py-1.5 text-fluent-xs font-semibold border-b flex items-center gap-1.5 ${
                 isCollectionGroup

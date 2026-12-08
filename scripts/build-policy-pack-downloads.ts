@@ -77,8 +77,7 @@ const categoryPath = (id: string) => {
   }
   return names.join(' › ') || 'Other';
 };
-const usable = (setting: (typeof settings)[number]) => (Object.keys(COMMUNITY_PLATFORMS) as CommunityPlatform[]).some((platform) =>
-  COMMUNITY_PLATFORMS[platform].technologies.some((technologies) => isCompatible(setting, platform, technologies)));
+const usable = (setting: (typeof settings)[number]) => (Object.keys(COMMUNITY_PLATFORMS) as CommunityPlatform[]).some((platform) => isCompatible(setting, platform));
 const settingIds = new Set(settings.map((setting) => setting.id));
 const isRoot = (setting: (typeof settings)[number]) =>
   !setting.rootDefinitionId || setting.rootDefinitionId === setting.id || !settingIds.has(setting.rootDefinitionId);

@@ -5,7 +5,17 @@ export const COMMUNITY_PLATFORMS = {
   macOS: { label: 'macOS', technologies: ['mdm,appleRemoteManagement'] },
   iOS: { label: 'iOS/iPadOS', technologies: ['mdm,appleRemoteManagement'] },
   androidEnterprise: { label: 'Android Enterprise', technologies: ['android'] },
+  aosp: { label: 'Android (AOSP)', technologies: ['android'] },
+  linux: { label: 'Linux', technologies: ['linuxMdm'] },
+  tvOS: { label: 'tvOS', technologies: ['enrollment'] },
+  visionOS: { label: 'visionOS', technologies: ['enrollment'] },
 } as const;
+
+/** Every technology flag a catalog setting can carry; a policy's `technologies` is a comma list of these. */
+export const COMMUNITY_TECHNOLOGIES = [
+  'mdm', 'microsoftSense', 'appleRemoteManagement', 'android', 'linuxMdm', 'enrollment', 'exchangeOnline',
+  'mobileApplicationManagement', 'endpointPrivilegeManagement', 'configManager', 'windowsOsRecovery', 'intuneOpenExtensibility',
+] as const;
 export type CommunityPlatform = keyof typeof COMMUNITY_PLATFORMS;
 export const COMMUNITY_PLATFORM_IDS = Object.keys(COMMUNITY_PLATFORMS) as CommunityPlatform[];
 
