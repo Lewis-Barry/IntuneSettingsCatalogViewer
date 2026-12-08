@@ -72,7 +72,7 @@ function PackCard({ pack }: { pack: PolicyPack }) {
         <label className="relative min-w-[min(100%,12rem)] max-w-full flex-[1_1_12rem] text-xs font-medium text-fluent-text-secondary">
           Version{selected === pack.versions[0].directory ? ' · latest' : ''}
           <select value={selected} onChange={(event) => setSelected(event.target.value)} aria-label={`${info.title} version`} className="mt-1.5 block h-10 w-full appearance-none rounded-md border border-fluent-border bg-transparent pl-[8px] pr-[32px] text-sm text-fluent-text focus:outline-none focus:ring-2 focus:ring-fluent-blue">
-            {pack.versions.map((item) => <option key={item.directory} value={item.directory}>{item.version}</option>)}
+            {pack.versions.map((item) => <option key={item.directory} value={item.directory} className="bg-fluent-bg text-fluent-text">{item.version}</option>)}
           </select>
           <svg aria-hidden="true" className="pointer-events-none absolute bottom-3 right-3 h-4 w-4 text-fluent-text-secondary" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m6 9 6 6 6-6" /></svg>
         </label>
