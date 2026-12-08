@@ -2,11 +2,11 @@
   "id": "ai-test-cyber-essentials",
   "version": "test-1",
   "title": "AI-generated TEST - Cyber Essentials",
-  "description": "AI-GENERATED TEST PACK, DO NOT USE IN PRODUCTION. Draft mapping of the five Cyber Essentials controls to Windows settings, made by Claude to test the community pack flow.",
+  "description": "AI-GENERATED TEST PACK, DO NOT USE IN PRODUCTION. Draft mapping of the Cyber Essentials controls to Windows, macOS, iOS and Android Enterprise settings, made by Claude to test the community pack flow.",
   "references": [
     "https://www.ncsc.gov.uk/cyberessentials/overview"
   ],
-  "notes": "AI-generated test. Created by Claude (Anthropic) via Claude Code for a human to try the community pack process. Values were NOT validated against an assessor or the current Cyber Essentials requirements. Not a complete Cyber Essentials implementation: BitLocker, SmartScreen and local admin controls are not included, and account lockout is not set because its value format was unclear. Please do not merge.",
+  "notes": "AI-generated test. Created by Claude (Anthropic) via Claude Code for a human to try the community pack process. Values were NOT validated against an assessor or the current Cyber Essentials requirements. Not a complete Cyber Essentials implementation: Windows BitLocker, SmartScreen and local admin controls are not included, account lockout is not set because its value format was unclear, and Android and iOS OS update enforcement is limited to what the catalog offers. Please do not merge.",
   "schemaVersion": 1,
   "license": "GPL-3.0-only",
   "authors": [
@@ -16,10 +16,13 @@
     }
   ],
   "contributors": [],
-  "createdAt": "2026-12-08T22:08:31.600Z",
-  "updatedAt": "2026-12-08T22:08:31.600Z",
+  "createdAt": "2026-12-08T22:25:46.394Z",
+  "updatedAt": "2026-12-08T22:25:46.394Z",
   "platforms": [
-    "windows10"
+    "windows10",
+    "macOS",
+    "iOS",
+    "androidEnterprise"
   ],
   "policies": [
     {
@@ -56,6 +59,76 @@
       "platforms": "windows10",
       "technologies": "mdm",
       "settingCount": 9
+    },
+    {
+      "file": "06-ce-macos-firewalls.json",
+      "name": "CE - macOS - Firewalls",
+      "platforms": "macOS",
+      "technologies": "mdm,appleRemoteManagement",
+      "settingCount": 2
+    },
+    {
+      "file": "07-ce-macos-malware-protection.json",
+      "name": "CE - macOS - Malware protection",
+      "platforms": "macOS",
+      "technologies": "mdm,appleRemoteManagement",
+      "settingCount": 4
+    },
+    {
+      "file": "08-ce-macos-secure-configuration.json",
+      "name": "CE - macOS - Secure configuration",
+      "platforms": "macOS",
+      "technologies": "mdm",
+      "settingCount": 2
+    },
+    {
+      "file": "09-ce-macos-security-update-management.json",
+      "name": "CE - macOS - Security update management",
+      "platforms": "macOS",
+      "technologies": "mdm,appleRemoteManagement",
+      "settingCount": 4
+    },
+    {
+      "file": "10-ce-macos-user-access-control.json",
+      "name": "CE - macOS - User access control",
+      "platforms": "macOS",
+      "technologies": "appleRemoteManagement",
+      "settingCount": 13
+    },
+    {
+      "file": "11-ce-ios-security-update-management.json",
+      "name": "CE - iOS - Security update management",
+      "platforms": "iOS",
+      "technologies": "mdm,appleRemoteManagement",
+      "settingCount": 4
+    },
+    {
+      "file": "12-ce-ios-user-access-control.json",
+      "name": "CE - iOS - User access control",
+      "platforms": "iOS",
+      "technologies": "appleRemoteManagement",
+      "settingCount": 13
+    },
+    {
+      "file": "13-ce-android-secure-configuration.json",
+      "name": "CE - Android - Secure configuration",
+      "platforms": "androidEnterprise",
+      "technologies": "android",
+      "settingCount": 1
+    },
+    {
+      "file": "14-ce-android-malware-protection.json",
+      "name": "CE - Android - Malware protection",
+      "platforms": "androidEnterprise",
+      "technologies": "android",
+      "settingCount": 1
+    },
+    {
+      "file": "15-ce-android-user-access-control.json",
+      "name": "CE - Android - User access control",
+      "platforms": "androidEnterprise",
+      "technologies": "android",
+      "settingCount": 2
     }
   ]
 }

@@ -1,0 +1,18 @@
+{
+  "name": "CE - Android - Secure configuration",
+  "description": "Cyber Essentials control: secure configuration. Blocks app installs from unknown sources.",
+  "platforms": "androidEnterprise",
+  "technologies": "android",
+  "settings": [
+    {
+      "settingInstance": {
+        "@odata.type": "#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance",
+        "settingDefinitionId": "com.android.devicerestrictionpolicy.appsallowinstallfromunknownsources",
+        "choiceSettingValue": {
+          "value": "com.android.devicerestrictionpolicy.appsallowinstallfromunknownsources_false",
+          "children": []
+        }
+      }
+    }
+  ]
+}
