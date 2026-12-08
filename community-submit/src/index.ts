@@ -383,7 +383,7 @@ async function submit(request: Request, env: Env, user: User): Promise<Response>
   }
   if (!result.success) throw new HttpError(422, 'Submission is invalid.', zodMessages(result.error));
   const submission = result.data;
-  // Settings are checked against the catalog by the editor before submitting and by check-community-packs on the pull request.
+  // Settings are checked against the catalog by the editor before submitting; no workflow runs on the pull request, so the maintainer runs check-community-packs by hand.
 
   const { owner, repo } = repoParts(env);
   const token = await installationToken(env);
@@ -500,7 +500,7 @@ async function submit(request: Request, env: Env, user: User): Promise<Response>
       `- [ ] Verify the stated audience and purpose.`,
       `- [ ] Review configured values, platforms and potential conflicts.`,
       `- [ ] Check references, deployment notes and licensing.`,
-      `- [ ] \`check-community-packs\` passes (settings match the catalog).`,
+      `- [ ] \`check-community-packs\` passes when run locally on this branch (settings match the catalog; no checks run on this pull request).`,
     ].filter(Boolean).join('\n'),
   };
   const pr = existing
