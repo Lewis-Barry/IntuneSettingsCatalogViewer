@@ -27,7 +27,7 @@ import {
   type DefinitionLookup,
   type SubmissionInput,
 } from '../src/lib/community-pack';
-import { isWrapperGroup } from '../src/lib/community-catalog';
+import { isWrapperGroup, relabelWrapper } from '../src/lib/community-catalog';
 import { buildCommunityIndex, loadCommunityPacks } from '../src/lib/community-data';
 import { effectiveId, emptyDraft, parseDraft } from '../src/lib/community-draft';
 import { loadSettings } from '../src/lib/data';
@@ -84,6 +84,10 @@ check('wrapper groups are relabelled, repeatable ones are not', () => {
   for (const name of ['Attack Surface Reduction Rules', 'Device-scoped settings', 'Android']) assert.ok(!isWrapperGroup(group(name)), name);
   assert.ok(!isWrapperGroup(group(' Firewall Rule Name', 100)));
   assert.ok(!isWrapperGroup({ displayName: 'Tenant ID', childIds: [] }));
+  const wrapper = { id: 'x', displayName: ' Provider ID', description: 'About the node.' } as never;
+  assert.deepEqual(relabelWrapper(wrapper, 'Config Refresh'), { id: 'x', displayName: 'Config Refresh', description: undefined, helpText: undefined });
+  assert.equal(relabelWrapper(wrapper), wrapper);
+  assert.equal(relabelWrapper({ displayName: 'Top Level Setting Group Collection' } as never).displayName, 'Settings group');
 });
 check('valid submission parses', () => assert.ok(SubmissionSchema.safeParse(submission()).success));
 check('license agreement is required and fixed on the manifest', () => {

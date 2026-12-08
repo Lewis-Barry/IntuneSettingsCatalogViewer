@@ -60,6 +60,13 @@ export function isWrapperGroup(definition: Pick<SettingDefinition, 'displayName'
   return !!definition.childIds?.length && (definition.maximumCount ?? 1) <= 1 && (/\bid$/i.test(name) || /^[\w-]+(\.[\w-]+)+$/.test(name));
 }
 
+/** A wrapper group named after its category. Without a category only the synthetic wrapper changes; it has no name to keep. */
+export function relabelWrapper(definition: SettingDefinition, categoryName?: string): SettingDefinition {
+  if (!categoryName && definition.displayName !== 'Top Level Setting Group Collection') return definition;
+  // The description is dropped because it describes the wrapper node, not the settings inside it.
+  return { ...definition, displayName: categoryName || 'Settings group', description: undefined, helpText: undefined };
+}
+
 // ─── Browser loader ───────────────────────────────────────────────────────────
 
 let catalogRequest: Promise<EditorCatalog> | null = null;
@@ -92,14 +99,8 @@ export async function ensureDefinitions(rootIds: Iterable<string>): Promise<void
           for (const definition of list) {
             const root = isWrapperGroup(definition) && catalog.roots.find(([id]) => id === definition.id);
             const name = root && catalog.categories[root[2]]?.split(' › ').at(-1);
-            // A nested group is left alone unless it is Graph's synthetic wrapper, which has no name to keep.
-            if (name || definition.displayName === 'Top Level Setting Group Collection') {
-              definitions.set(definition.id, {
-                ...definition,
-                displayName: name || 'Settings group',
-                description: undefined, // it describes the wrapper node, not the settings inside it
-              });
-            } else definitions.set(definition.id, definition);
+            // Only top-level groups are in roots, so a nested group keeps its name unless it is the synthetic wrapper.
+            definitions.set(definition.id, isWrapperGroup(definition) ? relabelWrapper(definition, name || undefined) : definition);
           }
         })
         .catch((error) => {

@@ -7,7 +7,7 @@ const tabs = [
 
 export default function PolicyPackTabs({ active }: { active: (typeof tabs)[number]['id'] }) {
   return (
-    <nav aria-label="Policy pack source" className="mt-6 flex gap-1 border-b border-fluent-border">
+    <nav aria-label="Policy pack source" className="mt-6 flex flex-wrap gap-1 border-b border-fluent-border">
       {tabs.map((tab) => (
         <Link
           key={tab.id}

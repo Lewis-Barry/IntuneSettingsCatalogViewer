@@ -924,12 +924,13 @@ function SelectedSettingEditor({ instance, onConfirm, onRemove }: {
   const details = useRef<HTMLDetailsElement>(null);
   const summary = settingSummary(instance);
   const definition = getDefinition(instance.settingDefinitionId);
+  const inside = countInstances(instance) - 1; // the group itself is not a setting
   return (
     <details ref={details} className="group border-b border-fluent-border-strong last:border-b-0">
       <summary className="flex min-h-12 cursor-pointer list-none items-start gap-3 bg-fluent-bg-alt px-4 py-3 text-fluent-text hover:bg-fluent-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fluent-blue [&::-webkit-details-marker]:hidden">
         {chevron}
         <span className="min-w-0 flex-1 text-sm font-semibold break-words">{summary.displayName}</span>
-        <span className="max-w-[45%] text-right text-sm text-fluent-text-secondary break-words">{summary.value ?? `${countInstances(instance)} settings`}</span>
+        <span className="max-w-[45%] text-right text-sm text-fluent-text-secondary break-words">{summary.value ?? `${inside} ${inside === 1 ? 'setting' : 'settings'}`}</span>
       </summary>
       <form className="space-y-4 border-t border-fluent-border-strong p-4" onSubmit={(event) => {
         event.preventDefault();

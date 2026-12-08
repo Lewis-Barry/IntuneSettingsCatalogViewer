@@ -2,7 +2,8 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { basePath } from '@/lib/basePath';
-import { loadSettings } from '@/lib/data';
+import { getCategoryById, loadSettings } from '@/lib/data';
+import { isWrapperGroup, relabelWrapper } from '@/lib/community-catalog';
 import { buildChildren } from '@/lib/custom-baseline-settings';
 import { SettingInstanceSchema } from '@/lib/export-schemas';
 import { loadCommunityPacks } from '@/lib/community-data';
@@ -53,6 +54,11 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
   const definitions = new Map(settings.map((setting) => [setting.id, setting]));
   // Warnings (such as a setting shared by two policies) were already true at approval; only errors mean drift.
   const drift = validatePack(entry.policies, (id) => definitions.get(id)).filter((issue) => issue.level === 'error');
+  // Same labels as the editor: a top-level wrapper group shows its category name, not "Provider ID".
+  for (const { settingInstance } of entry.policies.flatMap((policy) => policy.settings)) {
+    const definition = definitions.get(settingInstance.settingDefinitionId);
+    if (definition && isWrapperGroup(definition)) definitions.set(definition.id, relabelWrapper(definition, getCategoryById(definition.categoryId)?.displayName));
+  }
   const lookup = { baselines: definitions, settings: new Map() };
   const policies = entry.policies.map((policy) => {
     const instances = policy.settings.map(({ settingInstance }) => SettingInstanceSchema.parse(settingInstance));
