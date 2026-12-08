@@ -203,6 +203,7 @@ export interface ValueDefinition {
   minimumLength?: number;
   maximumLength?: number;
   format?: string;
+  isSecret?: boolean;
 }
 
 // ─── Scope (derived from baseUri) ───

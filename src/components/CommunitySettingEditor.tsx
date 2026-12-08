@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useMemo, useState } from 'react';
+import { useId, useState } from 'react';
 import type { SettingInstance } from '@/lib/export-schemas';
 import type { SettingDefinition } from '@/lib/types';
 import {
@@ -11,6 +11,8 @@ import {
   defaultOptionChildren,
   isIntegerDefinition,
   newSimpleValue,
+  optionChildIds,
+  requiredIds,
 } from '@/lib/community-pack';
 import { getDefinition } from '@/lib/community-catalog';
 
@@ -114,7 +116,9 @@ function ValueEditor({ instance, definition, onChange, depth, optionsAsButtons }
             {!definition.options?.some((option) => option.itemId === value.value) && <option value={value.value}>Unknown option</option>}
             {definition.options?.map((option) => <option key={option.itemId} value={option.itemId}>{option.displayName || option.itemId}</option>)}
           </select>}
-          <ChildList
+          <GroupChildren
+            allowed={optionChildIds(definition, value.value)}
+            required={requiredIds(definition.options?.find((option) => option.itemId === value.value)?.dependedOnBy)}
             items={value.children}
             depth={depth}
             optionsAsButtons={optionsAsButtons}
@@ -145,9 +149,9 @@ function ValueEditor({ instance, definition, onChange, depth, optionsAsButtons }
                   />
                   {option.displayName || option.itemId}
                 </label>
-                {index >= 0 && values[index].children.length > 0 && (
+                {index >= 0 && (option.dependedOnBy?.length ?? 0) > 0 && (
                   <div className="ml-6 mt-2">
-                    <ChildList items={values[index].children} depth={depth} optionsAsButtons={optionsAsButtons} onChange={(children) => onChange({ ...instance, choiceSettingCollectionValue: replaceAt(values, index, { ...values[index], children }) })} />
+                    <GroupChildren allowed={optionChildIds(definition, option.itemId)} required={requiredIds(option.dependedOnBy)} items={values[index].children} depth={depth} optionsAsButtons={optionsAsButtons} onChange={(children) => onChange({ ...instance, choiceSettingCollectionValue: replaceAt(values, index, { ...values[index], children }) })} />
                   </div>
                 )}
               </div>
@@ -174,7 +178,7 @@ function ValueEditor({ instance, definition, onChange, depth, optionsAsButtons }
       );
     }
     case INSTANCE.group:
-      return <GroupChildren definition={definition} items={instance.groupSettingValue.children} depth={depth} optionsAsButtons={optionsAsButtons} onChange={(children) => onChange({ ...instance, groupSettingValue: { ...instance.groupSettingValue, children } })} />;
+      return <GroupChildren allowed={definition.childIds ?? []} required={requiredIds(definition.dependedOnBy)} items={instance.groupSettingValue.children} depth={depth} optionsAsButtons={optionsAsButtons} onChange={(children) => onChange({ ...instance, groupSettingValue: { ...instance.groupSettingValue, children } })} />;
     case INSTANCE.groupCollection: {
       const groups = instance.groupSettingCollectionValue;
       const max = Math.min(definition.maximumCount || LIMITS.collectionValues, LIMITS.collectionValues);
@@ -197,7 +201,7 @@ function ValueEditor({ instance, definition, onChange, depth, optionsAsButtons }
                   </button>
                 </div>}
                 <div className={singleton ? '' : 'p-3 sm:p-4'}>
-                  <GroupChildren definition={definition} items={group.children} depth={depth} optionsAsButtons={optionsAsButtons} onChange={(children) => onChange({ ...instance, groupSettingCollectionValue: replaceAt(groups, index, { ...group, children }) })} />
+                  <GroupChildren allowed={definition.childIds ?? []} required={requiredIds(definition.dependedOnBy)} items={group.children} depth={depth} optionsAsButtons={optionsAsButtons} onChange={(children) => onChange({ ...instance, groupSettingCollectionValue: replaceAt(groups, index, { ...group, children }) })} />
                 </div>
               </div>
             ))}
@@ -232,14 +236,13 @@ function ChildList({ items, depth, onChange, removable, optionsAsButtons }: { it
   );
 }
 
-/** Group children: required ones stay, optional ones can be added and removed. */
-function GroupChildren({ definition, items, depth, onChange, optionsAsButtons }: { definition: SettingDefinition; items: SettingInstance[]; depth: number; onChange: (items: SettingInstance[]) => void; optionsAsButtons: boolean }) {
-  const required = useMemo(() => new Set((definition.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy)), [definition]);
+/** Children of a group or of a chosen option: required ones stay, optional ones can be added and removed. */
+function GroupChildren({ allowed, required, items, depth, onChange, optionsAsButtons }: { allowed: string[]; required: string[]; items: SettingInstance[]; depth: number; onChange: (items: SettingInstance[]) => void; optionsAsButtons: boolean }) {
   const present = new Set(items.map((item) => item.settingDefinitionId));
-  const missing = (definition.childIds ?? []).filter((id) => !present.has(id) && getDefinition(id));
+  const missing = allowed.filter((id) => !present.has(id) && getDefinition(id));
   return (
     <div className="space-y-3">
-      <ChildList items={items} depth={depth} optionsAsButtons={optionsAsButtons} onChange={onChange} removable={(id) => !required.has(id)} />
+      <ChildList items={items} depth={depth} optionsAsButtons={optionsAsButtons} onChange={onChange} removable={(id) => !required.includes(id)} />
       {missing.length > 0 && (
         <select
           className={inputClass}
@@ -264,6 +267,14 @@ function SimpleInput({ definition, value, onChange }: { definition: SettingDefin
   const valueDefinition = definition.valueDefinition;
   if (value['@odata.type'].endsWith('SecretSettingValue') || value['@odata.type'].endsWith('ReferenceSettingValue')) {
     return <p className="text-xs text-red-600">Secret and reference values cannot be shared. Remove this setting.</p>;
+  }
+  if (valueDefinition?.isSecret) {
+    return (
+      <div className="flex w-full items-center gap-2">
+        <input type="text" disabled className={inputClass} value="" placeholder="Not shared. Set it when you deploy the pack." aria-label={label(definition, definition.id)} />
+        {String(value.value) !== '' && <button type="button" className={smallButton} onClick={() => onChange({ ...newSimpleValue(definition), value: '' } as never)}>Clear secret</button>}
+      </div>
+    );
   }
   if (isIntegerDefinition(definition)) {
     const hint = [valueDefinition?.minimumValue !== undefined && `min ${valueDefinition.minimumValue}`, valueDefinition?.maximumValue !== undefined && `max ${valueDefinition.maximumValue}`].filter(Boolean).join(', ');

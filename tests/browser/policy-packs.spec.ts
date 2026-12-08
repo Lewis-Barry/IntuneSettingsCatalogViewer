@@ -42,6 +42,30 @@ test('community pack drafts require explicit license acceptance', async ({ page 
   await expect(page.getByRole('region', { name: 'Validation checks' }).getByText(/License: Agree to the GPL-3\.0-only license/)).toHaveCount(0);
 });
 
+test('a community draft downloads as a ZIP with one importable JSON file per policy', async ({ page }) => {
+  const setting = (settingDefinitionId: string) => ({ settingInstance: {
+    '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance', settingDefinitionId,
+    simpleSettingValue: { '@odata.type': '#microsoft.graph.deviceManagementConfigurationIntegerSettingValue', value: 5 },
+  } });
+  await page.addInitScript((policies) => {
+    localStorage.setItem('community-pack-draft:new', JSON.stringify({ kind: 'community-pack-draft', schema: 1, mode: 'new', manifest: { title: 'Cyber Essentials', version: '2026.1' }, policies }));
+  }, [
+    { key: 'a', name: 'CE - Windows Delivery', description: 'First', platforms: 'windows10', technologies: 'mdm', settings: [setting('device_vendor_msft_policy_config_deliveryoptimization_domindisksizeallowedtopeer')] },
+    { key: 'b', name: 'CE - Windows Second', description: '', platforms: 'windows10', technologies: 'mdm', settings: [setting('device_vendor_msft_policy_config_deliveryoptimization_domaxcacheage')] },
+  ]);
+  await page.goto('/policy-packs/community/editor/');
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download ZIP', exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('cyber-essentials-2026.1.zip');
+  const contents = unzipSync(readFileSync(await download.path()));
+  expect(Object.keys(contents).sort()).toEqual(['01-ce-windows-delivery.json', '02-ce-windows-second.json', 'manifest.md']);
+  const policy = JSON.parse(new TextDecoder().decode(contents['01-ce-windows-delivery.json']));
+  expect(Object.keys(policy)).toEqual(['name', 'description', 'platforms', 'technologies', 'settings']);
+  expect(policy.name).toBe('CE - Windows Delivery');
+  expect(policy.settings).toHaveLength(1);
+});
+
 test('community policy list groups platforms without changing the edited policy', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('community-pack-draft:new', JSON.stringify({
@@ -93,7 +117,7 @@ test('community policy builder stages values in separate screens and confirms se
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Cyber Essentials');
   await page.getByRole('textbox', { name: 'Edition (optional)', exact: true }).fill('Montpellier');
   await page.getByRole('textbox', { name: 'Version', exact: true }).fill('2026.1');
-  await expect(page.getByRole('textbox', { name: 'Pack ID', exact: true })).toHaveValue('cyber-essentials-montpellier-2026-1');
+  await expect(page.getByRole('textbox', { name: 'Pack ID', exact: true })).toHaveValue('cyber-essentials');
   await page.getByRole('textbox', { name: 'Description', exact: true }).fill('A community baseline for managing Bluetooth connectivity.');
   await page.getByRole('textbox', { name: 'Why should this pack be added?', exact: true }).fill('Provides a focused Bluetooth configuration for organisations that need a consistent connectivity policy beyond the Microsoft baseline defaults.');
   await page.getByRole('button', { name: '2. Policies', exact: true }).click();
@@ -283,7 +307,8 @@ test('community policy builder groups nested collection fields and preserves ent
   await expect(first.getByRole('textbox', { name: 'Device ID (Deprecated)', exact: true })).toHaveValue('AA:BB:CC:DD:EE:FF');
   const password = editor.getByRole('group', { name: 'Password entry 1', exact: true });
   await expect(password.getByRole('button', { name: 'Remove Password', exact: true })).toHaveCount(0);
-  await password.getByRole('textbox', { name: 'Password', exact: true }).fill('example-airplay-code');
+  // Secrets are never shared in a pack: the field stays empty for whoever deploys it.
+  await expect(password.getByRole('textbox', { name: 'Password', exact: true })).toBeDisabled();
   await row.getByRole('button', { name: 'Add Allow List', exact: true }).click();
   await page.getByRole('tab', { name: 'Selected Settings (1)', exact: true }).click();
   const selected = page.locator('details');
@@ -300,7 +325,7 @@ test('community policy builder groups nested collection fields and preserves ent
   await page.getByRole('treeitem', { name: /^AirPlay\b/ }).click();
   await row.getByRole('button', { name: 'Edit Allow List', exact: true }).click();
   await expect(first.getByRole('textbox', { name: 'Device Name', exact: true })).toHaveValue('Updated room');
-  await expect(password.getByRole('textbox', { name: 'Password', exact: true })).toHaveValue('example-airplay-code');
+  await expect(password.getByRole('textbox', { name: 'Password', exact: true })).toHaveValue('');
   await page.getByRole('tab', { name: 'Selected Settings (1)', exact: true }).click();
   await selected.locator('summary').click();
   await page.setViewportSize({ width: 390, height: 824 });

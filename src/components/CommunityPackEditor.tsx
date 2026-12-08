@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { strToU8, zipSync } from 'fflate';
 import { basePath } from '@/lib/basePath';
 import {
   COMMUNITY_PLATFORMS,
@@ -20,8 +21,10 @@ import {
   deploymentKind,
   policyKind,
   isRedirect,
+  manifestMarkdown,
   normalizeInstance,
   parseImportedPolicy,
+  policyFileName,
   policyTechnologies,
   referencedIds,
   validatePack,
@@ -37,6 +40,7 @@ import {
   draftStorageKey,
   effectiveId,
   emptyDraft,
+  newKey,
   newPolicy,
   parseDraft,
   toSubmission,
@@ -87,8 +91,19 @@ function readFile(file: File): Promise<unknown> {
   return file.text().then((text) => JSON.parse(text.replace(/^\uFEFF/, '')));
 }
 
+/** The same ZIP a published pack offers: manifest.md plus one importable JSON file per policy. */
+function downloadZip(draft: Draft) {
+  const { manifest, policies } = toSubmission(draft, getDefinition);
+  const files = policies.map((policy, index) => ({ ...policy, file: policyFileName(index, policy.name) }));
+  const zip: Record<string, Uint8Array> = {
+    'manifest.md': strToU8(manifestMarkdown({ manifest: { ...manifest, title: manifest.title.trim() || 'Untitled pack', references: manifest.references ?? [] }, policies: files })),
+  };
+  for (const { file, ...policy } of files) zip[file] = strToU8(`${JSON.stringify(policy, null, 2)}\n`);
+  download(`${manifest.id || 'community-pack'}${manifest.version ? `-${manifest.version}` : ''}.zip`, new Blob([zipSync(zip, { level: 6 }) as BlobPart], { type: 'application/zip' }));
+}
+
 function download(name: string, value: unknown) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
+  const url = URL.createObjectURL(value instanceof Blob ? value : new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
@@ -102,11 +117,12 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
   const storageKey = draftStorageKey(source.mode, source.id ? { id: source.id, version: source.version! } : undefined);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadError, setLoadError] = useState('');
+  const [damaged, setDamaged] = useState(false);
   // Returning from GitHub sign-in lands on the submit step. The editor renders client-side only (useSearchParams).
-  const [step, setStep] = useState(() => (typeof window !== 'undefined' && window.location.hash.includes('community-session=') ? 2 : 0));
+  const [step, setStep] = useState(() => (typeof window !== 'undefined' && /community-(session|error)=/.test(window.location.hash) ? 2 : 0));
   const [definitionsVersion, setDefinitionsVersion] = useState(0);
   const [index, setIndex] = useState<CommunityPackIndex | null>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(() => (typeof window !== 'undefined' && window.location.hash.includes('community-error=') ? 'GitHub sign-in was cancelled. Your draft is still here.' : ''));
   const [policyScreen, setPolicyScreen] = useState<Screen>({ kind: 'list' });
 
   const loadDefinitions = useCallback(async (ids: string[]) => {
@@ -126,19 +142,27 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
 
   useEffect(() => {
     if (window.location.hash.includes('community-session=')) captureSession();
+    if (window.location.hash.includes('community-error=')) window.history.replaceState(null, '', window.location.href.split('#')[0]);
   }, []);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       try {
-        const saved = parseDraft(JSON.parse(localStorage.getItem(storageKey) ?? 'null'));
+        let saved: Draft | undefined;
+        try {
+          saved = parseDraft(JSON.parse(localStorage.getItem(storageKey) ?? 'null'));
+        } catch (error) {
+          if (!cancelled) setDamaged(true);
+          throw error;
+        }
         if (saved) {
           if (cancelled) return;
           setDraft(saved);
-          const hasContent = Object.entries(saved.manifest).some(([key, value]) => !['version', 'purpose'].includes(key) && value.trim())
+          const hasContent = Object.entries(saved.manifest).some(([key, value]) => key !== 'version' && value.trim())
             || saved.policies.some((policy) => (policy.name !== 'New policy' || policy.description.trim() || policy.settings.length > 0));
-          if (hasContent) setNotice(`Restored your draft from ${saved.savedAt ? new Date(saved.savedAt).toLocaleString() : 'this browser'}.`);
+          const restored = `Restored your draft from ${saved.savedAt ? new Date(saved.savedAt).toLocaleString() : 'this browser'}.`;
+          if (hasContent) setNotice((current) => current || restored);
           await loadDefinitions(rootIds(saved.policies));
         } else if (source.mode === 'new') {
           setDraft(emptyDraft());
@@ -160,7 +184,7 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
       try {
         localStorage.setItem(storageKey, JSON.stringify({ ...draft, savedAt: new Date().toISOString() }));
       } catch {
-        setNotice('This browser could not save the draft. Use Export draft to keep a copy.');
+        setNotice('This browser could not save the draft. Use Save draft file to keep a copy.');
       }
     }, 400);
     return () => clearTimeout(timer);
@@ -169,7 +193,8 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
   const update = useCallback((change: (draft: Draft) => Draft) => setDraft((current) => (current ? change(current) : current)), []);
 
   if (loadError) {
-    return <ErrorPanel message={loadError} />;
+    // Only a damaged saved draft offers the discard: a network error must not cost someone a good draft.
+    return <ErrorPanel message={loadError} onDiscard={damaged ? () => { localStorage.removeItem(storageKey); window.location.reload(); } : undefined} />;
   }
   if (!draft) {
     return <p className="mt-8 text-sm text-fluent-text-secondary">Loading the editor…</p>;
@@ -177,6 +202,10 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
 
   const existing = index?.packs.find((pack) => pack.id === (source.id ?? effectiveId(draft)));
   const latest = existing?.versions[0]?.version;
+  const idTaken = source.mode === 'new' && !!existing;
+  // Titles label packs on the Combine page, so two packs cannot share one.
+  const title = draft.manifest.title.trim().toLowerCase();
+  const titleTaken = !!title && !!index?.packs.some((pack) => pack.id !== existing?.id && pack.title.toLowerCase() === title);
 
   const policiesStep = (
     <PoliciesStep
@@ -246,9 +275,10 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
         ))}
       </ol>
       <div className="mt-6">
-        {step === 0 && <DetailsStep draft={draft} update={update} idTaken={source.mode === 'new' && !!existing} />}
+        {step === 0 && <DetailsStep draft={draft} update={update} idTaken={idTaken} titleTaken={titleTaken} />}
         {step === 1 && policiesStep}
-        {step === 2 && <ReviewStep draft={draft} definitionsVersion={definitionsVersion} idTaken={source.mode === 'new' && !!existing} onSubmitted={() => localStorage.removeItem(storageKey)} />}
+        {/* The draft is kept after submitting: submitting again updates the same pull request. */}
+        {step === 2 && <ReviewStep draft={draft} definitionsVersion={definitionsVersion} idTaken={idTaken} titleTaken={titleTaken} onSubmitted={(pullRequestUrl) => update((current) => ({ ...current, pullRequestUrl }))} />}
       </div>
       <div className="mt-8 flex justify-between">
         <button type="button" className={secondaryButton} disabled={step === 0} onClick={() => setStep(step - 1)}>Back</button>
@@ -258,11 +288,12 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
   );
 }
 
-function ErrorPanel({ message }: { message: string }) {
+function ErrorPanel({ message, onDiscard }: { message: string; onDiscard?: () => void }) {
   return (
     <div className="mt-8 rounded-lg border border-red-500/50 px-5 py-4 text-sm text-fluent-text">
       <p className="font-semibold">The editor could not start.</p>
       <p className="mt-1 whitespace-pre-line text-fluent-text-secondary">{message}</p>
+      {onDiscard && <button type="button" className={`${secondaryButton} mt-3`} onClick={onDiscard}>Discard the saved draft and start again</button>}
     </div>
   );
 }
@@ -289,7 +320,7 @@ function DraftActions({ draft, onReplace, onAddPolicies, onReset, onNotice }: {
           continue;
         }
         const policy = parseImportedPolicy(value, file.name.replace(/\.json$/i, ''));
-        policies.push({ key: Math.random().toString(36).slice(2, 10), ...policy });
+        policies.push({ key: newKey(), ...policy });
       } catch (error) {
         errors.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
       }
@@ -301,7 +332,8 @@ function DraftActions({ draft, onReplace, onAddPolicies, onReset, onNotice }: {
     <div className="flex flex-wrap gap-2">
       <input ref={input} type="file" accept=".json,application/json" multiple className="hidden" onChange={(event) => { if (event.target.files?.length) importFiles(event.target.files); event.target.value = ''; }} />
       <button type="button" className={secondaryButton} onClick={() => input.current?.click()} title="Import a saved draft, or Settings Catalog policies exported from Intune, Graph or IntuneManagement">Import…</button>
-      <button type="button" className={secondaryButton} onClick={() => download(`${effectiveId(draft) || 'community-pack'}-draft.json`, draft)}>Export draft</button>
+      <button type="button" className={secondaryButton} onClick={() => download(`${effectiveId(draft) || 'community-pack'}-draft.json`, draft)} title="One file holding the whole draft. Use Import to open it in this editor again; it cannot be imported into Intune.">Save draft file</button>
+      <button type="button" className={secondaryButton} disabled={!draft.policies.length} onClick={() => downloadZip(draft)} title="A ZIP with manifest.md and one JSON file per policy, each ready to import into Intune as its own policy">Download ZIP</button>
       <button type="button" className={secondaryButton} onClick={onReset}>Start over</button>
     </div>
   );
@@ -338,7 +370,7 @@ function Field({ label, hint, value, max, min, multiline, onChange, rows = 3, pl
   );
 }
 
-function DetailsStep({ draft, update, idTaken }: { draft: Draft; update: Update; idTaken: boolean }) {
+function DetailsStep({ draft, update, idTaken, titleTaken }: { draft: Draft; update: Update; idTaken: boolean; titleTaken: boolean }) {
   const m = draft.manifest;
   const set = (field: keyof Draft['manifest']) => (value: string) => update((current) => ({ ...current, manifest: { ...current.manifest, [field]: value } }));
   return (
@@ -355,6 +387,7 @@ function DetailsStep({ draft, update, idTaken }: { draft: Draft; update: Update;
         />
         <Field label="Edition (optional)" id="field-edition" value={m.edition} max={LIMITS.edition} placeholder="Montpellier" onChange={set('edition')} />
       </div>
+      {titleTaken && <p className="text-xs text-red-600">Another community pack already uses this name. Choose a different name.</p>}
       <div>
         <Field
           label="Pack ID"
@@ -362,9 +395,9 @@ function DetailsStep({ draft, update, idTaken }: { draft: Draft; update: Update;
           mono
           value={effectiveId(draft)}
           max={50}
-          placeholder="cyber-essentials-montpellier-1-0"
+          placeholder="cyber-essentials"
           disabled={draft.mode !== 'new'}
-          hint={draft.mode === 'new' ? 'Suggested from the name, edition and version. Used in the URL; it cannot change after publishing.' : undefined}
+          hint={draft.mode === 'new' ? 'Suggested from the name. Used in the URL and shared by every version; it cannot change after publishing.' : undefined}
           // Clearing the field goes back to the suggestion.
           onChange={(value) => update((current) => ({ ...current, idTouched: value !== '', manifest: { ...current.manifest, id: value.toLowerCase() } }))}
         />
@@ -457,7 +490,8 @@ function policySettingCount(policy: DraftPolicy) {
 
 function policyMeta(policy: DraftPolicy) {
   const count = policySettingCount(policy);
-  return `${count} ${count === 1 ? 'setting' : 'settings'}`;
+  const template = policy.templateReference?.templateDisplayName;
+  return `${template ? `${template} template · ` : ''}${count} ${count === 1 ? 'setting' : 'settings'}`;
 }
 
 /** The read-only name/value summary the pack page shows, built from the loaded definitions. */
@@ -556,7 +590,18 @@ function PoliciesStep({ draft, update, loadDefinitions, definitionsVersion, brow
                       <div className="border-t border-fluent-border-strong bg-fluent-bg px-4 pb-3">
                         <div className="flex flex-wrap items-start justify-between gap-3 pt-3">
                           <p className="min-w-0 flex-1 whitespace-pre-line text-sm text-fluent-text-secondary">{policy.description || 'No description.'}</p>
-                          <button type="button" className={smallSecondary} onClick={() => setScreen({ kind: 'basics', index, policy })}>Edit policy</button>
+                          <div className="flex gap-2">
+                            <button type="button" className={smallSecondary} onClick={() => setScreen({ kind: 'basics', index, policy })}>Edit policy</button>
+                            <button
+                              type="button"
+                              className={smallSecondary}
+                              onClick={() => {
+                                if (window.confirm(`Delete the policy "${policy.name || 'Untitled policy'}" and its settings?`)) update((current) => ({ ...current, policies: current.policies.filter((item) => item.key !== policy.key) }));
+                              }}
+                            >
+                              Delete policy
+                            </button>
+                          </div>
                         </div>
                         {policy.settings.length === 0 ? (
                           <p className="mt-3 text-sm text-fluent-text-secondary">No settings yet.</p>
@@ -670,7 +715,8 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
   }, []);
 
   const saveSetting = (instance: SettingInstance, allowInvalid = false) => {
-    const errors = validatePolicy({ ...policy, settings: [{ settingInstance: instance }] }, getDefinition).filter((issue) => issue.level === 'error');
+    const settings = [{ settingInstance: instance }];
+    const errors = validatePolicy({ platforms: policy.platforms, technologies: policyTechnologies(policy.platforms, settings, getDefinition), settings }, getDefinition).filter((issue) => issue.level === 'error');
     if (errors.length) {
       setError(errors.map((issue) => `${settingName(issue.settingId)}: ${issue.message}`).join(' '));
       if (!allowInvalid) return false;
@@ -916,8 +962,10 @@ function settingName(id?: string) {
   return getDefinition(id)?.displayName || id;
 }
 
-function ReviewStep({ draft, definitionsVersion, idTaken, onSubmitted }: { draft: Draft; definitionsVersion: number; idTaken: boolean; onSubmitted: () => void }) {
-  const submission = useMemo(() => toSubmission(draft), [draft]);
+function ReviewStep({ draft, definitionsVersion, idTaken, titleTaken, onSubmitted }: { draft: Draft; definitionsVersion: number; idTaken: boolean; titleTaken: boolean; onSubmitted: (pullRequestUrl: string) => void }) {
+  // definitionsVersion: technologies are derived from the definitions once their buckets arrive.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const submission = useMemo(() => toSubmission(draft, getDefinition), [draft, definitionsVersion]);
   const issues = useMemo(() => {
     const list: Issue[] = [];
     const fieldNames: Record<string, string> = {
@@ -937,13 +985,14 @@ function ReviewStep({ draft, definitionsVersion, idTaken, onSubmitted }: { draft
       }
     }
     if (idTaken) list.push({ level: 'error', message: 'A community pack with this id already exists.' });
+    if (titleTaken) list.push({ level: 'error', message: 'Another community pack already uses this name.' });
     const bytes = new TextEncoder().encode(JSON.stringify(submission)).length;
     if (bytes > LIMITS.submissionBytes) list.push({ level: 'error', message: `The pack is too large (${Math.round(bytes / 1000)} KB, limit ${LIMITS.submissionBytes / 1000} KB).` });
-    list.push(...validatePack(draft.policies, getDefinition));
+    list.push(...validatePack(submission.policies as DraftPolicy[], getDefinition));
     return list;
     // definitionsVersion re-runs validation once catalog buckets arrive
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [submission, idTaken, definitionsVersion]);
+  }, [submission, idTaken, titleTaken, definitionsVersion]);
   const errors = issues.filter((issue) => issue.level === 'error');
 
   return (
@@ -984,12 +1033,12 @@ function ReviewStep({ draft, definitionsVersion, idTaken, onSubmitted }: { draft
           )}
         </section>
       </section>
-      <SubmitPanel submission={submission} disabled={errors.length > 0} onSubmitted={onSubmitted} />
+      <SubmitPanel submission={submission} disabled={errors.length > 0} previousUrl={draft.pullRequestUrl} onSubmitted={onSubmitted} />
     </div>
   );
 }
 
-function SubmitPanel({ submission, disabled, onSubmitted }: { submission: ReturnType<typeof toSubmission>; disabled: boolean; onSubmitted: () => void }) {
+function SubmitPanel({ submission, disabled, previousUrl, onSubmitted }: { submission: ReturnType<typeof toSubmission>; disabled: boolean; previousUrl?: string; onSubmitted: (pullRequestUrl: string) => void }) {
   const [user, setUser] = useState<CommunityUser | null>(null);
   const [state, setState] = useState<{ status: 'idle' | 'busy' | 'done' | 'error'; message?: string; url?: string }>({ status: 'idle' });
 
@@ -1002,7 +1051,7 @@ function SubmitPanel({ submission, disabled, onSubmitted }: { submission: Return
     setState({ status: 'busy' });
     try {
       const result = await submitPack(submission);
-      onSubmitted();
+      onSubmitted(result.pullRequestUrl);
       setState({ status: 'done', url: result.pullRequestUrl });
     } catch (error) {
       setState({ status: 'error', message: error instanceof Error ? error.message : String(error) });
@@ -1023,11 +1072,13 @@ function SubmitPanel({ submission, disabled, onSubmitted }: { submission: Return
       ) : state.status === 'done' ? (
         <p className="mt-4 text-sm text-fluent-text" role="status">
           Submitted. <a className="font-semibold text-[#0078d4] hover:underline" href={state.url} target="_blank" rel="noreferrer">View your pull request</a>.
+          If the reviewer asks for changes, edit this draft and submit again to update it.
         </p>
       ) : user ? (
         <>
           <p className="mt-3 text-sm text-fluent-text">Signed in as <strong>@{user.login}</strong>. <button type="button" className="text-[#0078d4] hover:underline" onClick={() => { signOut(); setUser(null); }}>Sign out</button></p>
-          <button type="button" className={`${primaryButton} mt-4 w-full`} disabled={disabled || state.status === 'busy'} onClick={submit}>{state.status === 'busy' ? 'Submitting…' : 'Submit pull request'}</button>
+          {previousUrl && <p className="mt-3 text-sm leading-6 text-fluent-text-secondary">You already submitted this draft as a <a className="font-semibold text-[#0078d4] hover:underline" href={previousUrl} target="_blank" rel="noreferrer">pull request</a>. While it is open, submitting again updates it.</p>}
+          <button type="button" className={`${primaryButton} mt-4 w-full`} disabled={disabled || state.status === 'busy'} onClick={submit}>{state.status === 'busy' ? 'Submitting…' : previousUrl ? 'Update pull request' : 'Submit pull request'}</button>
         </>
       ) : (
         <>

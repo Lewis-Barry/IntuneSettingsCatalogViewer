@@ -94,10 +94,19 @@ export function loadCommunityPacks(root = path.resolve(process.env.COMMUNITY_PAC
         problems.push((error as Error).message);
       }
     }
+    const labels = versions.map(({ manifest }) => manifest.version.toLowerCase());
+    if (new Set(labels).size !== labels.length) problems.push(`${id}: two versions differ only by letter case`);
     if (versions.length) {
       versions.sort((a, b) => b.manifest.createdAt.localeCompare(a.manifest.createdAt) || b.manifest.version.localeCompare(a.manifest.version));
       packs.push({ id, versions });
     }
+  }
+  // The Combine page labels packs by title.
+  const titles = new Map<string, string>();
+  for (const pack of packs) {
+    const title = pack.versions[0].manifest.title.toLowerCase();
+    if (titles.has(title)) problems.push(`${pack.id}: title "${pack.versions[0].manifest.title}" is already used by ${titles.get(title)}`);
+    titles.set(title, pack.id);
   }
   if (problems.length) throw new Error(`Invalid community packs:\n${problems.join('\n')}`);
   packs.sort((a, b) => a.versions[0].manifest.title.localeCompare(b.versions[0].manifest.title));

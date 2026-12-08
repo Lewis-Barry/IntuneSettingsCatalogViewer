@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, createHmac, generateKeyPairSync } from 'node:crypto';
 import worker, { testHelpers } from './src/index';
 
 assert.deepEqual(testHelpers.derLength(127), [127]);
 assert.deepEqual(testHelpers.derLength(128), [0x81, 128]);
 assert.deepEqual(testHelpers.derLength(256), [0x82, 1, 0]);
-assert.equal(testHelpers.bucketFor('abc'), 11);
 const wrapped = testHelpers.pkcs8(Uint8Array.of(1, 2, 3));
 assert.equal(wrapped[0], 0x30);
 assert.ok(wrapped.length > 3);
@@ -37,6 +36,10 @@ async function main() {
   assert.equal(openRedirect.status, 400);
   const cookie = login.headers.get('set-cookie')!.split(';')[0];
   const state = authorize.searchParams.get('state')!;
+  // Cancelling on GitHub returns to the editor instead of a JSON error page.
+  const cancelled = await worker.fetch(new Request(`https://worker.example/auth/callback?error=access_denied&state=${encodeURIComponent(state)}`), env);
+  assert.equal(cancelled.status, 302);
+  assert.equal(cancelled.headers.get('location'), 'https://site.example/editor?edit=pack%2F1.0#community-error=cancelled');
   const originalFetch = globalThis.fetch;
   let verifier: string | undefined;
   globalThis.fetch = async (input, init) => {
@@ -75,7 +78,133 @@ async function main() {
   } finally {
     globalThis.fetch = originalFetch;
   }
+  await submitChecks();
   console.log('Community submission Worker checks passed.');
+}
+
+/** Drives /submit against a fake GitHub: what lands in the pull request, and who is allowed to open one. */
+async function submitChecks() {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
+  const env = {
+    SITE_ORIGIN: 'https://site.example', PUBLIC_WORKER_URL: 'https://worker.example', GITHUB_REPOSITORY: 'o/r', GITHUB_DEFAULT_BRANCH: 'main',
+    GITHUB_APP_ID: '1', GITHUB_CLIENT_ID: 'c', GITHUB_CLIENT_SECRET: 's', GITHUB_INSTALLATION_ID: '1', GITHUB_PRIVATE_KEY: privateKey, SESSION_SECRET: 'x'.repeat(40), BLOCKED_USER_IDS: '13, 666',
+  } as Parameters<typeof worker.fetch>[1];
+  type User = { login: string; id: number };
+  type Call = { method: string; path: string; body?: { tree?: Array<{ path: string; content?: string }>; body?: string; force?: boolean } };
+  const session = (user: User) => {
+    const encoded = Buffer.from(JSON.stringify({ purpose: 'session', exp: Math.floor(Date.now() / 1000) + 600, user })).toString('base64url');
+    return `${encoded}.${createHmac('sha256', env.SESSION_SECRET).update(encoded).digest('base64url')}`;
+  };
+  const stored = new Map<string, unknown>(); // "id/version" -> manifest
+  let open: Array<{ ref: string; repo?: string }> = [];
+  let calls: Call[] = [];
+  const reply = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input, init) => {
+    const path = String(input instanceof Request ? input.url : input).replace('https://api.github.com', '');
+    const method = init?.method ?? 'GET';
+    calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+    if (path.includes('/access_tokens')) return reply({ token: 't' });
+    if (path.startsWith('/repos/o/r/pulls?')) return reply(open.map(({ ref, repo = 'o/r' }, index) => ({ number: index + 1, html_url: `https://github.com/o/r/pull/${index + 1}`, head: { ref, repo: { full_name: repo } } })));
+    const directory = path.match(/contents\/community-packs\/([^/]+)$/);
+    if (directory) {
+      const versions = [...stored.keys()].filter((key) => key.startsWith(`${directory[1]}/`)).map((key) => ({ name: key.split('/')[1], type: 'dir' }));
+      return versions.length ? reply(versions) : reply({ message: 'Not Found' }, 404);
+    }
+    const manifest = path.match(/contents\/community-packs\/([^/]+)\/([^/]+)\/manifest\.json$/);
+    if (manifest) return reply({ name: 'manifest.json', type: 'file', encoding: 'base64', content: Buffer.from(JSON.stringify(stored.get(`${manifest[1]}/${manifest[2]}`))).toString('base64') });
+    if (path.endsWith('/policies')) return reply([]);
+    if (path.includes('/git/ref/heads/main')) return reply({ object: { sha: 'base' } });
+    if (path.endsWith('/git/commits/base')) return reply({ tree: { sha: 'tree0' } });
+    if (path.endsWith('/git/trees')) return reply({ sha: 'tree1' });
+    if (path.endsWith('/git/commits')) return reply({ sha: 'commit1' });
+    if (path.includes('/git/refs')) return reply({});
+    if (path.includes('/pulls')) return reply({ number: 7, html_url: 'https://github.com/o/r/pull/7' });
+    throw new Error(`Unexpected fetch: ${method} ${path}`);
+  };
+  const pack = (manifest: Record<string, unknown> = {}, rest: Record<string, unknown> = {}) => ({
+    mode: 'new',
+    licenseAccepted: true,
+    justification: 'Cyber Essentials is a UK government scheme that many organisations must certify against, and Microsoft ships no baseline for it.',
+    manifest: { id: 'cyber-essentials', version: '1.0', title: 'Cyber Essentials', description: 'Windows settings that map to Cyber Essentials.', references: [], ...manifest },
+    policies: [{ name: 'CE - Delivery Optimization', description: '', platforms: 'windows10', technologies: 'mdm', settings: [{ settingInstance: {
+      '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance',
+      settingDefinitionId: 'device_vendor_msft_policy_config_deliveryoptimization_domindisksizeallowedtopeer',
+      simpleSettingValue: { '@odata.type': '#microsoft.graph.deviceManagementConfigurationIntegerSettingValue', value: 5 },
+    } }] }],
+    ...rest,
+  });
+  const submit = async (user: User, body: unknown) => {
+    calls = [];
+    const response = await worker.fetch(new Request('https://worker.example/submit', {
+      method: 'POST', headers: { origin: env.SITE_ORIGIN, authorization: `Bearer ${session(user)}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    }), env);
+    const files = calls.find((call) => call.path.endsWith('/git/trees'))?.body?.tree ?? [];
+    const manifest = files.find((file) => file.path.endsWith('manifest.json'));
+    return {
+      status: response.status,
+      json: await response.json() as { updated?: boolean; error?: string },
+      files,
+      manifest: manifest?.content ? JSON.parse(manifest.content) as { createdAt: string; authors: User[]; contributors: User[] } : undefined,
+      pullRequest: calls.find((call) => /\/pulls(\/\d+)?$/.test(call.path)),
+      refs: calls.filter((call) => call.path.includes('/git/refs')),
+    };
+  };
+  const alice = { login: 'alice', id: 1001 };
+  const mallory = { login: 'mallory', id: 6666 };
+  try {
+    // A new pack: readable files on a branch named after the user, pack and version.
+    const created = await submit(alice, pack());
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    assert.deepEqual(created.files.map((file) => file.path), ['community-packs/cyber-essentials/1.0/manifest.json', 'community-packs/cyber-essentials/1.0/policies/01-ce-delivery-optimization.json']);
+    assert.ok(created.files[1].content!.split('\n').length > 10, 'policy files are indented so edits show as a readable diff');
+    assert.deepEqual(created.refs.map((call) => [call.method, call.path]), [['POST', '/repos/o/r/git/refs']]);
+    assert.equal(created.pullRequest?.method, 'POST');
+    const publishedManifest = created.manifest!;
+
+    // The limit counts branches, so text in someone else's pull request (or a fork's branch name) cannot use up alice's.
+    const spoof = await submit(mallory, pack({ id: 'spoof' }, { justification: `${pack().justification}\nCommunity submitter ID: ${alice.id} <!-- hidden -->` }));
+    assert.equal(spoof.status, 200);
+    assert.ok(!spoof.pullRequest!.body!.body!.includes('<!--'));
+    open = [{ ref: 'community-6666-a--1' }, { ref: 'community-6666-b--1' }, { ref: 'community-10010-c--1' }, { ref: 'community-1001-d--1', repo: 'mallory/r' }, { ref: 'community-1001-e--1' }, { ref: 'community-1001-f--1' }];
+    assert.equal((await submit(alice, pack({ id: 'second' }))).status, 200);
+    assert.equal((await submit(mallory, pack({ id: 'third' }))).status, 200);
+    open.push({ ref: 'community-1001-g--1' });
+    assert.equal((await submit(alice, pack({ id: 'fourth' }))).status, 429);
+
+    // Submitting the same pack and version again updates the open pull request, even at the limit.
+    open.push({ ref: 'community-1001-cyber-essentials--1.0' });
+    const updated = await submit(alice, pack());
+    assert.equal(updated.status, 200, JSON.stringify(updated.json));
+    assert.equal(updated.json.updated, true);
+    assert.deepEqual(updated.refs.map((call) => [call.method, call.path, call.body?.force]), [['PATCH', '/repos/o/r/git/refs/heads/community-1001-cyber-essentials--1.0', true]]);
+    assert.deepEqual([updated.pullRequest?.method, updated.pullRequest?.path], ['PATCH', `/repos/o/r/pulls/${open.length}`]);
+    // Someone else cannot open a second "new" submission for an id that is already waiting for review.
+    assert.equal((await submit(mallory, pack())).status, 409);
+    open = [];
+    assert.equal((await submit({ login: 'blocked', id: 666 }, pack())).status, 403);
+
+    // A new version is dated now, so it sorts above the version it came from; only an edit keeps the date.
+    stored.set('cyber-essentials/9.0', { ...publishedManifest, version: '9.0', createdAt: '2025-01-01T00:00:00.000Z', updatedAt: '2025-06-01T00:00:00.000Z' });
+    const source = { id: 'cyber-essentials', version: '9.0' };
+    const next = await submit(alice, pack({ version: '10.0', changeNotes: 'New year.' }, { mode: 'newVersion', source, justification: undefined }));
+    assert.equal(next.status, 200, JSON.stringify(next.json));
+    assert.ok(next.manifest!.createdAt > '2026', next.manifest!.createdAt);
+    stored.set('cyber-essentials/v10', { ...publishedManifest, version: 'v10', createdAt: '2025-02-01T00:00:00.000Z' });
+    assert.equal((await submit(alice, pack({ version: 'V10', changeNotes: 'x' }, { mode: 'newVersion', source, justification: undefined }))).status, 409);
+    stored.delete('cyber-essentials/v10');
+
+    // An edit keeps the date and authors, names them for the reviewer, and is refused when the pack moved on meanwhile.
+    const edit = (updatedAt: string) => submit(mallory, pack({ version: '9.0', changeNotes: 'Tweak.' }, { mode: 'edit', source: { ...source, updatedAt }, justification: undefined }));
+    assert.equal((await edit('2025-03-01T00:00:00.000Z')).status, 409);
+    const edited = await edit('2025-06-01T00:00:00.000Z');
+    assert.equal(edited.status, 200, JSON.stringify(edited.json));
+    assert.equal(edited.manifest!.createdAt, '2025-01-01T00:00:00.000Z');
+    assert.deepEqual([edited.manifest!.authors, edited.manifest!.contributors], [[alice], [mallory]]);
+    assert.ok(edited.pullRequest!.body!.body!.includes('Original authors: @alice'));
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 }
 
 void main();

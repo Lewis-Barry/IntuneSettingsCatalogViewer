@@ -21,7 +21,13 @@ export const SettingInstanceSchema: z.ZodType<SettingInstance> = z.lazy(() =>
 
 const SettingDefinitionIdSchema = z.string().nonempty();
 
-type ChoiceSettingValue = {
+// Template ids tie a setting to an Endpoint Security template; kept so an exported policy round-trips.
+type InstanceTemplate = { settingInstanceTemplateReference?: { settingInstanceTemplateId: string } | null };
+type ValueTemplate = { settingValueTemplateReference?: { settingValueTemplateId: string; useTemplateDefault?: boolean } | null };
+const instanceTemplate = { settingInstanceTemplateReference: z.object({ settingInstanceTemplateId: z.string() }).nullish() };
+const valueTemplate = { settingValueTemplateReference: z.object({ settingValueTemplateId: z.string(), useTemplateDefault: z.boolean().optional() }).nullish() };
+
+type ChoiceSettingValue = ValueTemplate & {
   '@odata.type'?: '#microsoft.graph.deviceManagementConfigurationChoiceSettingValue';
   value: string;
   children: SettingInstance[];
@@ -33,9 +39,10 @@ const ChoiceSettingValueSchema = z.object({
   ).optional(),
   value: z.string(),
   children: z.array(SettingInstanceSchema),
+  ...valueTemplate,
 });
 
-type GroupSettingValue = {
+type GroupSettingValue = ValueTemplate & {
   '@odata.type'?: '#microsoft.graph.deviceManagementConfigurationGroupSettingValue';
   children: SettingInstance[];
 };
@@ -45,9 +52,10 @@ const GroupSettingValueSchema = z.object({
     '#microsoft.graph.deviceManagementConfigurationGroupSettingValue'
   ).optional(),
   children: z.array(SettingInstanceSchema),
+  ...valueTemplate,
 });
 
-type SimpleSettingValue = {
+type SimpleSettingValue = ValueTemplate & {
   '@odata.type':
     | '#microsoft.graph.deviceManagementConfigurationIntegerSettingValue'
     | '#microsoft.graph.deviceManagementConfigurationReferenceSettingValue'
@@ -62,12 +70,14 @@ const SimpleSettingValueSchema = z.discriminatedUnion('@odata.type', [
       '#microsoft.graph.deviceManagementConfigurationIntegerSettingValue'
     ),
     value: z.int(),
+    ...valueTemplate,
   }),
   z.object({
     '@odata.type': z.literal(
       '#microsoft.graph.deviceManagementConfigurationReferenceSettingValue'
     ),
     value: z.string(),
+    ...valueTemplate,
   }),
   z.object({
     '@odata.type': z.literal(
@@ -75,16 +85,18 @@ const SimpleSettingValueSchema = z.discriminatedUnion('@odata.type', [
     ),
     value: z.string(),
     valueState: z.enum(['invalid', 'notEncrypted', 'encryptedValueToken']),
+    ...valueTemplate,
   }),
   z.object({
     '@odata.type': z.literal(
       '#microsoft.graph.deviceManagementConfigurationStringSettingValue'
     ),
     value: z.string(),
+    ...valueTemplate,
   }),
 ]);
 
-type SimpleSettingInstance = {
+type SimpleSettingInstance = InstanceTemplate & {
   '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance';
   settingDefinitionId: string;
   simpleSettingValue: SimpleSettingValue;
@@ -95,10 +107,11 @@ const SimpleSettingInstanceSchema = z.object({
     '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance'
   ),
   settingDefinitionId: SettingDefinitionIdSchema,
+  ...instanceTemplate,
   simpleSettingValue: SimpleSettingValueSchema,
 });
 
-type SimpleSettingCollectionInstance = {
+type SimpleSettingCollectionInstance = InstanceTemplate & {
   '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingCollectionInstance';
   settingDefinitionId: string;
   simpleSettingCollectionValue: SimpleSettingValue[];
@@ -109,10 +122,11 @@ const SimpleSettingCollectionInstanceSchema = z.object({
     '#microsoft.graph.deviceManagementConfigurationSimpleSettingCollectionInstance'
   ),
   settingDefinitionId: SettingDefinitionIdSchema,
+  ...instanceTemplate,
   simpleSettingCollectionValue: z.array(SimpleSettingValueSchema),
 });
 
-type ChoiceSettingInstance = {
+type ChoiceSettingInstance = InstanceTemplate & {
   '@odata.type': '#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance';
   settingDefinitionId: string;
   choiceSettingValue: ChoiceSettingValue;
@@ -123,10 +137,11 @@ const ChoiceSettingInstanceSchema = z.object({
     '#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance'
   ),
   settingDefinitionId: SettingDefinitionIdSchema,
+  ...instanceTemplate,
   choiceSettingValue: ChoiceSettingValueSchema,
 });
 
-type ChoiceSettingCollectionInstance = {
+type ChoiceSettingCollectionInstance = InstanceTemplate & {
   '@odata.type': '#microsoft.graph.deviceManagementConfigurationChoiceSettingCollectionInstance';
   settingDefinitionId: string;
   choiceSettingCollectionValue: ChoiceSettingValue[];
@@ -137,10 +152,11 @@ const ChoiceSettingCollectionInstanceSchema = z.object({
     '#microsoft.graph.deviceManagementConfigurationChoiceSettingCollectionInstance'
   ),
   settingDefinitionId: SettingDefinitionIdSchema,
+  ...instanceTemplate,
   choiceSettingCollectionValue: z.array(ChoiceSettingValueSchema),
 });
 
-type GroupSettingInstance = {
+type GroupSettingInstance = InstanceTemplate & {
   '@odata.type': '#microsoft.graph.deviceManagementConfigurationGroupSettingInstance';
   settingDefinitionId: string;
   groupSettingValue: GroupSettingValue;
@@ -151,10 +167,11 @@ const GroupSettingInstanceSchema = z.object({
     '#microsoft.graph.deviceManagementConfigurationGroupSettingInstance'
   ),
   settingDefinitionId: SettingDefinitionIdSchema,
+  ...instanceTemplate,
   groupSettingValue: GroupSettingValueSchema,
 });
 
-type GroupSettingCollectionInstance = {
+type GroupSettingCollectionInstance = InstanceTemplate & {
   '@odata.type': '#microsoft.graph.deviceManagementConfigurationGroupSettingCollectionInstance';
   settingDefinitionId: string;
   groupSettingCollectionValue: GroupSettingValue[];
@@ -165,6 +182,7 @@ const GroupSettingCollectionInstanceSchema = z.object({
     '#microsoft.graph.deviceManagementConfigurationGroupSettingCollectionInstance'
   ),
   settingDefinitionId: SettingDefinitionIdSchema,
+  ...instanceTemplate,
   groupSettingCollectionValue: z.array(GroupSettingValueSchema),
 });
 

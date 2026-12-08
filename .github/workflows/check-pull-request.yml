@@ -40,6 +40,8 @@ jobs:
       - name: Run affected checks
         env:
           CHECKS: ${{ steps.select.outputs.checks }}
+          # check-community-packs is strict only for the pack versions this pull request touches.
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           for check in $CHECKS; do
             npm run "$check"

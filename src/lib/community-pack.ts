@@ -32,9 +32,10 @@ export const LIMITS = {
 
 export const MIN_LENGTH = { title: 3, description: 20, justification: 80 } as const;
 
-const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g;
+// Control, bidi-override and invisible (zero-width, soft hyphen) characters.
+const CONTROL_CHARS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g;
 
-/** Strips control and bidi-override characters, normalises newlines and trims. */
+/** Strips control, bidi-override and invisible characters, normalises newlines and trims. */
 export function cleanText(value: string): string {
   return value.replace(/\r\n?/g, '\n').replace(CONTROL_CHARS, '').trim();
 }
@@ -47,10 +48,14 @@ export const VERSION_PATTERN = /^[0-9A-Za-z](?:[0-9A-Za-z.-]{0,30}[0-9A-Za-z])?$
 export const POLICY_FILE_PATTERN = /^\d{2}-[a-z0-9-]{1,60}\.json$/;
 /** Ids that collide with routes under /policy-packs/community/. */
 const RESERVED_IDS = new Set(['editor', 'index', 'none']);
+/** Folder names Windows cannot create ("nul", "aux.1"); one merged pack would break every Windows checkout. */
+const WINDOWS_DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i;
 
 export const PackIdSchema = z.string().regex(PACK_ID_PATTERN, 'Use 1-50 lowercase letters, numbers and single hyphens.').refine((id) => !id.includes('--'), 'Use single hyphens.')
-  .refine((id) => !RESERVED_IDS.has(id), 'This id is reserved. Choose another.');
-export const VersionSchema = z.string().regex(VERSION_PATTERN, 'Use 1-32 letters, numbers, dots or hyphens.');
+  .refine((id) => !RESERVED_IDS.has(id) && !WINDOWS_DEVICE.test(id), 'This id is reserved. Choose another.');
+// The version is also a folder and a branch name: no doubled punctuation, ".lock" ending or Windows device names.
+export const VersionSchema = z.string().regex(VERSION_PATTERN, 'Use 1-32 letters, numbers, dots or hyphens.')
+  .refine((version) => !/[.-]{2}|\.lock$/i.test(version) && !WINDOWS_DEVICE.test(version), 'Use single dots or hyphens, and avoid reserved names such as "con" or "nul".');
 
 const ReferenceSchema = z.string().trim().max(LIMITS.referenceLength).refine((value) => {
   try {
@@ -59,7 +64,7 @@ const ReferenceSchema = z.string().trim().max(LIMITS.referenceLength).refine((va
   } catch {
     return false;
   }
-}, 'References must be https:// links.');
+}, 'References must be https:// links.').transform((value) => new URL(value).href);
 
 /** Fields the contributor edits. Everything else in the manifest is derived server-side. */
 export const ManifestInputSchema = z.object({
@@ -77,12 +82,22 @@ export type ManifestInput = z.input<typeof ManifestInputSchema>;
 
 const SettingEntrySchema = z.object({ settingInstance: SettingInstanceSchema });
 
+/** Present on Endpoint Security policies; without it Intune imports the policy as a plain Settings Catalog policy. */
+export const TemplateReferenceSchema = z.object({
+  templateId: z.string().min(1).max(100),
+  templateFamily: z.string().max(100),
+  templateDisplayName: z.string().max(200).nullish(),
+  templateDisplayVersion: z.string().max(100).nullish(),
+});
+export type TemplateReference = z.output<typeof TemplateReferenceSchema>;
+
 export const PolicyInputSchema = z.object({
   name: line(LIMITS.policyName, 1),
   description: text(LIMITS.policyDescription).default(''),
   platforms: z.enum(COMMUNITY_PLATFORM_IDS as [CommunityPlatform, ...CommunityPlatform[]]),
   technologies: z.string(),
   settings: z.array(SettingEntrySchema).min(1, 'Add at least one setting.'),
+  templateReference: TemplateReferenceSchema.optional(),
 }).strict().superRefine((policy, ctx) => {
   if (!isKnownTechnologies(policy.technologies)) {
     ctx.addIssue({ code: 'custom', path: ['technologies'], message: `Unsupported technologies for ${COMMUNITY_PLATFORMS[policy.platforms].label}.` });
@@ -93,7 +108,8 @@ export type PolicyInput = z.input<typeof PolicyInputSchema>;
 export const SubmissionSchema = z.object({
   mode: z.enum(['new', 'edit', 'newVersion']),
   licenseAccepted: z.boolean(),
-  source: z.object({ id: PackIdSchema, version: VersionSchema }).optional(),
+  // updatedAt is the source manifest's timestamp when the edit started; the Worker rejects the edit if it has moved on.
+  source: z.object({ id: PackIdSchema, version: VersionSchema, updatedAt: z.string().max(40).optional() }).optional(),
   manifest: ManifestInputSchema,
   // Goes into the pull request body only; never published in the manifest.
   justification: text(LIMITS.justification).optional(),
@@ -114,7 +130,7 @@ export const SubmissionSchema = z.object({
   if (submission.mode === 'newVersion' && submission.source && submission.source.id !== submission.manifest.id) {
     ctx.addIssue({ code: 'custom', path: ['manifest', 'id'], message: 'A new version keeps the pack id.' });
   }
-  if (submission.mode === 'newVersion' && submission.source?.version === submission.manifest.version) {
+  if (submission.mode === 'newVersion' && submission.source?.version.toLowerCase() === submission.manifest.version.toLowerCase()) {
     ctx.addIssue({ code: 'custom', path: ['manifest', 'version'], message: 'Choose a new version label.' });
   }
   if (submission.mode !== 'new' && !submission.manifest.changeNotes) {
@@ -325,10 +341,15 @@ function expectedInstanceTypes(definition: SettingDefinition): string[] {
   }
 }
 
-function checkSimpleValue(value: { '@odata.type': string; value: string | number }, definition: SettingDefinition, report: (message: string) => void) {
+function checkSimpleValue(value: { '@odata.type': string; value: string | number }, definition: SettingDefinition, report: (message: string) => void, warn: (message: string) => void) {
   if (value['@odata.type'] === VALUE.secret) return report('Secret values cannot be shared in a community pack.');
   if (value['@odata.type'] === VALUE.reference) return report('Reference values point to tenant objects and cannot be shared.');
   const valueDefinition = definition.valueDefinition;
+  // Secret settings (some are required children) stay in the pack empty; whoever deploys it supplies the value.
+  if (valueDefinition?.isSecret) {
+    if (String(value.value) !== '') report('This setting holds a secret such as a password, which cannot be shared. Leave it empty.');
+    return;
+  }
   if (isIntegerDefinition(definition)) {
     if (value['@odata.type'] !== VALUE.integer || typeof value.value !== 'number' || !Number.isInteger(value.value)) return report('Expected a whole number.');
     if (valueDefinition?.minimumValue !== undefined && value.value < valueDefinition.minimumValue) report(`Must be at least ${valueDefinition.minimumValue}.`);
@@ -338,8 +359,14 @@ function checkSimpleValue(value: { '@odata.type': string; value: string | number
   if (value['@odata.type'] !== VALUE.string || typeof value.value !== 'string') return report('Expected text.');
   const length = value.value.length;
   if (length > LIMITS.stringValue) return report(`Text is longer than ${LIMITS.stringValue} characters.`);
+  if (!length) warn('The text value is empty.');
   if (valueDefinition?.minimumLength && length < valueDefinition.minimumLength) report(`Must be at least ${valueDefinition.minimumLength} characters.`);
   if (valueDefinition?.maximumLength && length > valueDefinition.maximumLength) report(`Must be at most ${valueDefinition.maximumLength} characters.`);
+}
+
+/** Ids marked required in a group's or option's dependency list. */
+export function requiredIds(list?: Array<{ dependedOnBy: string; required?: boolean }>): string[] {
+  return (list ?? []).filter((item) => item.required).map((item) => item.dependedOnBy);
 }
 
 /** Ids a choice option allows as children. */
@@ -347,8 +374,11 @@ export function optionChildIds(definition: SettingDefinition, optionId: string):
   return definition.options?.find((option) => option.itemId === optionId)?.dependedOnBy?.map((item) => item.dependedOnBy) ?? [];
 }
 
-function checkChildren(children: SettingInstance[], allowed: string[], parent: SettingDefinition, report: (message: string, settingId?: string) => void, visit: (child: SettingInstance) => void) {
+function checkChildren(children: SettingInstance[], allowed: string[], required: string[], parent: SettingDefinition, report: (message: string, settingId?: string) => void, visit: (child: SettingInstance) => void) {
   const seen = new Set<string>();
+  for (const id of required) {
+    if (!children.some((child) => child.settingDefinitionId === id)) report(`Required by ${parent.displayName || parent.id} but missing.`, id);
+  }
   for (const child of children) {
     if (seen.has(child.settingDefinitionId)) report('Appears more than once in the same parent.', child.settingDefinitionId);
     seen.add(child.settingDefinitionId);
@@ -365,6 +395,9 @@ export function validatePolicy(policy: Pick<CommunityPolicy, 'platforms' | 'tech
   const visit = (instance: SettingInstance, depth: number, root: boolean) => {
     const id = instance.settingDefinitionId;
     const error = (message: string, settingId = id) => issues.push({ level: 'error', policy: policyIndex, settingId, message });
+    const warn = (message: string) => issues.push({ level: 'warning', policy: policyIndex, settingId: id, message });
+    // Required children the catalog knows; the editor cannot add ones it has no definition for.
+    const required = (list?: Array<{ dependedOnBy: string; required?: boolean }>) => requiredIds(list).filter((childId) => lookup(childId));
     if (depth > LIMITS.depth) return error('Settings are nested too deeply.');
     const definition = lookup(id);
     if (!definition) return error('Not found in the current settings catalog.');
@@ -380,7 +413,7 @@ export function validatePolicy(policy: Pick<CommunityPolicy, 'platforms' | 'tech
       case INSTANCE.choice: {
         const value = instance.choiceSettingValue.value;
         if (!definition.options?.some((option) => option.itemId === value)) return error('Selected option does not exist.');
-        checkChildren(instance.choiceSettingValue.children, optionChildIds(definition, value), definition, error, descend);
+        checkChildren(instance.choiceSettingValue.children, optionChildIds(definition, value), required(definition.options?.find((option) => option.itemId === value)?.dependedOnBy), definition, error, descend);
         break;
       }
       case INSTANCE.choiceCollection: {
@@ -389,23 +422,23 @@ export function validatePolicy(policy: Pick<CommunityPolicy, 'platforms' | 'tech
         if (new Set(values.map((value) => value.value)).size !== values.length) error('Options are selected more than once.');
         for (const value of values) {
           if (!definition.options?.some((option) => option.itemId === value.value)) error('Selected option does not exist.');
-          else checkChildren(value.children, optionChildIds(definition, value.value), definition, error, descend);
+          else checkChildren(value.children, optionChildIds(definition, value.value), required(definition.options?.find((option) => option.itemId === value.value)?.dependedOnBy), definition, error, descend);
         }
         break;
       }
       case INSTANCE.simple:
-        checkSimpleValue(instance.simpleSettingValue, definition, error);
+        checkSimpleValue(instance.simpleSettingValue, definition, error, warn);
         break;
       case INSTANCE.simpleCollection: {
         const values = instance.simpleSettingCollectionValue;
         if (!values.length) error('Add at least one value.');
         if (values.length > LIMITS.collectionValues) error(`At most ${LIMITS.collectionValues} values.`);
         if (definition.maximumCount && values.length > definition.maximumCount) error(`At most ${definition.maximumCount} values.`);
-        values.forEach((value) => checkSimpleValue(value, definition, error));
+        values.forEach((value) => checkSimpleValue(value, definition, error, warn));
         break;
       }
       case INSTANCE.group:
-        checkChildren(instance.groupSettingValue.children, definition.childIds ?? [], definition, error, descend);
+        checkChildren(instance.groupSettingValue.children, definition.childIds ?? [], required(definition.dependedOnBy), definition, error, descend);
         break;
       case INSTANCE.groupCollection: {
         const groups = instance.groupSettingCollectionValue;
@@ -414,7 +447,7 @@ export function validatePolicy(policy: Pick<CommunityPolicy, 'platforms' | 'tech
         if (groups.length > LIMITS.collectionValues) error(`At most ${LIMITS.collectionValues} entries.`);
         for (const group of groups) {
           if (!group.children.length) error('An entry has no settings.');
-          checkChildren(group.children, definition.childIds ?? [], definition, error, descend);
+          checkChildren(group.children, definition.childIds ?? [], required(definition.dependedOnBy), definition, error, descend);
         }
         break;
       }
@@ -432,6 +465,13 @@ export function validatePolicy(policy: Pick<CommunityPolicy, 'platforms' | 'tech
       issues.push({ level: 'error', policy: policyIndex, settingId: settingInstance.settingDefinitionId, message: `Intune deploys ${deploymentKind(definition)} settings separately from ${kind} settings. Move it to its own policy.` });
     }
     visit(settingInstance, 0, true);
+  }
+  // A real policy lists fewer technologies than its settings support (an "mdm" policy holds "mdm,configManager"
+  // settings), so the check is only that every technology the policy claims is one its settings support.
+  if (policy.settings.every(({ settingInstance }) => lookup(settingInstance.settingDefinitionId))) {
+    const supported = new Set(policy.settings.flatMap(({ settingInstance }) => flags(lookup(settingInstance.settingDefinitionId)?.applicability?.technologies)));
+    const unsupported = flags(policy.technologies).filter((technology) => !supported.has(technology));
+    if (unsupported.length) issues.push({ level: 'error', policy: policyIndex, message: `None of these settings support the "${unsupported.join(',')}" technology this policy claims.` });
   }
   return issues;
 }
@@ -478,7 +518,7 @@ export function defaultOptionChildren(definition: SettingDefinition, optionId: s
 
 /** Group children start with the required ones, or all non-collection children when none are marked required. */
 export function defaultGroupChildren(definition: SettingDefinition, lookup: DefinitionLookup, depth = 0): SettingInstance[] {
-  const required = new Set((definition.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
+  const required = new Set(requiredIds(definition.dependedOnBy));
   const ids = definition.childIds ?? [];
   const chosen = required.size ? ids.filter((id) => required.has(id)) : ids.filter((id) => {
     const type = lookup(id)?.['@odata.type'];
@@ -567,19 +607,9 @@ export function createInstanceWithRequiredChild(
   };
 
   switch (definition['@odata.type']) {
-    case T.group: {
-      const required = new Set((definition.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
-      const children = (definition.childIds ?? []).filter((id) => required.has(id) || includesTarget(id) || savedChildren.some((item) => item.settingDefinitionId === id)).map(requireDefinition);
-      if (!children.some((child) => {
-        const childDefinition = lookup(child.settingDefinitionId);
-        return child.settingDefinitionId === targetId || (!!childDefinition && containsDefinition(childDefinition, targetId, lookup));
-      })) {
-        throw new Error(`${targetId} is not a child of ${definition.displayName || definition.id}.`);
-      }
-      return { '@odata.type': INSTANCE.group, settingDefinitionId: definition.id, groupSettingValue: { children } };
-    }
+    case T.group:
     case T.groupCollection: {
-      const required = new Set((definition.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
+      const required = new Set(requiredIds(definition.dependedOnBy));
       const children = (definition.childIds ?? []).filter((id) => required.has(id) || includesTarget(id) || savedChildren.some((item) => item.settingDefinitionId === id)).map(requireDefinition);
       if (!children.some((child) => {
         const childDefinition = lookup(child.settingDefinitionId);
@@ -587,6 +617,7 @@ export function createInstanceWithRequiredChild(
       })) {
         throw new Error(`${targetId} is not a child of ${definition.displayName || definition.id}.`);
       }
+      if (definition['@odata.type'] === T.group) return { '@odata.type': INSTANCE.group, settingDefinitionId: definition.id, groupSettingValue: { children } };
       return { '@odata.type': INSTANCE.groupCollection, settingDefinitionId: definition.id, groupSettingCollectionValue: [{ children }, ...(existing?.['@odata.type'] === INSTANCE.groupCollection ? existing.groupSettingCollectionValue.slice(1) : [])] };
     }
     case T.choice: {
@@ -596,7 +627,7 @@ export function createInstanceWithRequiredChild(
         ?? definition.options?.find(supportsTarget);
       if (!option) throw new Error(`${targetId} is not available under ${definition.displayName || definition.id}.`);
       savedChildren = savedValue?.value === option.itemId ? savedValue.children : [];
-      const required = new Set((option.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
+      const required = new Set(requiredIds(option.dependedOnBy));
       const children = (option.dependedOnBy ?? [])
         .map((item) => item.dependedOnBy)
         .filter((id) => required.has(id) || includesTarget(id) || savedChildren.some((item) => item.settingDefinitionId === id))
@@ -610,7 +641,7 @@ export function createInstanceWithRequiredChild(
         ?? definition.options?.find(supportsTarget);
       if (!option) throw new Error(`${targetId} is not available under ${definition.displayName || definition.id}.`);
       savedChildren = savedValues.find((item) => item.value === option.itemId)?.children ?? [];
-      const required = new Set((option.dependedOnBy ?? []).filter((item) => item.required).map((item) => item.dependedOnBy));
+      const required = new Set(requiredIds(option.dependedOnBy));
       const children = (option.dependedOnBy ?? [])
         .map((item) => item.dependedOnBy)
         .filter((id) => required.has(id) || includesTarget(id) || savedChildren.some((item) => item.settingDefinitionId === id))
@@ -645,9 +676,10 @@ const ImportedPolicySchema = z.object({
   platforms: z.string().optional(),
   technologies: z.string().optional(),
   settings: z.array(z.object({ settingInstance: SettingInstanceSchema })),
+  templateReference: z.object({ templateId: z.string().nullish(), templateFamily: z.string().nullish(), templateDisplayName: z.string().nullish(), templateDisplayVersion: z.string().nullish() }).nullish(),
 });
 
-export type ImportedPolicy = { name: string; description: string; platforms: CommunityPlatform; technologies: string; settings: Array<{ settingInstance: SettingInstance }> };
+export type ImportedPolicy = { name: string; description: string; platforms: CommunityPlatform; technologies: string; settings: Array<{ settingInstance: SettingInstance }>; templateReference?: TemplateReference };
 
 /** Parses a Settings Catalog policy exported from Graph, Intune or Micke K's IntuneManagement. */
 export function parseImportedPolicy(value: unknown, fallbackName: string): ImportedPolicy {
@@ -664,6 +696,8 @@ export function parseImportedPolicy(value: unknown, fallbackName: string): Impor
     platforms: platform,
     technologies,
     settings: policy.settings.map(({ settingInstance }) => ({ settingInstance })),
+    // Plain Settings Catalog exports carry an empty templateId.
+    ...(policy.templateReference?.templateId ? { templateReference: TemplateReferenceSchema.parse({ ...policy.templateReference, templateFamily: policy.templateReference.templateFamily ?? 'none' }) } : {}),
   };
 }
 
@@ -691,17 +725,24 @@ export function normalizeInstance(instance: SettingInstance, lookup: DefinitionL
   }
 }
 
-/** manifest.md placed in the ZIP, matching the Microsoft packs. */
-export function manifestMarkdown({ manifest, policies }: CommunityPackVersion): string {
+/** manifest.md placed in the ZIP, matching the Microsoft packs. Also used for a draft's ZIP, which has no authors yet. */
+export function manifestMarkdown({ manifest, policies }: {
+  manifest: Pick<CommunityManifest, 'id' | 'title' | 'version' | 'description' | 'references'> & Partial<Pick<CommunityManifest, 'edition' | 'changeNotes' | 'notes' | 'authors' | 'contributors'>>;
+  policies: Array<{ file: string; name: string; platforms: CommunityPlatform; settings: unknown[] }>;
+}): string {
+  const authors = manifest.authors ?? [];
+  const contributors = manifest.contributors ?? [];
   const people = (list: Person[]) => list.map((person) => `@${person.login}`).join(', ');
   const lines = [
     `# ${manifest.title} — Version ${manifest.version}`,
     '',
-    `Community policy pack \`${manifest.id}\`. Contributed by ${people(manifest.authors)}${manifest.contributors.length ? `, with changes from ${people(manifest.contributors)}` : ''}.`,
+    `Community policy pack \`${manifest.id}\`. ${authors.length ? `Contributed by ${people(authors)}${contributors.length ? `, with changes from ${people(contributors)}` : ''}.` : 'Unpublished draft: not reviewed.'}`,
     '',
     '**Community packs are reviewed for format and catalog validity, not endorsed by Microsoft. Test in a pilot group before broad deployment.**',
     '',
     manifest.description,
+    '',
+    `License: ${COMMUNITY_LICENSE} (https://github.com/Lewis-Barry/IntuneSettingsCatalogViewer/blob/main/LICENSE)`,
   ];
   if (manifest.edition) lines.push('', `Edition: ${manifest.edition}`);
   if (manifest.changeNotes) lines.push('', '## Changes in this version', '', manifest.changeNotes);

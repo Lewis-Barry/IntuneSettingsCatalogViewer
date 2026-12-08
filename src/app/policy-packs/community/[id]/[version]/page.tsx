@@ -51,7 +51,8 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
   const latest = pack.versions[0].manifest.version === manifest.version;
   const settings = loadSettings();
   const definitions = new Map(settings.map((setting) => [setting.id, setting]));
-  const drift = validatePack(entry.policies, (id) => definitions.get(id));
+  // Warnings (such as a setting shared by two policies) were already true at approval; only errors mean drift.
+  const drift = validatePack(entry.policies, (id) => definitions.get(id)).filter((issue) => issue.level === 'error');
   const lookup = { baselines: definitions, settings: new Map() };
   const policies = entry.policies.map((policy) => {
     const instances = policy.settings.map(({ settingInstance }) => SettingInstanceSchema.parse(settingInstance));
@@ -114,7 +115,7 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
               <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <span className="min-w-0 text-sm font-semibold break-words">{policy.name}</span>
                 <span className="text-xs text-fluent-text-secondary sm:ml-auto">
-                  {COMMUNITY_PLATFORMS[policy.platforms].label} · {policy.tree.length} top-level {policy.tree.length === 1 ? 'setting' : 'settings'}
+                  {COMMUNITY_PLATFORMS[policy.platforms].label}{policy.templateReference?.templateDisplayName ? ` · ${policy.templateReference.templateDisplayName} template` : ''} · {policy.tree.length} top-level {policy.tree.length === 1 ? 'setting' : 'settings'}
                 </span>
               </span>
             </summary>

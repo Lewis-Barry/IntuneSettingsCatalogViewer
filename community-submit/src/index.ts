@@ -1,11 +1,9 @@
 import {
   buildManifest,
   COMMUNITY_LICENSE,
-  instanceChildren,
   LIMITS,
   ManifestSchema,
   SubmissionSchema,
-  validatePack,
   zodMessages,
   type CommunityManifest,
   type Person,
@@ -17,7 +15,8 @@ type Env = {
   PUBLIC_WORKER_URL: string;
   GITHUB_REPOSITORY: string;
   GITHUB_DEFAULT_BRANCH: string;
-  CATALOG_BASE_URL: string;
+  /** Optional comma-separated GitHub user ids that may not submit. */
+  BLOCKED_USER_IDS?: string;
   GITHUB_APP_ID: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
@@ -31,6 +30,7 @@ type TokenPayload = { purpose: 'oauth' | 'session'; exp: number; returnTo?: stri
 type GitHubFile = { name: string; type: string; content?: string; encoding?: string };
 type StoredPack = { manifest: CommunityManifest; directory: string };
 type GitHubResponse = { number?: number; html_url?: string };
+type OpenPr = { number: number; html_url: string; head: { ref: string; repo: { full_name: string } | null } };
 
 class HttpError extends Error {
   constructor(readonly status: number, message: string, readonly details: string[] = []) {
@@ -41,13 +41,6 @@ class HttpError extends Error {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const MAX_OPEN_PRS = 3;
-let definitionRootsRequest: Promise<Record<string, string>> | undefined;
-let editorCatalogVersion: Promise<string> | undefined;
-let loadedCatalogVersion: string | undefined;
-let catalogExpiresAt = 0;
-let catalogRefresh: Promise<{ version: string; roots: Record<string, string> }> | undefined;
-const definitionRequests = new Map<number, Promise<void>>();
-const definitions = new Map<string, import('../../src/lib/types').SettingDefinition>();
 
 function json(body: unknown, status = 200, headers?: HeadersInit): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'cache-control': 'no-store', 'content-type': 'application/json; charset=utf-8', ...headers } });
@@ -84,30 +77,27 @@ function encodeJson(value: unknown): string {
   return b64url(encoder.encode(JSON.stringify(value)));
 }
 
-async function hmac(value: string, env: Env): Promise<Uint8Array> {
+async function hmacKey(env: Env): Promise<CryptoKey> {
   if (!env.SESSION_SECRET || env.SESSION_SECRET.length < 32) throw new HttpError(503, 'Session signing is not configured.');
-  const key = await crypto.subtle.importKey('raw', encoder.encode(env.SESSION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
-  return new Uint8Array(await crypto.subtle.sign('HMAC', key, encoder.encode(value)));
+  return crypto.subtle.importKey('raw', encoder.encode(env.SESSION_SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
 }
 
 async function signToken(payload: TokenPayload, env: Env): Promise<string> {
   const encoded = encodeJson(payload);
-  return `${encoded}.${b64url(await hmac(encoded, env))}`;
+  return `${encoded}.${b64url(new Uint8Array(await crypto.subtle.sign('HMAC', await hmacKey(env), encoder.encode(encoded))))}`;
 }
 
 async function verifyToken(token: string, env: Env): Promise<TokenPayload> {
   const [encoded, signature, extra] = token.split('.');
   if (!encoded || !signature || extra) throw new HttpError(401, 'Invalid or expired session.');
-  let actual: Uint8Array;
+  const key = await hmacKey(env);
+  let valid = false;
   try {
-    actual = decodeB64url(signature);
+    valid = await crypto.subtle.verify('HMAC', key, arrayBuffer(decodeB64url(signature)), encoder.encode(encoded));
   } catch {
-    throw new HttpError(401, 'Invalid or expired session.');
+    // Not base64url: treated as an invalid signature.
   }
-  const expected = await hmac(encoded, env);
-  if (actual.length !== expected.length || actual.some((byte, index) => byte !== expected[index])) {
-    throw new HttpError(401, 'Invalid or expired session.');
-  }
+  if (!valid) throw new HttpError(401, 'Invalid or expired session.');
   let payload: TokenPayload;
   try {
     payload = JSON.parse(decoder.decode(decodeB64url(encoded))) as TokenPayload;
@@ -171,7 +161,14 @@ async function authLogin(request: Request, env: Env): Promise<Response> {
 
 async function authCallback(request: Request, env: Env): Promise<Response> {
   const query = new URL(request.url).searchParams;
-  if (query.has('error')) throw new HttpError(401, 'GitHub sign-in was cancelled or denied.');
+  if (query.has('error')) {
+    // The signed state proves where the user came from, so send them back instead of showing JSON.
+    const cancelled = await verifyToken(query.get('state') ?? '', env).catch(() => undefined);
+    if (cancelled?.purpose === 'oauth' && cancelled.returnTo && new URL(cancelled.returnTo).origin === siteOrigin(env)) {
+      return new Response(null, { status: 302, headers: { 'cache-control': 'no-store', location: `${cancelled.returnTo.split('#')[0]}#community-error=cancelled` } });
+    }
+    throw new HttpError(401, 'GitHub sign-in was cancelled or denied.');
+  }
   const code = query.get('code');
   const state = query.get('state');
   if (!code || !state) throw new HttpError(400, 'GitHub did not return a sign-in code.');
@@ -325,76 +322,6 @@ async function readLimitedBody(request: Request): Promise<string> {
   }
 }
 
-async function catalogJson<T>(file: string, env: Env): Promise<T> {
-  const base = env.CATALOG_BASE_URL.replace(/\/+$/, '');
-  const response = await fetch(`${base}/${file}`);
-  if (!response.ok) throw new HttpError(503, `Settings catalog data could not be loaded (${response.status}).`);
-  return response.json() as Promise<T>;
-}
-
-async function loadCatalog(env: Env): Promise<{ version: string; roots: Record<string, string> }> {
-  if (Date.now() < catalogExpiresAt && editorCatalogVersion && definitionRootsRequest) {
-    return { version: await editorCatalogVersion, roots: await definitionRootsRequest };
-  }
-  catalogRefresh ??= Promise.all([
-    catalogJson<{ version: string }>('roots.json', env),
-    catalogJson<Record<string, string>>('definition-roots.json', env),
-  ]).then(([catalog, roots]) => {
-    if (loadedCatalogVersion && catalog.version !== loadedCatalogVersion) {
-      definitions.clear();
-      definitionRequests.clear();
-    }
-    loadedCatalogVersion = catalog.version;
-    editorCatalogVersion = Promise.resolve(catalog.version);
-    definitionRootsRequest = Promise.resolve(roots);
-    catalogExpiresAt = Date.now() + 5 * 60 * 1000;
-    return { version: catalog.version, roots };
-  }).catch((error) => {
-    editorCatalogVersion = undefined;
-    definitionRootsRequest = undefined;
-    catalogExpiresAt = 0;
-    throw error;
-  }).finally(() => { catalogRefresh = undefined; });
-  return catalogRefresh;
-}
-
-function bucketFor(rootId: string): number {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < rootId.length; index++) {
-    hash ^= rootId.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193) >>> 0;
-  }
-  return hash % 64;
-}
-
-async function loadDefinitions(submission: Submission, env: Env): Promise<void> {
-  const { roots, version } = await loadCatalog(env);
-  const ids = new Set<string>();
-  const visit = (instance: Submission['policies'][number]['settings'][number]['settingInstance']) => {
-    ids.add(instance.settingDefinitionId);
-    for (const child of instanceChildren(instance)) visit(child);
-  };
-  for (const policy of submission.policies) for (const entry of policy.settings) visit(entry.settingInstance);
-  const buckets = new Set<number>();
-  for (const id of ids) {
-    const rootId = roots[id];
-    if (rootId) buckets.add(bucketFor(rootId));
-  }
-  await Promise.all([...buckets].map((bucket) => {
-    let request = definitionRequests.get(bucket);
-    if (!request) {
-      request = catalogJson<import('../../src/lib/types').SettingDefinition[]>(`defs-${bucket}.json?v=${version}`, env)
-        .then((list) => { for (const definition of list) definitions.set(definition.id, definition); })
-        .catch((error) => {
-          definitionRequests.delete(bucket);
-          throw error;
-        });
-      definitionRequests.set(bucket, request);
-    }
-    return request;
-  }));
-}
-
 async function getDirectory(path: string, token: string): Promise<GitHubFile[]> {
   try {
     const result = await github<GitHubFile[] | GitHubFile>(path, token);
@@ -425,46 +352,62 @@ async function findStoredPack(id: string, token: string, owner: string, repo: st
   }));
 }
 
-async function countOpenSubmissions(user: User, token: string, owner: string, repo: string): Promise<void> {
-  const marker = `Community submitter ID: ${user.id}`;
-  const query = encodeURIComponent(`repo:${owner}/${repo} is:pr is:open in:body "${marker}"`);
-  const results = await github<{ total_count: number; items: Array<{ body?: string | null }> }>(`/search/issues?q=${query}&per_page=100`, token);
-  const count = results.items.filter((item) => item.body?.includes(marker)).length;
-  if (count >= MAX_OPEN_PRS) throw new HttpError(429, `You already have ${MAX_OPEN_PRS} open community-pack pull requests. Wait for review before submitting another.`);
+/**
+ * Open submissions, read from branch names. Only this Worker can create `community-<user id>-<pack id>--<version>`
+ * branches in the repository, so unlike text in a pull request body the name cannot be forged by another user.
+ */
+async function openSubmissions(token: string, owner: string, repo: string): Promise<OpenPr[]> {
+  // shortcut: reads the first 100 open pull requests, page when the repository regularly has more open.
+  const pulls = await github<OpenPr[]>(`/repos/${owner}/${repo}/pulls?state=open&per_page=100`, token);
+  return pulls.filter((pr) => pr.head.repo?.full_name.toLowerCase() === `${owner}/${repo}`.toLowerCase() && pr.head.ref.startsWith('community-'));
 }
 
 function escapeMarkdown(value: string): string {
-  return value.replace(/([\\`*_{}[\]()#+.!|>~-])/g, '\\$1').replace(/@/g, '&#64;');
+  return value.replace(/([\\`*_{}[\]()#+.!|>~-])/g, '\\$1').replace(/@/g, '&#64;').replace(/</g, '&lt;');
 }
 
 async function submit(request: Request, env: Env, user: User): Promise<Response> {
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
     throw new HttpError(415, 'Content-Type must be application/json.');
   }
-  const raw = await readLimitedBody(request);
-  let input: unknown;
-  try {
-    input = JSON.parse(raw);
-  } catch {
-    throw new HttpError(400, 'Request body must be valid JSON.');
+  if ((env.BLOCKED_USER_IDS ?? '').split(',').map((id) => id.trim()).includes(String(user.id))) {
+    throw new HttpError(403, 'This account cannot submit community packs.');
   }
-  const result = SubmissionSchema.safeParse(input);
+  const raw = await readLimitedBody(request);
+  let result: ReturnType<typeof SubmissionSchema.safeParse>;
+  try {
+    result = SubmissionSchema.safeParse(JSON.parse(raw));
+  } catch (error) {
+    // Deeply nested settings overflow the stack before the schema can reject them.
+    throw new HttpError(error instanceof SyntaxError ? 400 : 422, error instanceof SyntaxError ? 'Request body must be valid JSON.' : 'Settings are nested too deeply.');
+  }
   if (!result.success) throw new HttpError(422, 'Submission is invalid.', zodMessages(result.error));
   const submission = result.data;
-  await loadDefinitions(submission, env);
-  const catalogIssues = validatePack(submission.policies, (id) => definitions.get(id)).filter((issue) => issue.level === 'error');
-  if (catalogIssues.length) throw new HttpError(422, 'Settings do not match the current catalog.', catalogIssues.map((issue) => `${issue.settingId ?? 'setting'}: ${issue.message}`));
+  // Settings are checked against the catalog by the editor before submitting and by check-community-packs on the pull request.
 
   const { owner, repo } = repoParts(env);
   const token = await installationToken(env);
-  await countOpenSubmissions(user, token, owner, repo);
-  const stored = await findStoredPack(submission.manifest.id, token, owner, repo);
+  const { id, version } = submission.manifest;
+  const branch = `community-${user.id}-${id}--${version}`;
+  const open = await openSubmissions(token, owner, repo);
+  const mine = open.filter((pr) => pr.head.ref.startsWith(`community-${user.id}-`));
+  // Submitting the same pack and version again updates the contributor's open pull request.
+  const existing = mine.find((pr) => pr.head.ref === branch);
+  if (!existing && mine.length >= MAX_OPEN_PRS) throw new HttpError(429, `You already have ${MAX_OPEN_PRS} open community-pack pull requests. Wait for review before submitting another.`);
+  if (submission.mode === 'new' && open.some((pr) => pr !== existing && pr.head.ref.replace(/^community-\d+-/, '').startsWith(`${id}--`))) {
+    throw new HttpError(409, 'An open submission already uses that pack id. Choose another id, or wait for that submission to be reviewed.');
+  }
+  const stored = await findStoredPack(id, token, owner, repo);
   const source = submission.source ? stored.find((item) => item.manifest.version === submission.source!.version) : undefined;
   const latest = [...stored].sort((a, b) => b.manifest.createdAt.localeCompare(a.manifest.createdAt) || b.manifest.version.localeCompare(a.manifest.version))[0];
   if (submission.mode === 'new' && stored.length) throw new HttpError(409, 'That pack id already exists. Choose another.');
   if (submission.mode === 'edit' && (!source || source !== latest)) throw new HttpError(409, 'Only the latest published version can be edited. Reload the community pack and try again.');
+  if (submission.mode === 'edit' && submission.source?.updatedAt && source && source.manifest.updatedAt !== submission.source.updatedAt) {
+    throw new HttpError(409, 'This pack version was changed after you started editing, and submitting would undo that change. Export your draft, choose Start over to load the current version, then re-apply your changes.');
+  }
   if (submission.mode === 'newVersion' && !source) throw new HttpError(409, 'The source pack version no longer exists.');
-  if (submission.mode === 'newVersion' && stored.some((item) => item.manifest.version === submission.manifest.version)) {
+  // Compared without case: "V2" and "v2" are one folder on Windows and macOS.
+  if (submission.mode === 'newVersion' && stored.some((item) => item.manifest.version.toLowerCase() === version.toLowerCase())) {
     throw new HttpError(409, 'That version already exists for this pack.');
   }
 
@@ -477,9 +420,12 @@ async function submit(request: Request, env: Env, user: User): Promise<Response>
   const baseMeta = {
     authors,
     contributors,
-    createdAt: original?.createdAt ?? now,
+    // A new version is new: only an edit keeps the date, which is what the site sorts versions by.
+    createdAt: submission.mode === 'edit' && original ? original.createdAt : now,
     updatedAt: now,
-    ...(submission.mode === 'newVersion' && submission.source ? { basedOn: submission.source } : original?.basedOn ? { basedOn: original.basedOn } : {}),
+    ...(submission.mode === 'newVersion' && submission.source
+      ? { basedOn: { id: submission.source.id, version: submission.source.version } }
+      : original?.basedOn ? { basedOn: original.basedOn } : {}),
   };
   let built: ReturnType<typeof buildManifest>;
   try {
@@ -487,19 +433,22 @@ async function submit(request: Request, env: Env, user: User): Promise<Response>
   } catch (error) {
     throw new HttpError(422, 'Could not build the pack manifest.', [error instanceof Error ? error.message : String(error)]);
   }
-  const targetDir = `community-packs/${submission.manifest.id}/${submission.manifest.version}`;
+  const targetDir = `community-packs/${id}/${version}`;
   const oldPolicyFiles = submission.mode === 'edit' && source
     ? await getDirectory(`/repos/${owner}/${repo}/contents/${source.directory}/policies`, token)
     : [];
-  const policyEntries = await Promise.all(built.files.map(async ({ file, policy }) => ({
-    path: `${targetDir}/policies/${file}`,
-    mode: '100644',
-    type: 'blob',
-    content: JSON.stringify({ name: policy.name, description: policy.description, platforms: policy.platforms, technologies: policy.technologies, settings: policy.settings }),
-  })));
+  // Indented so a reviewer sees which values an edit changed.
+  const file = (path: string, value: unknown) => ({ path, mode: '100644', type: 'blob', content: `${JSON.stringify(value, null, 2)}\n` });
   const entries = [
-    { path: `${targetDir}/manifest.json`, mode: '100644', type: 'blob', content: JSON.stringify(built.manifest, null, 2) },
-    ...policyEntries,
+    file(`${targetDir}/manifest.json`, built.manifest),
+    ...built.files.map(({ file: name, policy }) => file(`${targetDir}/policies/${name}`, {
+      name: policy.name,
+      description: policy.description,
+      platforms: policy.platforms,
+      technologies: policy.technologies,
+      settings: policy.settings,
+      ...(policy.templateReference ? { templateReference: policy.templateReference } : {}),
+    })),
     ...oldPolicyFiles
       .filter(({ type, name }) => type === 'file' && name.endsWith('.json') && !built.files.some((item) => item.file === name))
       .map(({ name }) => ({ path: `${targetDir}/policies/${name}`, mode: '100644', type: 'blob', sha: null })),
@@ -514,50 +463,51 @@ async function submit(request: Request, env: Env, user: User): Promise<Response>
     method: 'POST',
     body: JSON.stringify({ base_tree: baseCommit.tree.sha, tree: entries }),
   });
-  const branch = `community-${user.id}-${submission.manifest.id}-${Date.now()}-${b64url(crypto.getRandomValues(new Uint8Array(5)))}`;
+  const action = submission.mode === 'edit' ? 'Update' : 'Add';
   const commit = await github<{ sha: string }>(`/repos/${owner}/${repo}/git/commits`, token, {
     method: 'POST',
-    body: JSON.stringify({
-      message: `${submission.mode === 'edit' ? 'Update' : 'Add'} community pack ${submission.manifest.id} ${submission.manifest.version}`,
-      tree: tree.sha,
-      parents: [branchInfo.object.sha],
-    }),
+    body: JSON.stringify({ message: `${action} community pack ${id} ${version}`, tree: tree.sha, parents: [branchInfo.object.sha] }),
   });
-  await github(`/repos/${owner}/${repo}/git/refs`, token, {
-    method: 'POST',
-    body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: commit.sha }),
-  });
-  const action = submission.mode === 'edit' ? 'Update' : 'Add';
-  const pr = await github<GitHubResponse>(`/repos/${owner}/${repo}/pulls`, token, {
-    method: 'POST',
-    body: JSON.stringify({
-      title: `${action} community pack: ${built.manifest.title} ${built.manifest.version}`,
-      head: branch,
-      base: env.GITHUB_DEFAULT_BRANCH,
-      body: [
-        `Community submitter ID: ${user.id}`,
-        `Submitted by @${user.login}`,
-        '',
-        `## Why this pack should be added`,
-        escapeMarkdown(submission.justification ?? (submission.mode === 'new' ? '' : 'Update to an existing pack.')),
-        '',
-        `## Description`,
-        escapeMarkdown(built.manifest.description),
-        built.manifest.changeNotes ? `\n## What changed\n${escapeMarkdown(built.manifest.changeNotes)}` : '',
-        '',
-        `Pack: \`${built.manifest.id}\` · version \`${built.manifest.version}\`${built.manifest.edition ? ` · edition ${escapeMarkdown(built.manifest.edition)}` : ''}`,
-        `License: \`${COMMUNITY_LICENSE}\``,
-        submission.mode === 'edit' ? `Editing the latest version of \`${built.manifest.id}\`.` : '',
-        '',
-        `## Maintainer review`,
-        `- [ ] Verify the stated audience and purpose.`,
-        `- [ ] Review configured values, platforms and potential conflicts.`,
-        `- [ ] Check references, deployment notes and licensing.`,
-      ].filter(Boolean).join('\n'),
-    }),
-  });
+  const moveBranch = () => github(`/repos/${owner}/${repo}/git/refs/heads/${branch}`, token, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: true }) });
+  if (existing) await moveBranch();
+  else {
+    // A 422 means the branch is left over from a closed pull request; reuse it.
+    await github(`/repos/${owner}/${repo}/git/refs`, token, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: commit.sha }) })
+      .catch((error) => {
+        if (error instanceof HttpError && error.message.includes('(422)')) return moveBranch();
+        throw error;
+      });
+  }
+  const otherAuthors = original ? authors.filter((person) => person.id !== user.id) : [];
+  const description = {
+    title: `${action} community pack: ${built.manifest.title} ${built.manifest.version}`,
+    body: [
+      `Submitted by @${user.login} (GitHub user ID ${user.id})`,
+      otherAuthors.length ? `Original authors: ${otherAuthors.map((person) => `@${person.login}`).join(', ')}` : '',
+      '',
+      `## Why this pack should be added`,
+      escapeMarkdown(submission.justification ?? (submission.mode === 'new' ? '' : 'Update to an existing pack.')),
+      '',
+      `## Description`,
+      escapeMarkdown(built.manifest.description),
+      built.manifest.changeNotes ? `\n## What changed\n${escapeMarkdown(built.manifest.changeNotes)}` : '',
+      '',
+      `Pack: \`${built.manifest.id}\` · version \`${built.manifest.version}\`${built.manifest.edition ? ` · edition ${escapeMarkdown(built.manifest.edition)}` : ''}`,
+      `License: \`${COMMUNITY_LICENSE}\``,
+      submission.mode === 'edit' ? `Editing the latest version of \`${built.manifest.id}\`.` : '',
+      '',
+      `## Maintainer review`,
+      `- [ ] Verify the stated audience and purpose.`,
+      `- [ ] Review configured values, platforms and potential conflicts.`,
+      `- [ ] Check references, deployment notes and licensing.`,
+      `- [ ] \`check-community-packs\` passes (settings match the catalog).`,
+    ].filter(Boolean).join('\n'),
+  };
+  const pr = existing
+    ? await github<GitHubResponse>(`/repos/${owner}/${repo}/pulls/${existing.number}`, token, { method: 'PATCH', body: JSON.stringify(description) })
+    : await github<GitHubResponse>(`/repos/${owner}/${repo}/pulls`, token, { method: 'POST', body: JSON.stringify({ ...description, head: branch, base: env.GITHUB_DEFAULT_BRANCH }) });
   if (!pr.html_url || !pr.number) throw new HttpError(502, 'GitHub created a pull request but returned no URL or number.');
-  return json({ pullRequestUrl: pr.html_url, number: pr.number });
+  return json({ pullRequestUrl: pr.html_url, number: pr.number, updated: !!existing });
 }
 
 async function route(request: Request, env: Env): Promise<Response> {
@@ -592,4 +542,4 @@ export default {
   },
 };
 
-export const testHelpers = { derLength, pkcs8, bucketFor };
+export const testHelpers = { derLength, pkcs8 };

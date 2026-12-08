@@ -1,10 +1,16 @@
-import type { SettingInstance } from './export-schemas';
+import { z } from 'zod';
+import { SettingInstanceSchema, type SettingInstance } from './export-schemas';
 import {
   COMMUNITY_PLATFORMS,
+  COMMUNITY_PLATFORM_IDS,
+  TemplateReferenceSchema,
+  policyTechnologies,
   slugify,
   type CommunityPackVersion,
   type CommunityPlatform,
+  type DefinitionLookup,
   type SubmissionInput,
+  type TemplateReference,
 } from './community-pack';
 
 // Editor draft: the in-progress pack, autosaved in localStorage and exportable as a file.
@@ -17,12 +23,13 @@ export type DraftPolicy = {
   platforms: CommunityPlatform;
   technologies: string;
   settings: Array<{ settingInstance: SettingInstance }>;
+  templateReference?: TemplateReference;
 };
 export type Draft = {
   kind: 'community-pack-draft';
   schema: 1;
   mode: DraftMode;
-  source?: { id: string; version: string };
+  source?: { id: string; version: string; updatedAt?: string };
   idTouched: boolean;
   licenseAccepted: boolean;
   manifest: {
@@ -38,6 +45,8 @@ export type Draft = {
   };
   policies: DraftPolicy[];
   savedAt?: string;
+  /** Set after a submit; submitting the same pack and version again updates this pull request. */
+  pullRequestUrl?: string;
 };
 
 export function newKey(): string {
@@ -68,7 +77,7 @@ export function draftFromVersion({ manifest, policies }: CommunityPackVersion, m
     kind: 'community-pack-draft',
     schema: 1,
     mode,
-    source: { id: manifest.id, version: manifest.version },
+    source: { id: manifest.id, version: manifest.version, ...(mode === 'edit' ? { updatedAt: manifest.updatedAt } : {}) },
     idTouched: true,
     licenseAccepted: false,
     manifest: {
@@ -89,6 +98,7 @@ export function draftFromVersion({ manifest, policies }: CommunityPackVersion, m
       platforms: policy.platforms,
       technologies: policy.technologies,
       settings: policy.settings,
+      ...(policy.templateReference ? { templateReference: policy.templateReference } : {}),
     })),
   };
 }
@@ -98,21 +108,12 @@ export function draftStorageKey(mode: DraftMode, source?: { id: string; version:
 }
 
 export function effectiveId(draft: Draft): string {
-  if (draft.idTouched) return draft.manifest.id;
-  const { title, edition, version } = draft.manifest;
-  if (!slugify(title)) return '';
-
-  const versionSlug = slugify(version, 32);
-  let editionSlug = slugify(edition, 40);
-  if (editionSlug.length + versionSlug.length + (editionSlug && versionSlug ? 1 : 0) > 49) {
-    editionSlug = editionSlug.slice(0, Math.max(0, 48 - versionSlug.length)).replace(/-+$/, '');
-  }
-  const suffix = [editionSlug, versionSlug].filter(Boolean).join('-');
-  const titleSlug = slugify(title, Math.max(0, 50 - suffix.length - (suffix ? 1 : 0)));
-  return [titleSlug, suffix].filter(Boolean).join('-');
+  // The id is permanent and shared by every version, so the suggestion uses the name only.
+  return draft.idTouched ? draft.manifest.id : slugify(draft.manifest.title);
 }
 
-export function toSubmission(draft: Draft): SubmissionInput {
+/** With a lookup, each policy's technologies are derived from its settings instead of trusted from the draft. */
+export function toSubmission(draft: Draft, lookup?: DefinitionLookup): SubmissionInput {
   const m = draft.manifest;
   const optional = (value: string) => (value.trim() ? value : undefined);
   return {
@@ -134,25 +135,45 @@ export function toSubmission(draft: Draft): SubmissionInput {
       name: policy.name,
       description: policy.description,
       platforms: policy.platforms,
-      technologies: policy.technologies,
+      technologies: lookup && policy.settings.every(({ settingInstance }) => lookup(settingInstance.settingDefinitionId))
+        ? policyTechnologies(policy.platforms, policy.settings, lookup)
+        : policy.technologies,
       settings: policy.settings,
+      ...(policy.templateReference ? { templateReference: policy.templateReference } : {}),
     })),
   };
 }
 
-/** Accepts a previously exported draft file. Returns undefined for anything else. */
+const text = z.string().catch('');
+const DraftSchema = z.object({
+  mode: z.enum(['new', 'edit', 'newVersion']).catch('new'),
+  source: z.object({ id: z.string(), version: z.string(), updatedAt: z.string().optional() }).optional(),
+  idTouched: z.boolean().catch(false),
+  manifest: z.object({ id: text, version: text, title: text, edition: text, description: text, justification: text, references: text, notes: text, changeNotes: text }),
+  policies: z.array(z.object({
+    key: z.string().min(1).catch(newKey),
+    name: text,
+    description: text,
+    platforms: z.enum(COMMUNITY_PLATFORM_IDS as [CommunityPlatform, ...CommunityPlatform[]]),
+    technologies: text,
+    settings: z.array(z.object({ settingInstance: SettingInstanceSchema })),
+    templateReference: TemplateReferenceSchema.optional().catch(undefined),
+  })),
+  savedAt: z.string().optional().catch(undefined),
+  pullRequestUrl: z.string().startsWith('https://github.com/').optional().catch(undefined),
+});
+
+/** Accepts a saved or exported draft. Returns undefined for other files and throws for a draft that is damaged. */
 export function parseDraft(value: unknown): Draft | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const draft = value as Partial<Draft>;
-  if (draft.kind !== 'community-pack-draft' || draft.schema !== 1 || !draft.manifest || !Array.isArray(draft.policies)) return undefined;
-  const base = emptyDraft();
-  return {
-    ...base,
-    ...draft,
-    licenseAccepted: false,
-    manifest: { ...base.manifest, ...draft.manifest },
-    policies: draft.policies
-      .filter((policy) => policy && typeof policy === 'object' && policy.platforms in COMMUNITY_PLATFORMS && Array.isArray(policy.settings))
-      .map((policy) => ({ ...policy, key: policy.key || newKey() })),
-  } as Draft;
+  if (draft.kind !== 'community-pack-draft' || draft.schema !== 1) return undefined;
+  let parsed: ReturnType<typeof DraftSchema.safeParse>;
+  try {
+    parsed = DraftSchema.safeParse(value);
+  } catch {
+    throw new Error('This draft is nested too deeply to open.');
+  }
+  if (!parsed.success) throw new Error('This draft is damaged and cannot be opened (its policies or settings are not valid).');
+  return { kind: 'community-pack-draft', schema: 1, licenseAccepted: false, ...parsed.data };
 }

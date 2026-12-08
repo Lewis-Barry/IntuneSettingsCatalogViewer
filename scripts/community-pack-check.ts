@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -21,11 +22,13 @@ import {
   validatePack,
   validatePolicy,
   issueText,
+  manifestMarkdown,
   INSTANCE,
   type DefinitionLookup,
   type SubmissionInput,
 } from '../src/lib/community-pack';
 import { buildCommunityIndex, loadCommunityPacks } from '../src/lib/community-data';
+import { effectiveId, emptyDraft, parseDraft } from '../src/lib/community-draft';
 import { loadSettings } from '../src/lib/data';
 import type { SettingInstance } from '../src/lib/export-schemas';
 
@@ -127,6 +130,40 @@ check('text is cleaned', () => {
   assert.equal(parsed.manifest.title, 'Cyber Essentials');
 });
 
+check('invisible characters do not count towards a name', () => {
+  assert.ok(!SubmissionSchema.safeParse(submission({ title: '\u200b\u200b\u200b\u00ad\ufeff' })).success);
+  assert.equal(SubmissionSchema.parse(submission({ title: 'Micro\u200bsoft Base\u00adline' })).manifest.title, 'Microsoft Baseline');
+});
+check('ids and versions that Windows cannot store as folders are rejected', () => {
+  for (const id of ['aux', 'nul', 'con', 'com1']) assert.ok(!SubmissionSchema.safeParse(submission({ id })).success, id);
+  for (const version of ['NUL', 'aux.1', '1..0', 'a--b', '1.lock']) assert.ok(!SubmissionSchema.safeParse(submission({ version })).success, version);
+  const source = { id: 'cyber-essentials', version: 'v2' };
+  assert.ok(!SubmissionSchema.safeParse(submission({ version: 'V2', changeNotes: 'x' }, { mode: 'newVersion', source })).success);
+});
+check('look-alike reference hosts are stored in their real form', () => {
+  const parsed = SubmissionSchema.parse(submission({ references: ['https://micr\u043esoft.com/baseline'] }));
+  assert.deepEqual(parsed.manifest.references, ['https://xn--micrsoft-qbh.com/baseline']);
+});
+check('the suggested pack id uses the name only', () => {
+  const draft = emptyDraft();
+  draft.manifest = { ...draft.manifest, title: 'Cyber Essentials', edition: 'Montpellier', version: '2026.1' };
+  assert.equal(effectiveId(draft), 'cyber-essentials');
+});
+check('damaged drafts are refused instead of loaded', () => {
+  const draft = { kind: 'community-pack-draft', schema: 1, manifest: { title: 5 }, policies: [{ platforms: 'windows10', settings: [{ settingInstance: integer(5) }] }] };
+  const parsed = parseDraft(draft)!;
+  assert.equal(parsed.manifest.title, '');
+  assert.equal(parsed.policies[0].name, '');
+  assert.ok(parsed.policies[0].key);
+  assert.throws(() => parseDraft({ ...draft, policies: [{ platforms: 'windows10', settings: [{}] }] }), /damaged/);
+  assert.equal(parseDraft({ name: 'an Intune export' }), undefined);
+});
+check('the ZIP manifest states the license', () => {
+  const parsed = SubmissionSchema.parse(submission());
+  const { manifest, files } = buildManifest(parsed, { authors: [{ login: 'octocat', id: 1 }], contributors: [], createdAt: '2025-01-01T00:00:00.000Z', updatedAt: '2025-01-01T00:00:00.000Z' });
+  assert.match(manifestMarkdown({ manifest, policies: files.map(({ file, policy }) => ({ ...policy, file })) }), /License: GPL-3\.0-only/);
+});
+
 // ─── Catalog validation ─────────────────────────────────────────────────────
 
 check('valid integer passes', () => assert.deepEqual(errors([integer(5)]), []));
@@ -137,6 +174,32 @@ check('integer as text fails until normalised', () => {
   assert.deepEqual(errors([normalizeInstance(integer('5', 'String'), lookup)]), []);
 });
 check('secret values are rejected', () => assert.ok(errors([integer('x', 'Secret')]).some((message) => message.includes('Secret'))));
+check('a value on a secret setting is rejected, and empty text is a warning', () => {
+  const secret = [...definitions.values()].find((definition) => definition.valueDefinition?.isSecret && definition['@odata.type'].endsWith('SimpleSettingDefinition'))!;
+  // Secret settings are all children; validating one directly still reaches the value check.
+  const issues = validatePolicy({ platforms: 'macOS', technologies: '', settings: [{ settingInstance: {
+    '@odata.type': INSTANCE.simple, settingDefinitionId: secret.id, simpleSettingValue: { '@odata.type': '#microsoft.graph.deviceManagementConfigurationStringSettingValue', value: 'hunter2' },
+  } }] }, lookup);
+  assert.ok(issues.some((issue) => issue.message.includes('secret')), secret.id);
+  const blank = validatePolicy({ platforms: 'macOS', technologies: '', settings: [{ settingInstance: createInstance(secret, lookup) }] }, lookup);
+  assert.ok(!blank.some((issue) => issue.message.includes('secret')), 'an empty secret is how a pack carries a required secret setting');
+  const text = [...definitions.values()].find((definition) => definition['@odata.type'].endsWith('SimpleSettingDefinition') && !definition.valueDefinition?.['@odata.type']?.includes('Integer')
+    && definition.applicability?.platform === 'windows10' && definition.applicability?.technologies === 'mdm' && (!definition.rootDefinitionId || definition.rootDefinitionId === definition.id) && !definition.valueDefinition?.minimumLength && !definition.valueDefinition?.isSecret)!;
+  const empty = validatePolicy({ platforms: 'windows10', technologies: 'mdm', settings: [{ settingInstance: createInstance(text, lookup) }] }, lookup);
+  assert.deepEqual(empty.map((issue) => `${issue.level}: ${issue.message}`), ['warning: The text value is empty.']);
+});
+check('a required child that is missing is rejected', () => {
+  const parent = [...definitions.values()].find((definition) => definition['@odata.type'].endsWith('ChoiceSettingDefinition') && definition.applicability?.platform === 'windows10'
+    && (!definition.rootDefinitionId || definition.rootDefinitionId === definition.id) && definition.options?.some((option) => option.dependedOnBy?.some((item) => item.required && lookup(item.dependedOnBy))))!;
+  const option = parent.options!.find((item) => item.dependedOnBy?.some((child) => child.required && lookup(child.dependedOnBy)))!;
+  const bare = { '@odata.type': INSTANCE.choice, settingDefinitionId: parent.id, choiceSettingValue: { value: option.itemId, children: [] } } as SettingInstance;
+  assert.ok(errors([bare]).some((message) => message.endsWith('but missing.')), parent.id);
+});
+check('a policy cannot claim a technology none of its settings support', () => {
+  const policy = { platforms: 'windows10' as const, settings: [{ settingInstance: integer(5) }] };
+  assert.deepEqual(validatePolicy({ ...policy, technologies: 'mdm' }, lookup), []);
+  assert.ok(validatePolicy({ ...policy, technologies: 'linuxMdm' }, lookup).some((issue) => issue.message.includes('linuxMdm')));
+});
 check('unknown settings are rejected', () => assert.deepEqual(errors([{ ...integer(5), settingDefinitionId: 'not_a_setting' }]), ['Not found in the current settings catalog.']));
 check('child settings cannot be top level', () => {
   const child = createInstance(lookup(CHILD_ID)!, lookup);
@@ -246,9 +309,15 @@ check('IntuneManagement exports import', () => {
     description: null,
     platforms: 'windows10',
     technologies: 'mdm',
-    settings: [{ id: '0', settingInstance: { ...integer('5', 'String'), settingInstanceTemplateReference: null } }],
+    settings: [{ id: '0', settingInstance: { ...integer('5', 'String'), settingInstanceTemplateReference: { settingInstanceTemplateId: 'abc' } } }],
+    templateReference: { templateId: 'template_1', templateFamily: 'endpointSecurityFirewall', templateDisplayName: 'Windows Firewall', templateDisplayVersion: 'Version 1' },
   }, 'fallback');
   assert.equal(imported.name, 'Exported');
+  // Endpoint Security policies keep their template, or Intune imports them as plain Settings Catalog policies.
+  assert.equal(imported.templateReference?.templateId, 'template_1');
+  assert.deepEqual(imported.settings[0].settingInstance.settingInstanceTemplateReference, { settingInstanceTemplateId: 'abc' });
+  assert.equal(SubmissionSchema.parse(submission({}, { policies: [{ ...imported, settings: [{ settingInstance: normalizeInstance(imported.settings[0].settingInstance, lookup) }] }] })).policies[0].templateReference?.templateFamily, 'endpointSecurityFirewall');
+  assert.equal(parseImportedPolicy({ name: 'plain', platforms: 'windows10', settings: [], templateReference: { templateId: '' } }, 'x').templateReference, undefined);
   assert.deepEqual(errors([normalizeInstance(imported.settings[0].settingInstance, lookup)]), []);
   assert.throws(() => parseImportedPolicy({ name: 'x', platforms: 'windows8', settings: [] }, 'x'), /not supported/);
   assert.throws(() => parseImportedPolicy({ omaSettings: [] }, 'x'), /not a Settings Catalog/);
@@ -290,12 +359,20 @@ check('built packs load back and tampering is caught', () => {
 const fixtures = loadCommunityPacks(path.join(__dirname, 'fixtures', 'community-packs'));
 check('fixture pack loads', () => assert.deepEqual(fixtures[0]?.versions.map((version) => version.manifest.version), ['2026.1', '2025.1']));
 const packs = loadCommunityPacks();
-for (const pack of [...packs, ...fixtures]) {
+// On a pull request (BASE_SHA set by check-pull-request.yml) only the pack versions it touches must match the catalog.
+// When Microsoft removes a setting, an untouched pack shows a drift notice on its page instead of failing unrelated work.
+const base = process.env.BASE_SHA;
+const touched = base ? execFileSync('git', ['diff', '--name-only', `${base}...HEAD`, '--', 'community-packs'], { cwd: root, encoding: 'utf8' }) : undefined;
+for (const [pack, committed] of [...packs.map((pack) => [pack, true] as const), ...fixtures.map((pack) => [pack, false] as const)]) {
   for (const { manifest, policies } of pack.versions) {
     check(`${pack.id}/${manifest.version} matches the catalog`, () => {
       const issues = validatePack(policies, lookup);
       const failures = issues.filter((issue) => issue.level === 'error');
       if (issues.length > failures.length) console.warn(issueText(issues.filter((issue) => issue.level === 'warning')));
+      if (committed && touched !== undefined && !touched.includes(`community-packs/${pack.id}/${manifest.version}/`)) {
+        if (failures.length) console.warn(`${pack.id}/${manifest.version} has drifted from the catalog:\n${issueText(failures)}`);
+        return;
+      }
       assert.equal(failures.length, 0, issueText(failures));
     });
   }
