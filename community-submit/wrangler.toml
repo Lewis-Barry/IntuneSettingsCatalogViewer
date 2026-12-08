@@ -3,7 +3,7 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
 [vars]
-SITE_ORIGIN = "https://lewis-barry.github.io"
+SITE_ORIGIN = "https://intunesettings.app"
 # Replace <account-subdomain> with your workers.dev subdomain (or a custom domain) before deploying; sign-in fails until this is the real address.
 PUBLIC_WORKER_URL = "https://intune-community-pack-submit.<account-subdomain>.workers.dev"
 GITHUB_REPOSITORY = "Lewis-Barry/IntuneSettingsCatalogViewer"
