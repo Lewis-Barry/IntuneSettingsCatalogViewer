@@ -1,0 +1,61 @@
+{
+  "id": "ai-test-cyber-essentials",
+  "version": "test-1",
+  "title": "AI-generated TEST - Cyber Essentials",
+  "description": "AI-GENERATED TEST PACK, DO NOT USE IN PRODUCTION. Draft mapping of the five Cyber Essentials controls to Windows settings, made by Claude to test the community pack flow.",
+  "references": [
+    "https://www.ncsc.gov.uk/cyberessentials/overview"
+  ],
+  "notes": "AI-generated test. Created by Claude (Anthropic) via Claude Code for a human to try the community pack process. Values were NOT validated against an assessor or the current Cyber Essentials requirements. Not a complete Cyber Essentials implementation: BitLocker, SmartScreen and local admin controls are not included, and account lockout is not set because its value format was unclear. Please do not merge.",
+  "schemaVersion": 1,
+  "license": "GPL-3.0-only",
+  "authors": [
+    {
+      "login": "mantis",
+      "id": 16276382
+    }
+  ],
+  "contributors": [],
+  "createdAt": "2026-12-08T22:08:31.600Z",
+  "updatedAt": "2026-12-08T22:08:31.600Z",
+  "platforms": [
+    "windows10"
+  ],
+  "policies": [
+    {
+      "file": "01-ce-windows-firewalls.json",
+      "name": "CE - Windows - Firewalls",
+      "platforms": "windows10",
+      "technologies": "mdm,microsoftSense,configManager",
+      "settingCount": 51
+    },
+    {
+      "file": "02-ce-windows-secure-configuration.json",
+      "name": "CE - Windows - Secure configuration",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 4
+    },
+    {
+      "file": "03-ce-windows-malware-protection.json",
+      "name": "CE - Windows - Malware protection",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 3
+    },
+    {
+      "file": "04-ce-windows-security-update-management.json",
+      "name": "CE - Windows - Security update management",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 2
+    },
+    {
+      "file": "05-ce-windows-user-access-control.json",
+      "name": "CE - Windows - User access control",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 9
+    }
+  ]
+}
