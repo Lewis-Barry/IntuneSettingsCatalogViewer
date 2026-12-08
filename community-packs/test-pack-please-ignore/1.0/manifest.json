@@ -1,0 +1,31 @@
+{
+  "id": "test-pack-please-ignore",
+  "version": "1.0",
+  "title": "Test Pack Please Ignore",
+  "edition": "Testing",
+  "description": "This is a test pack.",
+  "references": [],
+  "schemaVersion": 1,
+  "license": "GPL-3.0-only",
+  "authors": [
+    {
+      "login": "Lewis-Barry",
+      "id": 41471929
+    }
+  ],
+  "contributors": [],
+  "createdAt": "2026-12-08T21:34:39.049Z",
+  "updatedAt": "2026-12-08T21:34:39.049Z",
+  "platforms": [
+    "windows10"
+  ],
+  "policies": [
+    {
+      "file": "01-my-windows-policy.json",
+      "name": "My Windows Policy",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 3
+    }
+  ]
+}
