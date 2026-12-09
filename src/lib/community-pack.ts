@@ -504,7 +504,8 @@ function defaultSimpleValue(definition: SettingDefinition) {
     if (max !== undefined && value > max) value = max;
     return { '@odata.type': VALUE.integer, value } as const;
   }
-  const raw = (definition.defaultValue as { value?: unknown } | undefined)?.value;
+  // A secret's catalog default is a placeholder (the Defender connector blob's is "DefaultString"); Intune fills it on deploy.
+  const raw = definition.valueDefinition?.isSecret ? undefined : (definition.defaultValue as { value?: unknown } | undefined)?.value;
   return { '@odata.type': VALUE.string, value: typeof raw === 'string' ? raw : '' } as const;
 }
 

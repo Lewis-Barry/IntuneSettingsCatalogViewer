@@ -195,6 +195,9 @@ check('a value on a secret setting is rejected, and empty text is a warning', ()
   assert.ok(issues.some((issue) => issue.message.includes('secret')), secret.id);
   const blank = validatePolicy({ platforms: 'macOS', technologies: '', settings: [{ settingInstance: createInstance(secret, lookup) }] }, lookup);
   assert.ok(!blank.some((issue) => issue.message.includes('secret')), 'an empty secret is how a pack carries a required secret setting');
+  // Its catalog default is the placeholder "DefaultString"; Intune fills the blob from the tenant's connector.
+  const connector = definitions.get('device_vendor_msft_windowsadvancedthreatprotection_onboarding_fromconnector');
+  if (connector) assert.equal(createInstance(connector, lookup).simpleSettingValue?.value, '', 'a secret never takes its catalog default');
   const text = [...definitions.values()].find((definition) => definition['@odata.type'].endsWith('SimpleSettingDefinition') && !definition.valueDefinition?.['@odata.type']?.includes('Integer')
     && definition.applicability?.platform === 'windows10' && definition.applicability?.technologies === 'mdm' && (!definition.rootDefinitionId || definition.rootDefinitionId === definition.id) && !definition.valueDefinition?.minimumLength && !definition.valueDefinition?.isSecret)!;
   const empty = validatePolicy({ platforms: 'windows10', technologies: 'mdm', settings: [{ settingInstance: createInstance(text, lookup) }] }, lookup);
