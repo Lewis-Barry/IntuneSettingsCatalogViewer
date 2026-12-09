@@ -76,6 +76,8 @@
   }
 
   html {
+    /* Keeps room for the scrollbar so short and long pages line up when switching tabs. */
+    scrollbar-gutter: stable;
     font-family: 'Segoe UI', 'Segoe UI Web (West European)', -apple-system,
       BlinkMacSystemFont, Roboto, 'Helvetica Neue', sans-serif;
     -webkit-font-smoothing: antialiased;

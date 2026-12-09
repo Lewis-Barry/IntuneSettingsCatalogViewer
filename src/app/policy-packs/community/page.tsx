@@ -28,8 +28,8 @@ export default function CommunityPolicyPacksPage() {
         </div>
       </div>
       <PolicyPackTabs active="community" />
-      <p className="mt-4 max-w-3xl text-base leading-7 text-fluent-text-secondary">
-        Policy packs built by Intune admins for frameworks and scenarios Microsoft does not cover, such as Cyber Essentials.
+      <p className="mt-4 max-w-5xl text-base leading-7 text-fluent-text-secondary">
+        Policy packs built by Intune admins for frameworks and scenarios Microsoft does not cover, such as Cyber&nbsp;Essentials.
         Anyone can build a pack in the browser and submit it for review. Approved packs appear here.
       </p>
       {packs.length ? (

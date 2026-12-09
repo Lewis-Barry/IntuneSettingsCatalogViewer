@@ -62,5 +62,5 @@ function CommunityPackCard({ pack }: { pack: Pack }) {
 }
 
 export default function CommunityPackGrid({ packs }: { packs: Pack[] }) {
-  return <div className="mt-8 grid grid-cols-[repeat(auto-fit,minmax(min(100%,20rem),1fr))] gap-4">{packs.map((pack) => <CommunityPackCard key={pack.id} pack={pack} />)}</div>;
+  return <div className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">{packs.map((pack) => <CommunityPackCard key={pack.id} pack={pack} />)}</div>;
 }
