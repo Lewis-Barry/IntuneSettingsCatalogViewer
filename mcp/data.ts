@@ -1,12 +1,13 @@
 // Typed loaders for every dataset the tools read, plus memoised indexes.
 // Indexes are memoised per loaded data object, so an ETag refresh that swaps the data
 // in source.ts drops the stale indexes automatically.
-import { source } from './source.ts';
+import { source, REPO, REF } from './source.ts';
 import type { SettingDefinition, SettingCategory, CategoryTreeNode, ChangelogEntry, ChangelogSummary } from '../src/lib/types.ts';
 import type { BaselineIndex, BaselineShard } from '../src/lib/baseline-types.ts';
 import type { OIBOutput } from '../src/lib/oib-types.ts';
 import type { OIBVersionIndex, OIBVersionShard } from '../src/lib/oib-changelog-types.ts';
 import type { ComplianceTemplatesFile } from '../src/lib/compliance-types.ts';
+import { ManifestSchema, PolicyFileSchema, type CommunityManifest, type CommunityPolicy } from '../src/lib/community-pack.ts';
 
 const derived = new WeakMap<object, Map<string, unknown>>();
 function memoOn<T>(obj: object, key: string, build: () => T): T {
@@ -57,4 +58,61 @@ export async function allBaselineShards(): Promise<BaselineShard[]> {
   const idx = await baselineIndex();
   const results = await Promise.allSettled(idx.families.flatMap((f) => f.versions.map((v) => baselineShard(v.id))));
   return results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+}
+
+// ─── Policy packs ────────────────────────────────────────────────────────────
+// Microsoft packs: baseline-packs/ (index.json lists them, newest version first per baseline).
+export type MsPackEntry = { baseline: string; version: string; directory: string; included: number; exceptions: number };
+export type PackException = { id: string; reason: string; parentId?: string };
+export type MsPackReport = {
+  templateId: string;
+  exceptions: PackException[];
+  policies: string[];
+  policyDetails: Array<{ file: string; type: string; scope: string; note?: string }>;
+};
+export type PackPolicy = { name: string; description?: string; settings: Array<{ settingInstance: unknown }> } & Record<string, unknown>;
+
+export async function msPackIndex() {
+  const index = await source.json<{ status: string; baselines: MsPackEntry[] }>('baseline-packs/index.json');
+  if (index.status !== 'ready') throw new Error('Policy packs are being regenerated; try again later.');
+  return index.baselines;
+}
+export const msPackReport = (directory: string) => source.json<MsPackReport>(`baseline-packs/reports/${directory}.json`);
+export const msPackPolicy = (directory: string, file: string) => source.json<PackPolicy>(`baseline-packs/${directory}/${encodeURIComponent(file)}`);
+
+// Community packs: community-packs/<id>/<version>/{manifest.json,policies/*.json}. GitHub raw cannot list a
+// folder, so the versions come from one GitHub API tree call (60/h without a token; memoised and ETag-revalidated
+// like every other file, and a 304 does not count against that limit).
+export type CommunityPackSummary = { id: string; versions: CommunityManifest[] };
+const communityTreeUrl = () =>
+  `https://api.github.com/repos/${REPO}/git/trees/${encodeURIComponent(`${REF}:community-packs`)}?recursive=1`;
+
+/** Valid packs, newest version first, sorted by title — the same order as the site. A manifest this MCP version
+ *  cannot parse (for example a field added after it was published) is counted in `skipped`, not shown. */
+export function groupCommunityManifests(entries: Array<{ path: string; data: unknown }>): { packs: CommunityPackSummary[]; skipped: number } {
+  const byId = new Map<string, CommunityManifest[]>();
+  let skipped = 0;
+  for (const { path, data } of entries) {
+    const parsed = ManifestSchema.safeParse(data);
+    const [id, version] = path.split('/');
+    if (!parsed.success || parsed.data.id !== id || parsed.data.version !== version) { skipped++; continue; }
+    byId.set(id, [...(byId.get(id) ?? []), parsed.data]);
+  }
+  const packs = [...byId].map(([id, versions]) => ({
+    id,
+    versions: versions.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.version.localeCompare(a.version)),
+  })).sort((a, b) => a.versions[0].title.localeCompare(b.versions[0].title));
+  return { packs, skipped };
+}
+
+export async function communityPacks() {
+  const tree = await source.json<{ tree: Array<{ path: string }> }>(communityTreeUrl());
+  const paths = tree.tree.map((t) => t.path).filter((p) => /^[^/]+\/[^/]+\/manifest\.json$/.test(p));
+  // allSettled: one manifest raw still serves as 404 (CDN lag right after a merge) is counted as skipped, not fatal.
+  const results = await Promise.allSettled(paths.map((path) => source.json<unknown>(`community-packs/${path}`)));
+  return groupCommunityManifests(paths.map((path, i) => ({ path, data: results[i].status === 'fulfilled' ? results[i].value : null })));
+}
+
+export async function communityPolicy(id: string, version: string, file: string): Promise<CommunityPolicy> {
+  return PolicyFileSchema.parse(await source.json<unknown>(`community-packs/${id}/${version}/policies/${file}`));
 }

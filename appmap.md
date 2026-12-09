@@ -276,14 +276,15 @@ The standalone server is under `mcp/` and must not be treated as a Next.js route
 - `mcp/source.ts` — GitHub raw data fetching, ETag revalidation, stale fallback
 - `mcp/data.ts` — loaders and in-memory indexes
 - `mcp/format.ts` — shared MCP output formatting
-- `mcp/tools/*.ts` — read-only MCP tools
+- `mcp/tools/*.ts` — read-only MCP tools (`packs.ts`: list/get/combine policy packs, Microsoft and community)
+- `scripts/mcp-coverage-check.ts` — maps every site page to its MCP tools or a reason it has none; `npm run check-mcp-coverage`
 - `mcp/check.ts` — MCP self-check
 - `mcp/dist/server.js` — bundled npm entry
 - `src/app/mcp/page.tsx`, `src/components/McpInstallGuide.tsx` — installation guide
 
 MCP reuse rules:
 
-- Reuse browser-safe helpers from `src/lib/types.ts`, `src/lib/baseline-diff.ts`, `src/lib/oib-diff.ts`, `src/lib/compliance-types.ts`, `src/lib/sku-labels.ts`, `src/lib/slug.ts`, and `src/lib/settings-grouping.ts`
+- Reuse browser-safe helpers from `src/lib/types.ts`, `src/lib/baseline-diff.ts`, `src/lib/oib-diff.ts`, `src/lib/compliance-types.ts`, `src/lib/sku-labels.ts`, `src/lib/slug.ts`, `src/lib/settings-grouping.ts`, `src/lib/policy-pack-combine.ts`, `src/lib/custom-baseline-settings.ts`, `src/lib/export-schemas.ts` and the community pack schema/constants/catalog helpers
 - Keep `src/lib` modules free of React/browser imports
 - Never write server messages to stdout
 
@@ -302,4 +303,4 @@ MCP reuse rules:
 - **Change Microsoft baseline browse:** `src/components/BaselineBrowser.tsx` + `src/lib/baseline-types.ts`
 - **Change Microsoft baseline compare:** `src/components/BaselineChangelogViewer.tsx` + `src/lib/baseline-diff.ts`
 - **Change Settings Catalog changelog:** `src/components/ChangelogViewer.tsx` + `src/app/changelog/page.tsx`
-- **Change MCP tools:** `mcp/tools/*.ts` and `mcp/data.ts`
+- **Change MCP tools:** `mcp/tools/*.ts` and `mcp/data.ts`; map any new page in `scripts/mcp-coverage-check.ts`

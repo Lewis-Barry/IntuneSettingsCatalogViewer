@@ -51,6 +51,8 @@ export function selectChecks(files) {
     if (name === 'check-baseline-pack' && files.some((file) => file.startsWith('baseline-packs/') && file !== 'baseline-packs/README.md')) return true;
     if (name === 'check-community-packs' && files.some((file) => file.startsWith('community-packs/') && !file.endsWith('.md'))) return true;
     if (name === 'check-community-submit' && files.some((file) => file.startsWith('community-submit/'))) return true;
+    // A new page is not imported by the coverage check, so select it on any page or MCP tool change.
+    if (name === 'check-mcp-coverage' && files.some((file) => /^src\/app\/.*page\.tsx$/.test(file) || file.startsWith('mcp/tools/'))) return true;
     const inputs = dependencies(entry);
     // The worker is loaded as text rather than imported by its self-check.
     if (name === 'check-search-worker') dependencies('src/lib/search.worker.ts').forEach((file) => inputs.add(file));
