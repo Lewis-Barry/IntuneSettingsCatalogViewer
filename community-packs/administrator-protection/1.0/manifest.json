@@ -1,0 +1,32 @@
+{
+  "id": "administrator-protection",
+  "version": "1.0",
+  "title": "Administrator Protection",
+  "description": "This policy enables Administrator Protection for local administrators on Windows 11 devices",
+  "references": [
+    "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection/?tabs=intune"
+  ],
+  "schemaVersion": 1,
+  "license": "GPL-3.0-only",
+  "authors": [
+    {
+      "login": "nickydewestelinck",
+      "id": 7262082
+    }
+  ],
+  "contributors": [],
+  "createdAt": "2026-12-09T09:02:04.654Z",
+  "updatedAt": "2026-12-09T09:02:04.654Z",
+  "platforms": [
+    "windows10"
+  ],
+  "policies": [
+    {
+      "file": "01-enable-administrator-protection.json",
+      "name": "Enable Administrator Protection",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 2
+    }
+  ]
+}
