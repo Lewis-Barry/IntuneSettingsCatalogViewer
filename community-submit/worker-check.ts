@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, createHmac, generateKeyPairSync } from 'node:crypto';
 import worker, { testHelpers } from './src/index';
+import { reviewMarkdown, type ReviewPolicy } from '../src/lib/community-review';
 
 assert.deepEqual(testHelpers.derLength(127), [127]);
 assert.deepEqual(testHelpers.derLength(128), [0x81, 128]);
@@ -99,9 +100,14 @@ async function submitChecks() {
   let open: Array<{ ref: string; repo?: string }> = [];
   let calls: Call[] = [];
   const reply = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } });
+  const settingId = 'device_vendor_msft_policy_config_deliveryoptimization_domindisksizeallowedtopeer';
+  let sitePack: unknown; // what the site publishes for cyber-essentials 9.0
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
-    const path = String(input instanceof Request ? input.url : input).replace('https://api.github.com', '');
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.startsWith('https://site.example/community-editor/defs-')) return reply([{ id: settingId, displayName: 'Minimum disk size to peer (GB)' }]);
+    if (url === 'https://site.example/community-packs/cyber-essentials/9.0.json') return sitePack ? reply(sitePack) : reply({}, 404);
+    const path = url.replace('https://api.github.com', '');
     const method = init?.method ?? 'GET';
     calls.push({ method, path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (path.includes('/access_tokens')) return reply({ token: 't' });
@@ -129,7 +135,7 @@ async function submitChecks() {
     manifest: { id: 'cyber-essentials', version: '1.0', title: 'Cyber Essentials', description: 'Windows settings that map to Cyber Essentials.', references: [], ...manifest },
     policies: [{ name: 'CE - Delivery Optimization', description: '', platforms: 'windows10', technologies: 'mdm', settings: [{ settingInstance: {
       '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance',
-      settingDefinitionId: 'device_vendor_msft_policy_config_deliveryoptimization_domindisksizeallowedtopeer',
+      settingDefinitionId: settingId,
       simpleSettingValue: { '@odata.type': '#microsoft.graph.deviceManagementConfigurationIntegerSettingValue', value: 5 },
     } }] }],
     ...rest,
@@ -160,6 +166,9 @@ async function submitChecks() {
     assert.ok(created.files[1].content!.split('\n').length > 10, 'policy files are indented so edits show as a readable diff');
     assert.deepEqual(created.refs.map((call) => [call.method, call.path]), [['POST', '/repos/o/r/git/refs']]);
     assert.equal(created.pullRequest?.method, 'POST');
+    // Settings are listed by their catalog names, not their ids.
+    assert.ok(created.pullRequest!.body!.body!.includes('## Settings\n'));
+    assert.ok(created.pullRequest!.body!.body!.includes('\n+ Minimum disk size to peer (GB): 5\n'), created.pullRequest!.body!.body);
     const publishedManifest = created.manifest!;
 
     // The limit counts branches, so text in someone else's pull request (or a fork's branch name) cannot use up alice's.
@@ -194,6 +203,12 @@ async function submitChecks() {
     assert.equal((await submit(alice, pack({ version: 'V10', changeNotes: 'x' }, { mode: 'newVersion', source, justification: undefined }))).status, 409);
     stored.delete('cyber-essentials/v10');
 
+    // An edit lists only what changed against the version the site publishes.
+    const old = pack().policies[0];
+    sitePack = { manifest: { updatedAt: '2025-06-01T00:00:00.000Z' }, policies: [
+      { ...old, settings: [{ settingInstance: { ...old.settings[0].settingInstance, simpleSettingValue: { ...old.settings[0].settingInstance.simpleSettingValue, value: 3 } } }] },
+      { ...old, name: 'Dropped policy' },
+    ] };
     // An edit keeps the date and authors, names them for the reviewer, and is refused when the pack moved on meanwhile.
     const edit = (updatedAt: string) => submit(mallory, pack({ version: '9.0', changeNotes: 'Tweak.' }, { mode: 'edit', source: { ...source, updatedAt }, justification: undefined }));
     assert.equal((await edit('2025-03-01T00:00:00.000Z')).status, 409);
@@ -202,9 +217,34 @@ async function submitChecks() {
     assert.equal(edited.manifest!.createdAt, '2025-01-01T00:00:00.000Z');
     assert.deepEqual([edited.manifest!.authors, edited.manifest!.contributors], [[alice], [mallory]]);
     assert.ok(edited.pullRequest!.body!.body!.includes('Original authors: @alice'));
+    const diff = edited.pullRequest!.body!.body!;
+    assert.ok(diff.includes('## Changes from version `9.0`'), diff);
+    assert.ok(diff.includes('- Minimum disk size to peer (GB): 3\n+ Minimum disk size to peer (GB): 5'), diff);
+    assert.ok(diff.includes('Dropped policy (removed)'), diff);
+    // A stale site copy is not compared against: every setting is listed instead.
+    sitePack = { ...sitePack as object, manifest: { updatedAt: '2024-01-01T00:00:00.000Z' } };
+    const stale = (await edit('2025-06-01T00:00:00.000Z')).pullRequest!.body!.body!;
+    assert.ok(stale.includes('could not be read from the site') && stale.includes('+ Minimum disk size to peer (GB): 5'), stale);
   } finally {
     globalThis.fetch = originalFetch;
   }
 }
 
+/** A pack too big for one pull request description is cut short with a note, and never leaves a code fence open. */
+function reviewBudgetChecks() {
+  const settings = Array.from({ length: 2000 }, (_, index) => ({ settingInstance: {
+    '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance' as const,
+    settingDefinitionId: `setting_${index}`,
+    simpleSettingValue: { '@odata.type': '#microsoft.graph.deviceManagementConfigurationStringSettingValue' as const, value: `value ${'x'.repeat(300)}\n\`\`\`` },
+  } }));
+  const policies = [{ name: 'Big <policy> @someone', settings }, { name: 'Second', settings: settings.slice(0, 3) }] as ReviewPolicy[];
+  const markdown = reviewMarkdown(policies, undefined, new Map(), 20_000);
+  assert.ok(markdown.length <= 20_000, String(markdown.length));
+  assert.ok(markdown.includes('more lines not shown'));
+  assert.equal(markdown.split('\n').filter((line) => line.startsWith('```')).length % 2, 0, 'code fences are balanced');
+  assert.ok(!markdown.includes('@someone') && !markdown.includes('<policy>'), 'policy names cannot mention people or inject HTML');
+  assert.ok(markdown.split('\n').every((line) => line.length <= 300), 'values are cut short');
+}
+
+reviewBudgetChecks();
 void main();

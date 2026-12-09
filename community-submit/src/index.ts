@@ -9,6 +9,9 @@ import {
   type Person,
   type Submission,
 } from '../../src/lib/community-pack';
+import { EDITOR_DIRECTORY, editorBucket, isWrapperGroup, relabelWrapper } from '../../src/lib/community-catalog';
+import { PR_BODY_LIMIT, reviewMarkdown, type ReviewPolicy } from '../../src/lib/community-review';
+import type { SettingDefinition } from '../../src/lib/types';
 
 type Env = {
   SITE_ORIGIN: string;
@@ -41,6 +44,9 @@ class HttpError extends Error {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true });
 const MAX_OPEN_PRS = 3;
+// shortcut: reads at most 8 of the 64 catalog buckets (about 400 KB of JSON each) to stay inside the free plan's
+// 10 ms CPU limit; settings in other buckets show their ids. Raise it if the Worker moves to the paid plan.
+const MAX_DEFINITION_BUCKETS = 8;
 
 function json(body: unknown, status = 200, headers?: HeadersInit): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'cache-control': 'no-store', 'content-type': 'application/json; charset=utf-8', ...headers } });
@@ -366,6 +372,26 @@ function escapeMarkdown(value: string): string {
   return value.replace(/([\\`*_{}[\]()#+.!|>~-])/g, '\\$1').replace(/@/g, '&#64;').replace(/</g, '&lt;');
 }
 
+/** Fetches JSON the site publishes. Undefined when it cannot be read: the pull request then shows less, but still opens. */
+async function siteJson<T>(env: Env, path: string): Promise<T | undefined> {
+  try {
+    const response = await fetch(`${env.SITE_ORIGIN}/${path}`, { signal: AbortSignal.timeout(5000) });
+    return response.ok ? await response.json() as T : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Setting names from the editor catalog the site publishes, the same definitions the editor used. */
+async function siteDefinitions(env: Env, rootIds: string[]): Promise<Map<string, SettingDefinition> | undefined> {
+  const buckets = [...new Set(rootIds.map(editorBucket))].slice(0, MAX_DEFINITION_BUCKETS);
+  const lists = await Promise.all(buckets.map((bucket) => siteJson<SettingDefinition[]>(env, `${EDITOR_DIRECTORY}/defs-${bucket}.json`)));
+  if (lists.some((list) => !Array.isArray(list))) return undefined;
+  const definitions = new Map<string, SettingDefinition>();
+  for (const definition of lists.flat() as SettingDefinition[]) definitions.set(definition.id, isWrapperGroup(definition) ? relabelWrapper(definition) : definition);
+  return definitions;
+}
+
 async function submit(request: Request, env: Env, user: User): Promise<Response> {
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json')) {
     throw new HttpError(415, 'Content-Type must be application/json.');
@@ -479,29 +505,52 @@ async function submit(request: Request, env: Env, user: User): Promise<Response>
       });
   }
   const otherAuthors = original ? authors.filter((person) => person.id !== user.id) : [];
+  // The site's copy of the source version, unless it is older than GitHub's (the site deploys after a merge).
+  const published = source
+    ? await siteJson<{ manifest: { updatedAt: string }; policies: ReviewPolicy[] }>(env, `community-packs/${encodeURIComponent(id)}/${encodeURIComponent(source.manifest.version)}.json`)
+    : undefined;
+  const previous = published?.manifest.updatedAt === source?.manifest.updatedAt ? published?.policies : undefined;
+  const policies: ReviewPolicy[] = built.files.map(({ policy }) => policy);
+  const rootIds = [...policies, ...previous ?? []].flatMap((policy) => policy.settings.map(({ settingInstance }) => settingInstance.settingDefinitionId));
+  const definitions = await siteDefinitions(env, rootIds);
+  const settingsNotes = [
+    source && !previous ? `_Version \`${source.manifest.version}\` could not be read from the site to compare, so every setting is listed._` : '',
+    definitions ? '' : '_Setting names could not be loaded from the site, so setting ids are shown._',
+  ].filter(Boolean);
+  const intro = [
+    `Submitted by @${user.login} (GitHub user ID ${user.id})`,
+    otherAuthors.length ? `Original authors: ${otherAuthors.map((person) => `@${person.login}`).join(', ')}` : '',
+    '',
+    `## Why this pack should be added`,
+    escapeMarkdown(submission.justification ?? (submission.mode === 'new' ? '' : 'Update to an existing pack.')),
+    '',
+    `## Description`,
+    escapeMarkdown(built.manifest.description),
+    built.manifest.changeNotes ? `\n## What changed\n${escapeMarkdown(built.manifest.changeNotes)}` : '',
+    '',
+    `Pack: \`${built.manifest.id}\` · version \`${built.manifest.version}\`${built.manifest.edition ? ` · edition ${escapeMarkdown(built.manifest.edition)}` : ''}`,
+    `License: \`${COMMUNITY_LICENSE}\``,
+    submission.mode === 'edit' ? `Editing the latest version of \`${built.manifest.id}\`.` : '',
+  ].filter(Boolean).join('\n');
+  const review = [
+    `## Maintainer review`,
+    `- [ ] Verify the stated audience and purpose.`,
+    `- [ ] Review configured values, platforms and potential conflicts.`,
+    `- [ ] Check references, deployment notes and licensing.`,
+    `- [ ] \`check-community-packs\` passes when run locally on this branch (settings match the catalog; no checks run on this pull request).`,
+  ].join('\n');
+  const heading = [previous ? `## Changes from version \`${source!.manifest.version}\`` : '## Settings', ...settingsNotes, ''].join('\n');
+  let settings: string;
+  try {
+    // What is left once the rest of the description is in, less a margin for the joins.
+    const budget = PR_BODY_LIMIT - intro.length - review.length - heading.length - 100;
+    settings = reviewMarkdown(policies, previous, definitions ?? new Map(), budget);
+  } catch {
+    settings = 'The settings could not be summarised. See **Files changed**.';
+  }
   const description = {
     title: `${action} community pack: ${built.manifest.title} ${built.manifest.version}`,
-    body: [
-      `Submitted by @${user.login} (GitHub user ID ${user.id})`,
-      otherAuthors.length ? `Original authors: ${otherAuthors.map((person) => `@${person.login}`).join(', ')}` : '',
-      '',
-      `## Why this pack should be added`,
-      escapeMarkdown(submission.justification ?? (submission.mode === 'new' ? '' : 'Update to an existing pack.')),
-      '',
-      `## Description`,
-      escapeMarkdown(built.manifest.description),
-      built.manifest.changeNotes ? `\n## What changed\n${escapeMarkdown(built.manifest.changeNotes)}` : '',
-      '',
-      `Pack: \`${built.manifest.id}\` · version \`${built.manifest.version}\`${built.manifest.edition ? ` · edition ${escapeMarkdown(built.manifest.edition)}` : ''}`,
-      `License: \`${COMMUNITY_LICENSE}\``,
-      submission.mode === 'edit' ? `Editing the latest version of \`${built.manifest.id}\`.` : '',
-      '',
-      `## Maintainer review`,
-      `- [ ] Verify the stated audience and purpose.`,
-      `- [ ] Review configured values, platforms and potential conflicts.`,
-      `- [ ] Check references, deployment notes and licensing.`,
-      `- [ ] \`check-community-packs\` passes when run locally on this branch (settings match the catalog; no checks run on this pull request).`,
-    ].filter(Boolean).join('\n'),
+    body: [intro, '', heading, settings, '', review].join('\n'),
   };
   const pr = existing
     ? await github<GitHubResponse>(`/repos/${owner}/${repo}/pulls/${existing.number}`, token, { method: 'PATCH', body: JSON.stringify(description) })
