@@ -12,6 +12,7 @@ Create a GitHub App for this repository with:
 - **Account permissions:** none.
 - **Callback URL:** `https://<worker-host>/auth/callback`.
 - **Setup URL:** none.
+- **Visibility:** public ("Any account"). GitHub won't let other people sign in to a private App: after login they get a 404 on `github.com/login/oauth/authorize`. Making it public grants no repository access, because pull requests are opened through your own installation.
 
 Install it on `Lewis-Barry/IntuneSettingsCatalogViewer`. Record its App ID, Client ID, Client secret, installation ID and private key. The App must be installed on the repository where submitted packs will be reviewed.
 
