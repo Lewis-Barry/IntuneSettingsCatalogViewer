@@ -28,7 +28,7 @@ export function editorDefinition(setting: SettingDefinition): SettingDefinition 
     id: setting.id,
     name: setting.name,
     displayName: setting.displayName,
-    description: setting.description ? setting.description.slice(0, 600) : undefined,
+    description: setting.description || undefined,
     categoryId: setting.categoryId,
     rootDefinitionId: setting.rootDefinitionId || undefined,
     settingUsage: setting.settingUsage || undefined,
