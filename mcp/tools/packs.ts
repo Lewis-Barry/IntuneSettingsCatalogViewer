@@ -62,7 +62,8 @@ async function packRefs(loadCommunity = communityPacks): Promise<{ refs: PackRef
 }
 
 const communityNote = (error?: string) => (error ? `\n\n_⚠ Community packs incomplete or unavailable (${error})._` : '');
-const family = (r: PackRef) => `${r.kind}|${r.name}`;
+/** A pack across its versions: a community title may change between versions, so community packs key on the manifest id. */
+const family = (r: PackRef) => (r.manifest ? `community|${r.manifest.id}` : `microsoft|${r.name}`);
 const normVersion = (v: string) => v.trim().toLowerCase().replace(/^version\s+/, '');
 
 /** Exact pack id, else pack name / community id (exact, then substring) plus optional version (default newest). */
@@ -103,10 +104,10 @@ export async function listPolicyPacks(args: { query?: string; source?: 'microsof
     const list = shown.filter((r) => r.kind === kind);
     if (!list.length) continue;
     out.push('', kind === 'microsoft' ? '## Microsoft baseline packs' : '## Community packs');
-    for (const name of new Set(list.map((r) => r.name))) {
-      const versions = list.filter((r) => r.name === name);
+    for (const f of new Set(list.map(family))) {
+      const versions = list.filter((r) => family(r) === f);
       const m = versions[0].manifest;
-      out.push('', `### ${name}${m ? ` — by ${m.authors.map((a) => a.login).join(', ')}` : ''}`);
+      out.push('', `### ${versions[0].name}${m ? ` — by ${m.authors.map((a) => a.login).join(', ')}` : ''}`);
       if (m) out.push(...quote(oneLine(m.description, 200)));
       out.push(...versions.map((r) => `- ${r.version} — ${r.manifest ? `${nPolicies(r.manifest.policies.length)}, ${plural(r.settings, 'setting')}, ${platformLabels(r.manifest)}` : plural(r.settings, 'top-level setting')}${r.exceptions ? ` · ⚠ ${plural(r.exceptions, 'exception')} (pack incomplete)` : ''} · \`${r.key}\``));
     }
@@ -363,6 +364,8 @@ export async function selfCheck(): Promise<void> {
   assert.ok(mixed.ok, mixed.ok ? '' : mixed.error);
   assert.ok(!(await combinePolicyPacks({ packs: [win.value.key, win.value.key] })).ok, 'same pack twice is refused');
   assert.ok(!(await combinePolicyPacks({ packs: [win.value.key, (winOld as { value: PackRef }).value.key] })).ok, 'two versions of one pack are refused');
+  const renamed: PackRef = { ...community, name: 'Renamed in a later version', manifest: { ...community.manifest!, title: 'Renamed in a later version' } };
+  assert.equal(family(renamed), family(community), 'community versions group by manifest id, not by title');
   const partial = await resolvePack(community.manifest!.id.slice(1)); // a substring of the id, not of the title
   assert.ok(partial.ok && partial.value.manifest?.id === community.manifest!.id, 'part of a community id resolves');
 
