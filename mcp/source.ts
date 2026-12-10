@@ -13,14 +13,20 @@ export function createSource(fetchFn: typeof fetch = fetch, now: () => number = 
   const memo = new Map<string, Entry>();
   const inflight = new Map<string, Promise<unknown>>();
   const stalePaths = new Set<string>();
-  const url = (path: string) => `https://raw.githubusercontent.com/${REPO}/${REF}/${path}`;
+  // A full https URL (the GitHub API folder listing for community packs) is fetched as is.
+  const api = (path: string) => path.startsWith('https://api.github.com/');
+  const url = (path: string) => path.startsWith('https://') ? path : `https://raw.githubusercontent.com/${REPO}/${REF}/${path}`;
 
   async function load(path: string): Promise<unknown> {
     const hit = memo.get(path);
     if (hit && now() - hit.checkedAt < MAX_AGE_MS) return hit.data;
     try {
       const res = await fetchFn(url(path), {
-        headers: hit?.etag ? { 'If-None-Match': hit.etag } : {},
+        headers: {
+          ...(hit?.etag ? { 'If-None-Match': hit.etag } : {}),
+          // Only the GitHub API needs it (rate limit); never sent to any other host.
+          ...(api(path) && process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
+        },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (res.status === 304 && hit) {
@@ -41,7 +47,10 @@ export function createSource(fetchFn: typeof fetch = fetch, now: () => number = 
         stalePaths.add(path);
         return hit.data;
       }
-      throw new Error(`failed to load ${path} from GitHub raw: ${(err as Error).message}`);
+      const msg = (err as Error).message;
+      throw new Error(api(path)
+        ? `failed to load ${path} from the GitHub API: ${msg}${msg === 'HTTP 403' ? ' (rate limit; set GITHUB_TOKEN to raise it)' : ''}`
+        : `failed to load ${path} from GitHub raw: ${msg}`);
     }
   }
 

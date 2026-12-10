@@ -18,13 +18,16 @@ test('recognizes the worker loaded as text and directly changed checks', () => {
 });
 
 test('selects conservatively for data and build configuration', () => {
-  assert.equal(selectChecks(['data/settings.json']).checks.length, 18);
-  assert.equal(selectChecks(['package-lock.json']).checks.length, 18);
-  assert.equal(selectChecks(['tailwind.config.js']).checks.length, 18);
+  assert.equal(selectChecks(['data/settings.json']).checks.length, 19);
+  assert.equal(selectChecks(['package-lock.json']).checks.length, 19);
+  assert.equal(selectChecks(['tailwind.config.js']).checks.length, 19);
   assert.ok(selectChecks(['baseline-packs/index.json']).checks.includes('check-baseline-pack'));
   assert.equal(selectChecks(['baseline-packs/index.json']).site, true);
   assert.equal(selectChecks(['postcss.config.js']).site, true);
   assert.equal(selectChecks(['mcp/tools/settings.ts']).mcp, true);
+  assert.ok(selectChecks(['src/app/new-feature/page.tsx']).checks.includes('check-mcp-coverage'));
+  assert.ok(selectChecks(['mcp/tools/packs.ts']).checks.includes('check-mcp-coverage'));
+  assert.ok(!selectChecks(['src/components/SearchBar.tsx']).checks.includes('check-mcp-coverage'));
   assert.equal(selectChecks(['README.md']).site, false);
   assert.deepEqual(selectChecks(['README.md']).checks, []);
   assert.equal(selectChecks(['baseline-packs/README.md']).site, false);

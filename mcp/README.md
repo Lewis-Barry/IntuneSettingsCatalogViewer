@@ -8,8 +8,9 @@ Claude Desktop, VS Code, Codex, Cursor, …) answer questions about the data beh
 - *"What's the default for 'Prevent enabling lock screen camera', and what do the MS baseline and OIB recommend?"*
 - *"What changed between Windows security baseline 24H2 and 25H2?"*
 - *"Is this setting Enterprise-only? Does it work on AVD multi-session?"*
+- *"Which settings conflict if I combine the Windows 25H2 baseline pack with the Windows 365 pack?"*
 
-It reads the data files straight from this repo on GitHub (settings, changelog and baselines refresh daily at 06:00 UTC; OIB and compliance data when the site updates them) and
+It reads the data files straight from this repo on GitHub (settings, changelog, baselines and baseline packs refresh daily at 06:00 UTC; OIB, compliance data and community packs when the site updates them; the community pack list comes from one GitHub API call) and
 keeps them in memory for the session. No credentials, no tenant access, nothing written to disk.
 
 ## Install
@@ -71,6 +72,9 @@ seconds; after that answers are instant.
 | `oib_lookup` | OpenIntuneBaseline policies, or diff two OIB releases |
 | `compliance_settings` | Classic compliance policy properties and allowed values |
 | `windows_sku_availability` | Windows editions per setting; Enterprise-only / AVD multi-session |
+| `list_policy_packs` | Microsoft baseline packs and community packs, with versions and pack ids |
+| `get_policy_pack` | One pack: policies, exceptions, download link, settings and configured values |
+| `combine_policy_packs` | Which settings conflict or repeat when you deploy several packs together |
 
 ## Configuration
 
@@ -78,6 +82,7 @@ seconds; after that answers are instant.
 |---------|---------|-----|
 | `INTUNE_MCP_REPO` | `Lewis-Barry/IntuneSettingsCatalogViewer` | Read data from a fork |
 | `INTUNE_MCP_REF` | `main` | Branch, tag or commit |
+| `GITHUB_TOKEN` | — | Optional. Sent only to api.github.com, for the community pack listing (60 requests/h without it, cached 6 h) |
 
 ## Development
 
@@ -91,6 +96,21 @@ npm run build   # bundle to dist/server.js (what the npm package ships)
 
 To use your working copy in a client, point it at the source instead of the npm package, e.g.
 `claude mcp add intune-settings-catalog-viewer -- npx tsx /path/to/IntuneSettingsCatalogViewer/mcp/server.ts`.
+
+To test exactly what npm would ship, pack the bundle and run the tarball. The `-s local` scope
+overrides your normal install for this project only; remove it to go back:
+
+```bash
+npm run build && npm pack --pack-destination ~/.cache/intune-mcp
+claude mcp add -s local intune-settings-catalog-viewer -- \
+  npx -y --package="$HOME/.cache/intune-mcp/intune-settings-catalog-viewer-mcp-<version>.tgz" intune-settings-catalog-viewer-mcp
+# restart the client, test, then: claude mcp remove intune-settings-catalog-viewer -s local
+```
+
+`npx -y <file>.tgz` does not work: npx runs a file argument as a command. Use `--package=`.
+
+A new site page fails `npm run check-mcp-coverage` (root) until it is mapped to an MCP tool, or
+to a reason it has none, in `scripts/mcp-coverage-check.ts`.
 
 The package bundles `../src/lib` (types and diff logic shared with the site) into
 `dist/server.js`, which is why it is built with esbuild before publishing.

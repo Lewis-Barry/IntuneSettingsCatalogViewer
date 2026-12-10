@@ -44,7 +44,9 @@ jobs:
           node-version: '22'
           registry-url: 'https://registry.npmjs.org'
           cache: 'npm'
-          cache-dependency-path: mcp/package-lock.json
+          cache-dependency-path: |
+            mcp/package-lock.json
+            package-lock.json
 
       # Trusted publishing needs npm >= 11.5.1; Node 22 ships npm 10.
       - name: Update npm
@@ -53,8 +55,16 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Shared src/lib modules (community-pack, export-schemas) import zod, which Node and esbuild
+      # resolve from the repo-root node_modules, not from mcp/.
+      - name: Install root dependencies for src/lib
+        working-directory: .
+        run: npm ci --ignore-scripts
+
       - name: Self-check
         run: npm run check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # community pack listing uses the GitHub API (60/h without a token)
 
       # npm is the source of truth for the version: rebuild the current release and compare
       # bundles byte for byte. Only a real code change produces a new patch version.

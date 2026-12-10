@@ -22,6 +22,7 @@ const EXAMPLES = [
   "What is the default for 'Prevent enabling lock screen camera', and what do the Microsoft baseline and OpenIntuneBaseline recommend?",
   'What changed between the Windows security baseline 24H2 and 25H2?',
   'Is this setting Enterprise-only, and does it work on AVD multi-session?',
+  'Which settings conflict if I combine the Windows 25H2 baseline pack with the Windows 365 pack?',
 ];
 
 const code = 'px-1 py-0.5 rounded bg-fluent-bg-alt dark:bg-[#2c2c2e] font-mono text-fluent-sm text-fluent-text';
@@ -233,7 +234,7 @@ export default function McpInstallGuide() {
       <aside className="space-y-6 min-w-0">
         <Panel title="What it covers">
           <p className="text-fluent-sm text-fluent-text-secondary">
-            Setting details and defaults, CSP paths, Windows edition support, the changelog and its summaries, Microsoft security baselines and version comparisons, OpenIntuneBaseline policies, and classic compliance settings. Settings, the changelog and baselines refresh daily.
+            Setting details and defaults, CSP paths, Windows edition support, the changelog and its summaries, Microsoft security baselines and version comparisons, OpenIntuneBaseline policies, classic compliance settings, and policy packs (Microsoft and community, including conflicts when you combine them). Settings, the changelog and baselines refresh daily.
           </p>
         </Panel>
         <Panel step={3} title="Try asking">

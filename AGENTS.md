@@ -12,6 +12,8 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Keep `appmap.md` accurate when adding, moving, renaming, or removing routes, components, shared objects/types, data loaders, scripts, or MCP tools. Update the relevant route/component/data sections in the same change rather than leaving the map as historical documentation.
 
+**Every new feature also goes in the MCP.** When a change adds a page or a new kind of data, add or extend a read-only tool in `mcp/tools/` in the same branch so AI assistants can answer the same questions, and map the page in `scripts/mcp-coverage-check.ts`. Only a page that writes or submits something, or has no catalog data, may be mapped to `{ none: '<reason>' }` instead. `npm run check-mcp-coverage` (run in PR CI whenever a page or MCP tool changes) fails on any page without a decision. Keep data the MCP needs committed to the repo; it reads GitHub raw and cannot see files generated at build time.
+
 # Intune Settings Catalog Viewer
 
 Static Next.js 16 (App Router) + TypeScript + TailwindCSS app. Deployed to GitHub Pages via `output: 'export'`. Browse/read data is baked in at build time; only explicit community-pack sign-in and submission use the optional Worker.
@@ -85,11 +87,13 @@ Standalone stdio MCP server (own `package.json`; excluded from the Next build vi
 | `mcp/source.ts` | GitHub raw fetch + in-memory memo + ETag revalidation + stale fallback |
 | `mcp/data.ts` | Typed loaders + memoised indexes for every dataset (the MCP's counterpart of `src/lib/data.ts`) |
 | `mcp/format.ts` | Shared output helpers: footer, limits, platform filter, labels |
-| `mcp/tools/*.ts` | 11 read-only tools (settings, changelog, baselines, oib, extras); each exports `register` + `selfCheck` |
+| `mcp/tools/*.ts` | 14 read-only tools (settings, changelog, baselines, oib, extras, packs); each exports `register` + `selfCheck` |
+| `mcp/tools/packs.ts` | `list_policy_packs`, `get_policy_pack`, `combine_policy_packs`: Microsoft baseline packs (`baseline-packs/`) and community packs (`community-packs/`, listed through one GitHub API tree call because GitHub raw cannot list a folder); overlap check reuses `policy-pack-combine.ts` |
+| `scripts/mcp-coverage-check.ts` | Maps every site page to its MCP tools or a reason it has none; fails CI on a page without a decision |
 | `mcp/check.ts` | Self-check (`cd mcp && npm run check`, needs network) |
 | `src/app/mcp/` + `src/components/McpInstallGuide.tsx` | "MCP" nav page: per-client install steps (Claude Desktop, Claude Code, VS Code/Cursor one-click links, Codex), copy buttons, example questions |
 
-Reuses `src/lib` read-only (types, `baseline-diff`, `oib-diff`, `compliance-types`, `sku-labels`, `slug`, `settings-grouping`) — keep those files free of browser/React imports. Never write to stdout in server code (it's the MCP channel).
+Reuses `src/lib` read-only (types, `baseline-diff`, `oib-diff`, `compliance-types`, `sku-labels`, `slug`, `settings-grouping`, `policy-pack-combine`, `custom-baseline-settings`, `export-schemas`, `community-pack`, `community-constants`, `community-catalog`) — keep those files free of browser/React imports. Never write to stdout in server code (it's the MCP channel).
 
 ### Performance
 
@@ -123,6 +127,7 @@ npm run check-compliance     # Self-check for the classic compliance catalog (pa
 npm run check-selection      # Check the PR test-selection rules
 npm run check-browser        # Smoke tests against out/; requires Python 3 and npx playwright install chromium
 cd mcp && npm install && npm run check   # MCP server self-check (reads live data from GitHub raw)
+npm run check-mcp-coverage   # Every site page has an MCP tool or a stated reason it has none
 ```
 
 ## Validation Scope
@@ -139,3 +144,4 @@ cd mcp && npm install && npm run check   # MCP server self-check (reads live dat
 
 - Data refresh: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`
 - OIB fetch (optional): `GITHUB_TOKEN` — raises GitHub API rate limit from 60/hr to 5,000/hr
+- MCP (optional): `GITHUB_TOKEN` — sent only to api.github.com for the community pack listing; CI passes it to the MCP self-check. The MCP needs the repo-root `node_modules` too, because shared `src/lib` modules import `zod` (`publish-mcp.yml` installs both; the build aliases `zod` to `mcp/node_modules` so the bundle carries one copy)
