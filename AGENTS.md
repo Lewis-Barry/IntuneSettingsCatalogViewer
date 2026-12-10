@@ -128,6 +128,7 @@ npm run check-selection      # Check the PR test-selection rules
 npm run check-browser        # Smoke tests against out/; requires Python 3 and npx playwright install chromium
 cd mcp && npm install && npm run check   # MCP server self-check (reads live data from GitHub raw)
 npm run check-mcp-coverage   # Every site page has an MCP tool or a stated reason it has none
+npm run scan-community-packs # Writes a new minor pack version for deprecated settings with a safe replacement and reports the rest; --report-only writes nothing
 ```
 
 ## Validation Scope

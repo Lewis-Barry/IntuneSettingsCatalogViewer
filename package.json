@@ -23,6 +23,7 @@
     "check-baseline-pack": "tsx scripts/baseline-pack-check.ts",
     "check-policy-pack-combine": "tsx scripts/policy-pack-combine-check.ts",
     "check-community-packs": "tsx scripts/community-pack-check.ts",
+    "scan-community-packs": "tsx scripts/community-pack-freshness.ts",
     "check-mcp-coverage": "tsx scripts/mcp-coverage-check.ts",
     "check-community-submit": "tsx community-submit/worker-check.ts && tsc -p community-submit/tsconfig.json --noEmit",
     "check-baseline-diff": "tsx scripts/baseline-diff-check.ts",
