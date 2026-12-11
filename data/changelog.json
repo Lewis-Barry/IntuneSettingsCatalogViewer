@@ -1,5 +1,32 @@
 [
   {
+    "date": "2026-12-11",
+    "added": [],
+    "removed": [],
+    "changed": [
+      {
+        "id": "device_vendor_msft_defender_configuration_deploymentchannel",
+        "displayName": "Deployment Channel",
+        "categoryId": "e8400c82-34c8-4d6e-bbf9-85220f3205ea",
+        "categoryName": "Defender",
+        "platform": "windows10",
+        "windowsServer": true,
+        "fields": [
+          {
+            "field": "description",
+            "oldValue": "\"Enable this policy to specify when devices receive Microsoft Defender binary updates based on the chosen deployment channel rollout.\"",
+            "newValue": "\"Enable this policy to specify when devices receive Microsoft Defender binary updates based on the chosen deployment channel rollout. If you don't configure this policy, devices are added to the release channel. Microsoft determines whether devices receive updates earlier or later within the release channel. Devices set to the validation channel are the first to receive new monthly binary (platform and engine) updates. The likelihood of new issues occurring is higher, so add only devices with the highest risk tolerance to this channel (recommended for 1% or less of devices in your environment). The release channel is appropriate for most of your production environment. Devices set to the release - early channel are offered updates earliest in the release channel. Devices in the release - fast channel are offered updates later during the gradual release cycle. Devices in the release - broad channel receive updates at the end of the gradual release cycle. Distribute devices across early, fast and broad depending on their risk tolerance. Use devices in the earlier channels to surface issues sooner and avoid impacting the rest of your environment. Devices in the delayed channel are offered updates approximately 48 hours after the devices in the release channel (broad). Use this channel for critical infrastructure and high value assets (~1% or less of devices).\""
+          },
+          {
+            "field": "options",
+            "oldValue": "6 options",
+            "newValue": "6 options"
+          }
+        ]
+      }
+    ]
+  },
+  {
     "date": "2026-12-08",
     "added": [
       {

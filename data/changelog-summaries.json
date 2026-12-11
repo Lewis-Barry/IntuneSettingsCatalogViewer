@@ -1,4 +1,12 @@
 {
+  "2026-12-11": {
+    "headline": "A quiet day: one Defender setting got a longer description and its option list stayed the same size, no new settings or removals.",
+    "highlights": [
+      "Windows: Defender 'Deployment Channel' description expanded to explain default behavior (devices land in the release channel if unconfigured) and that the validation channel gets monthly binary updates first; useful context, no new controls",
+      "No settings added or removed across any platform; no category changes"
+    ],
+    "watchOut": null
+  },
   "2026-12-08": {
     "headline": "A thin Monday: one new setting for Android dedicated devices, and Microsoft quietly stamped 16 Edge settings as currently unavailable.",
     "highlights": [
