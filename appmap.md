@@ -4,11 +4,11 @@ Use this file to locate code quickly. Paths are relative to the repository root.
 
 ## App at a glance
 
-- **Framework:** Next.js 16 App Router, TypeScript, Tailwind CSS
+- **Framework:** Next.js 16 App Router plus Pages Router for setting details, TypeScript, Tailwind CSS
 - **Output:** Static export (`output: 'export'`)
-- **Main shell:** `src/app/layout.tsx`
+- **Main shell:** `src/app/layout.tsx` and `src/pages/_app.tsx`, sharing `src/components/SiteChrome.tsx`
 - **Main catalog page:** `src/app/page.tsx`
-- **Browser chrome:** Desktop/mobile navigation, theme, footer in `src/app/layout.tsx`
+- **Browser chrome:** Desktop/mobile navigation and footer in `src/components/SiteChrome.tsx`; theme and analytics bootstrap in `src/components/SiteHeadScripts.tsx`
 - **Data loading:** Build-time data from `data/`; browser-only/public data from `public/`
 - **Search:** Flexsearch runs in `src/lib/search.worker.ts`; client orchestration is in `src/lib/search.ts`
 
@@ -17,7 +17,7 @@ Use this file to locate code quickly. Paths are relative to the repository root.
 | Route | Page file | Main component(s) | Purpose |
 |---|---|---|---|
 | `/` | `src/app/page.tsx` | `src/components/SettingsCatalogBrowser.tsx` | Full Settings Catalog browse/search |
-| `/setting/[id]/` | `src/app/setting/[id]/page.tsx` | `src/components/SettingDetail.tsx`, `src/components/SettingRow.tsx` | Generated page for one catalog setting |
+| `/setting/[id]/` | `src/pages/setting/[id].tsx` | `src/components/SettingDetail.tsx`, `src/components/SettingRow.tsx` | Generated page for one catalog setting |
 | `/compliance/` | `src/app/compliance/page.tsx` | `src/components/ComplianceBrowser.tsx` | Classic/typed compliance policy settings, build-time loaded |
 | `/changelog/` | `src/app/changelog/page.tsx` | `src/components/ChangelogViewer.tsx` | Settings Catalog snapshot changelog |
 | `/baseline/` | `src/app/baseline/page.tsx` | `src/components/OIBBrowser.tsx` | OpenIntuneBaseline policy browser |
@@ -39,9 +39,16 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
 ### Navigation and theme
 
 - `src/app/layout.tsx`
-  - Root `<html>`, `<body>`, metadata, analytics, theme bootstrap
+  - App Router root `<html>`, `<body>` and metadata
+- `src/pages/_app.tsx` and `src/pages/_document.tsx`
+  - Pages Router shell, metadata, document and styles for setting details
+- `src/components/SiteChrome.tsx`
   - Desktop `<nav>` links and dropdown menus
   - Footer and last-updated text
+- `src/components/SiteHeadScripts.tsx`
+  - Shared theme, mobile-device and analytics bootstrap scripts
+- `src/lib/site-metadata.ts`
+  - Author and keyword metadata shared by both routers
 - `src/components/MobileNav.tsx`
   - Mobile hamburger/menu behavior
 - `src/components/PolicyPackGrid.tsx`
@@ -62,7 +69,7 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
   - Theme types and localStorage application
 
 For navbar changes:
-- Desktop navbar hierarchy: `src/app/layout.tsx` — Browse contains Settings Catalog and Compliance; OIB and MS Baselines link directly to Lookup, with Changelog as the right-side hover option
+- Desktop navbar hierarchy: `src/components/SiteChrome.tsx` — Browse contains Settings Catalog and Compliance; OIB and MS Baselines link directly to Lookup, with Changelog as the right-side hover option
 - Mobile navbar hierarchy: `src/components/MobileNav.tsx` — mirrors the Browse and nested Baselines dropdown structure
 - Theme control: `src/components/ThemeToggle.tsx`
 
@@ -101,14 +108,14 @@ Change targets:
 
 ## Setting detail pages
 
-- Route implementation: `src/app/setting/[id]/page.tsx`
+- Route implementation: `src/pages/setting/[id].tsx` (Pages Router static generation avoids duplicated App Router payloads)
 - Slug generation: `src/lib/slug.ts`
 - Build-time setting lookup: `src/lib/data.ts`
 - Expanded/detail rendering: `src/components/SettingDetail.tsx`
 - ASR rule metadata: `src/lib/asr-rules.ts`
 - Child-setting and category lookup: `src/lib/data.ts`
 
-Generated URLs use `settingSlug(setting.id)`. Do not construct setting detail paths manually.
+Generated URLs use `settingSlug(setting.id)`. Setting links from App Router pages use normal anchors to avoid requesting an App Router payload for the Pages Router route.
 
 ## Compliance browser
 
@@ -270,11 +277,11 @@ MCP reuse rules:
 
 ## Pointed change recipes
 
-- **Change navbar or header:** `src/app/layout.tsx`, then `src/components/MobileNav.tsx`
+- **Change navbar or header:** `src/components/SiteChrome.tsx`, then `src/components/MobileNav.tsx`
 - **Change settings catalog search:** `src/components/SearchBar.tsx` + `src/lib/search.ts` + `src/lib/search.worker.ts`
 - **Change browse category/search list:** `src/components/SettingsCatalogBrowser.tsx` + `src/components/SettingsList.tsx`
 - **Change each catalog row:** `src/components/SettingRow.tsx` + `src/components/SettingDetail.tsx`
-- **Change individual setting page:** `src/app/setting/[id]/page.tsx`
+- **Change individual setting page:** `src/pages/setting/[id].tsx`
 - **Change category sidebar:** `src/components/CategoryTree.tsx` + `src/components/BrowserSidebar.tsx`
 - **Change platform filters:** `src/components/PlatformFilter.tsx` + `src/lib/sku-labels.ts`
 - **Change compliance browser:** `src/components/ComplianceBrowser.tsx` + `src/lib/compliance-types.ts`

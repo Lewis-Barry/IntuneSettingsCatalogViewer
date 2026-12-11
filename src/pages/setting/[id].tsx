@@ -1,72 +1,38 @@
-import { loadSettings, getSettingBySlug, getChildSettings, getCategoryById } from '@/lib/data';
+import type { GetStaticPaths, GetStaticProps } from 'next';
+import Head from 'next/head';
+import { loadSettings, getSettingBySlug, getChildSettings, getCategoryById, getLastUpdated } from '@/lib/data';
 import SettingDetail from '@/components/SettingDetail';
 import { getPlatformLabel } from '@/lib/types';
+import type { SettingDefinition } from '@/lib/types';
 import { getAsrRuleInfo, ASR_DOCS_URL } from '@/lib/asr-rules';
 import { PLATFORM_ICONS } from '@/components/PlatformIcons';
 import { settingSlug } from '@/lib/slug';
 import Link from 'next/link';
-import type { Metadata } from 'next';
 
 interface SettingPageProps {
-  params: Promise<{ id: string }>;
+  setting: SettingDefinition;
+  category: { displayName: string } | null;
+  childSettings: Array<Pick<SettingDefinition, 'id' | 'displayName' | 'name'> & { description: string | null }>;
+  breadcrumbs: Array<{ name: string; id: string }>;
+  lastUpdated: string | null;
 }
 
-// Generate all setting pages at build time
-export async function generateStaticParams() {
-  const settings = loadSettings();
-  return settings.map((s) => ({
-    id: settingSlug(s.id),
-  }));
-}
+export const getStaticPaths: GetStaticPaths = () => ({
+  paths: loadSettings().map((setting) => ({ params: { id: settingSlug(setting.id) } })),
+  fallback: false,
+});
 
-// Dynamic metadata for SEO
-export async function generateMetadata({ params }: SettingPageProps): Promise<Metadata> {
-  const slug = decodeURIComponent((await params).id);
-  const setting = getSettingBySlug(slug);
-
-  if (!setting) {
-    return { title: 'Setting Not Found' };
-  }
-
-  const title = setting.displayName || setting.name;
-  return {
-    title: `${title} — Intune Settings Catalog`,
-    description: setting.description || `Intune setting: ${title}`,
-  };
-}
-
-export default async function SettingPage({ params }: SettingPageProps) {
-  const slug = decodeURIComponent((await params).id);
-  const setting = getSettingBySlug(slug);
-
-  if (!setting) {
-    return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12">
-        <div className="text-center">
-          <h1 className="text-fluent-2xl font-semibold text-fluent-text mb-2">
-            Setting Not Found
-          </h1>
-          <p className="text-fluent-base text-fluent-text-secondary mb-6">
-            The setting with ID &ldquo;{slug}&rdquo; was not found in the catalog.
-          </p>
-
-        </div>
-      </div>
-    );
-  }
-
+export const getStaticProps = (({ params }) => {
+  if (typeof params?.id !== 'string') return { notFound: true };
+  const setting = getSettingBySlug(params.id);
+  if (!setting) return { notFound: true };
   const category = setting.categoryId ? getCategoryById(setting.categoryId) : undefined;
-  const childSettings = getChildSettings(setting.id);
+  const childSettings = getChildSettings(setting.id).map(({ id, displayName, name, description }) => ({
+    id, displayName, name, description: description ?? null,
+  }));
 
-  // Platform info
-  const platform = setting.applicability?.platform;
-  const platformLabel = getPlatformLabel(platform);
-  const PlatformIcon = platform ? PLATFORM_ICONS[platform] : undefined;
-
-  // Build breadcrumbs
   const breadcrumbs: Array<{ name: string; id: string }> = [];
   if (category) {
-    // Walk up the category hierarchy
     let current: typeof category | undefined = category;
     const visited = new Set<string>();
 
@@ -82,14 +48,36 @@ export default async function SettingPage({ params }: SettingPageProps) {
     }
   }
 
+  return {
+    props: {
+      setting,
+      category: category ? { displayName: category.displayName } : null,
+      childSettings,
+      breadcrumbs,
+      lastUpdated: getLastUpdated(),
+    },
+  };
+}) satisfies GetStaticProps<SettingPageProps>;
+
+export default function SettingPage({ setting, category, childSettings, breadcrumbs }: SettingPageProps) {
+  const platform = setting.applicability?.platform;
+  const platformLabel = getPlatformLabel(platform);
+  const PlatformIcon = platform ? PLATFORM_ICONS[platform] : undefined;
+  const title = setting.displayName || setting.name;
+
   return (
+    <>
+    <Head>
+      <title>{`${title} — Intune Settings Catalog`}</title>
+      <meta name="description" content={setting.description || `Intune setting: ${title}`} />
+    </Head>
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
       {/* Breadcrumbs */}
       <nav className="flex items-center gap-1 text-fluent-sm text-fluent-text-secondary mb-4 flex-wrap">
         <Link href="/" className="hover:text-fluent-blue hover:underline">
           Home
         </Link>
-        {breadcrumbs.map((bc, i) => (
+        {breadcrumbs.map((bc) => (
           <span key={bc.id} className="flex items-center gap-1">
             <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
@@ -187,5 +175,6 @@ export default async function SettingPage({ params }: SettingPageProps) {
 
 
     </div>
+    </>
   );
 }

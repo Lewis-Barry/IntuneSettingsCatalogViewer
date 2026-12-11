@@ -140,6 +140,7 @@ export default function SettingsCatalogBrowser({
   const pendingCategoryIdRef = useRef<string | null>(null);
 
   useEffect(() => {
+    if (!searchParams) return;
     const readFilters = () => {
       const compatibility = searchParams.get('compatibility');
       const validCompatibility = compatibility === 'enterprise-only' || compatibility === 'avd-multisession' || compatibility === 'windows-server' ? compatibility : '';

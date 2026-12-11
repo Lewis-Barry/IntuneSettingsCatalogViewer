@@ -1,7 +1,6 @@
 'use client';
 
 import { useState, memo } from 'react';
-import Link from 'next/link';
 import type { SettingDefinition, MatchSource } from '@/lib/types';
 import { getSettingScope, getScopeBadgeClass, getSettingTypeLabel } from '@/lib/types';
 import { getAsrRuleInfo } from '@/lib/asr-rules';
@@ -203,27 +202,25 @@ export default memo(function SettingRow({ setting, childSettings = [], highlight
           </div>
 
           {/* Info icon */}
-          <Link
+          <a
             href={`/setting/${encodeURIComponent(settingSlug(setting.id))}/`}
             className="info-icon"
             title="View setting details"
-            prefetch={false}
             onClick={(e) => e.stopPropagation()}
           >
             i
-          </Link>
+          </a>
         </div>
 
         {/* Mobile info icon — always visible on mobile */}
-        <Link
+        <a
           href={`/setting/${encodeURIComponent(settingSlug(setting.id))}/`}
           className="md:hidden info-icon flex-shrink-0"
           title="View setting details"
-          prefetch={false}
           onClick={(e) => e.stopPropagation()}
         >
           i
-        </Link>
+        </a>
       </div>
 
       {/* Expanded detail panel */}
@@ -351,27 +348,25 @@ function SettingRowInner({
               {getSettingTypeLabel(setting['@odata.type'] || '')}
             </span>
           )}
-          <Link
+          <a
             href={`/setting/${encodeURIComponent(settingSlug(setting.id))}/`}
             className="info-icon"
             title="View setting details"
-            prefetch={false}
             onClick={(e) => e.stopPropagation()}
           >
             i
-          </Link>
+          </a>
         </div>
 
         {/* Mobile info icon */}
-        <Link
+        <a
           href={`/setting/${encodeURIComponent(settingSlug(setting.id))}/`}
           className="md:hidden info-icon flex-shrink-0"
           title="View setting details"
-          prefetch={false}
           onClick={(e) => e.stopPropagation()}
         >
           i
-        </Link>
+        </a>
       </div>
 
       {expanded && (
