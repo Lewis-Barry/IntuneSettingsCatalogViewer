@@ -1,0 +1,30 @@
+{
+  "id": "windows-storage-sense",
+  "version": "1.0",
+  "title": "Windows Storage Sense",
+  "description": "Clean up files on Windows. OneDrive, Downloads, Temp & Recycle Bin.",
+  "references": [],
+  "schemaVersion": 1,
+  "license": "GPL-3.0-only",
+  "authors": [
+    {
+      "login": "Lewis-Barry",
+      "id": 41471929
+    }
+  ],
+  "contributors": [],
+  "createdAt": "2026-12-09T06:38:14.373Z",
+  "updatedAt": "2026-12-09T06:38:14.373Z",
+  "platforms": [
+    "windows10"
+  ],
+  "policies": [
+    {
+      "file": "01-windows-storage-sense.json",
+      "name": "Windows Storage Sense",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 5
+    }
+  ]
+}

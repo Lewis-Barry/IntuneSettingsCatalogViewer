@@ -1,0 +1,67 @@
+{
+  "id": "blueprint-for-secure-cloud",
+  "version": "1.0",
+  "title": "Blueprint for Secure Cloud",
+  "description": "Australian Signals Directorate's (ASD's) Blueprint for Secure Cloud (the Blueprint). Fetched on 2026-12-08.",
+  "references": [
+    "https://github.com/ASD-Blueprint/ASD-Blueprint-for-Secure-Cloud/tree/main/static/content/files/intune-config-policies"
+  ],
+  "schemaVersion": 1,
+  "license": "GPL-3.0-only",
+  "authors": [
+    {
+      "login": "MHimken",
+      "id": 6136313
+    }
+  ],
+  "contributors": [],
+  "createdAt": "2026-12-11T12:56:24.279Z",
+  "updatedAt": "2026-12-11T12:56:24.279Z",
+  "platforms": [
+    "windows10"
+  ],
+  "policies": [
+    {
+      "file": "01-asd-edge-hardening.json",
+      "name": "ASD Edge hardening",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 195
+    },
+    {
+      "file": "02-asd-office-hardening-all-macros-disabled.json",
+      "name": "ASD Office Hardening - All Macros Disabled",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 50
+    },
+    {
+      "file": "03-asd-office-hardening-guidelines.json",
+      "name": "ASD Office Hardening Guidelines",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 123
+    },
+    {
+      "file": "04-asd-office-hardening-macros-enabled-for-trusted-publishers.json",
+      "name": "ASD Office Hardening - Macros Enabled for Trusted Publishers",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 74
+    },
+    {
+      "file": "05-asd-windows-hardening-guidelines.json",
+      "name": "ASD Windows Hardening Guidelines",
+      "platforms": "windows10",
+      "technologies": "mdm,microsoftSense,configManager",
+      "settingCount": 294
+    },
+    {
+      "file": "06-asd-windows-hardening-guidelines-user-rights-assignment.json",
+      "name": "ASD Windows Hardening Guidelines - User Rights Assignment",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 6
+    }
+  ]
+}

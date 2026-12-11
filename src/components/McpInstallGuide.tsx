@@ -22,6 +22,7 @@ const EXAMPLES = [
   "What is the default for 'Prevent enabling lock screen camera', and what do the Microsoft baseline and OpenIntuneBaseline recommend?",
   'What changed between the Windows security baseline 24H2 and 25H2?',
   'Is this setting Enterprise-only, and does it work on AVD multi-session?',
+  'Which settings conflict if I combine the Windows 25H2 baseline pack with the Windows 365 pack?',
 ];
 
 const code = 'px-1 py-0.5 rounded bg-fluent-bg-alt dark:bg-[#2c2c2e] font-mono text-fluent-sm text-fluent-text';
@@ -99,14 +100,14 @@ const CLIENTS: Array<{ id: string; label: string; body: ReactNode }> = [
           In Claude Desktop, go to <b>Settings → Developer → Edit Config</b>. This opens <code className={code}>claude_desktop_config.json</code>.
         </Step>
         <Step n={2} title="Paste this and save">
-          Replace the contents with the block below. Already have other servers? Add only the <code className={code}>&quot;{NAME}&quot;</code> entry inside <code className={code}>mcpServers</code>.
+          Replace the contents with the block below. If you already have other servers, add only the <code className={code}>&quot;{NAME}&quot;</code> entry inside <code className={code}>mcpServers</code>.
           <Code label="config">{claudeDesktopJson}</Code>
         </Step>
         <Step n={3} title="Restart Claude Desktop">
           Fully quit (<span className={kbd}>⌘Q</span> on Mac, or right-click the tray icon → Quit on Windows) and open it again.
         </Step>
-        <Step n={4} title="Done — ask a question">
-          Click the <b>tools</b> icon in the chat box: <b>Intune Settings Catalog Viewer</b> is listed. Try one of the example questions.
+        <Step n={4} title="Check it's connected">
+          Click the <b>tools</b> icon in the chat box. <b>Intune Settings Catalog Viewer</b> appears in the list.
         </Step>
       </Steps>
     ),
@@ -119,10 +120,9 @@ const CLIENTS: Array<{ id: string; label: string; body: ReactNode }> = [
         <Step n={1} title="Run this in your terminal">
           <Code>{`claude mcp add ${NAME} -- npx -y ${PACKAGE}`}</Code>
         </Step>
-        <Step n={2} title="Start Claude Code and check">
-          Run <code className={code}>claude</code>, then type <span className={kbd}>/mcp</span> — <b>{NAME}</b> shows as connected.
+        <Step n={2} title="Check it's connected">
+          Run <code className={code}>claude</code>, then type <span className={kbd}>/mcp</span>. <b>{NAME}</b> shows as connected.
         </Step>
-        <Step n={3} title="Done — ask a question">Try one of the example questions.</Step>
       </Steps>
     ),
   },
@@ -132,13 +132,12 @@ const CLIENTS: Array<{ id: string; label: string; body: ReactNode }> = [
     body: (
       <Steps>
         <Step n={1} title="Click to install">
-          Your browser asks to open VS Code — allow it, then click <b>Install</b> in VS Code.
+          Let your browser open VS Code, then click <b>Install</b> in VS Code.
           <div><InstallButton href={vscodeInstallUrl}>Install in VS Code</InstallButton></div>
         </Step>
         <Step n={2} title="Open Copilot Chat in Agent mode">
           Open the Chat view (<span className={kbd}>Ctrl+Alt+I</span> / <span className={kbd}>⌃⌘I</span>), pick <b>Agent</b>, and check that <b>{NAME}</b> is ticked under <b>Configure Tools</b>.
         </Step>
-        <Step n={3} title="Done — ask a question">Try one of the example questions.</Step>
       </Steps>
     ),
   },
@@ -148,10 +147,10 @@ const CLIENTS: Array<{ id: string; label: string; body: ReactNode }> = [
     body: (
       <Steps>
         <Step n={1} title="Click to install">
-          Your browser asks to open Cursor — allow it, then confirm <b>Install</b>.
+          Let your browser open Cursor, then confirm <b>Install</b>.
           <div><InstallButton href={cursorInstallUrl}>Add to Cursor</InstallButton></div>
         </Step>
-        <Step n={2} title="Done — ask a question">Open the chat in Agent mode and try one of the example questions.</Step>
+        <Step n={2} title="Open the chat in Agent mode" />
       </Steps>
     ),
   },
@@ -163,7 +162,7 @@ const CLIENTS: Array<{ id: string; label: string; body: ReactNode }> = [
         <Step n={1} title="Run this in your terminal">
           <Code>{`codex mcp add ${NAME} -- npx -y ${PACKAGE}`}</Code>
         </Step>
-        <Step n={2} title="Done — ask a question">Start <code className={code}>codex</code> and try one of the example questions.</Step>
+        <Step n={2} title="Start Codex">Run <code className={code}>codex</code> in your terminal.</Step>
       </Steps>
     ),
   },
@@ -184,16 +183,15 @@ export default function McpInstallGuide() {
       <div className="space-y-6 min-w-0">
         <Panel step={1} title="Install Node.js (once)">
           <p className="text-fluent-base text-fluent-text-secondary">
-            The MCP server runs with Node.js 22 or newer. Download the <b>LTS</b> installer from{' '}
+            The MCP server needs Node.js 22 or newer. Download the <b>LTS</b> installer from{' '}
             <a href="https://nodejs.org" target="_blank" rel="noopener noreferrer" className="text-fluent-blue hover:underline">nodejs.org</a>{' '}
-            and click through it. Already installed? Check with:
+            and run it. To check the version you already have, run:
           </p>
           <Code>node --version</Code>
         </Panel>
 
         <Panel step={2} title="Add it to your AI assistant">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-fluent-sm text-fluent-text-secondary font-medium">App:</span>
             <div role="group" aria-label="AI assistant" className="flex items-center gap-2 flex-wrap">
               {CLIENTS.map((c) => (
                 <button
@@ -224,7 +222,7 @@ export default function McpInstallGuide() {
             {MANUAL.map((m) => (
               <div key={m.label} className="mt-4">
                 <p className="text-fluent-sm font-semibold text-fluent-text">
-                  {m.label} <span className="font-normal text-fluent-text-secondary">— {m.where}</span>
+                  {m.label} <span className="font-normal text-fluent-text-secondary">in {m.where}</span>
                 </p>
                 <Code label="config">{m.code}</Code>
               </div>
@@ -234,14 +232,14 @@ export default function McpInstallGuide() {
       </div>
 
       <aside className="space-y-6 min-w-0">
-        <Panel title="What can it answer?">
+        <Panel title="What it covers">
           <p className="text-fluent-sm text-fluent-text-secondary">
-            Setting details and defaults, CSP paths, Windows edition support, the daily changelog and its summaries, Microsoft security baselines and version comparisons, OpenIntuneBaseline policies, and classic compliance settings. Settings, changelog and baselines are refreshed daily.
+            Setting details and defaults, CSP paths, Windows edition support, the changelog and its summaries, Microsoft security baselines and version comparisons, OpenIntuneBaseline policies, classic compliance settings, and policy packs (Microsoft and community, including conflicts when you combine them). Settings, the changelog and baselines refresh daily.
           </p>
         </Panel>
         <Panel step={3} title="Try asking">
           <p className="text-fluent-sm text-fluent-text-secondary">
-            The first question in a session takes a few seconds while the data loads. After that, answers are instant.
+            The first question in a session takes a few seconds while the data loads. Later questions answer faster.
           </p>
           <ul className="mt-3 space-y-2">
             {EXAMPLES.map((q) => (
@@ -255,9 +253,9 @@ export default function McpInstallGuide() {
 
         <Panel title="Not working?">
           <ul className="space-y-2 text-fluent-sm text-fluent-text-secondary list-disc pl-4">
-            <li><b className="text-fluent-text">“npx not found”</b> — Node.js isn&apos;t installed, or the app was open during the install. Install Node.js, then fully restart the app.</li>
-            <li><b className="text-fluent-text">Tools don&apos;t show up</b> — quit the app completely (not just close the window) and reopen it.</li>
-            <li><b className="text-fluent-text">Install button does nothing</b> — use the manual configuration.</li>
+            <li><b className="block text-fluent-text">“npx not found”</b>Node.js isn&apos;t installed, or the app was open during the install. Install Node.js, then fully restart the app.</li>
+            <li><b className="block text-fluent-text">Tools don&apos;t show up</b>Quit the app completely and reopen it. Closing the window leaves it running.</li>
+            <li><b className="block text-fluent-text">Install button does nothing</b>Use the manual configuration.</li>
           </ul>
         </Panel>
 

@@ -6,6 +6,8 @@ on:
       - '**/*.md'
       - 'docs/**'
       - 'LICENSE'
+      # Community pack submissions are reviewed by hand; a pull request that touches only these runs nothing.
+      - 'community-packs/**'
 
 permissions:
   contents: read
@@ -40,6 +42,8 @@ jobs:
       - name: Run affected checks
         env:
           CHECKS: ${{ steps.select.outputs.checks }}
+          # check-community-packs is strict only for the pack versions this pull request touches.
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           for check in $CHECKS; do
             npm run "$check"
@@ -59,4 +63,6 @@ jobs:
       - name: Check MCP
         if: steps.select.outputs.mcp == 'true'
         working-directory: mcp
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # community pack listing uses the GitHub API (60/h without a token)
         run: npm ci && npm run check

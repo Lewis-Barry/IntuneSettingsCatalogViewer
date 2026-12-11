@@ -1,0 +1,34 @@
+{
+  "id": "administrator-protection",
+  "version": "1.0",
+  "title": "Administrator Protection",
+  "description": "This policy enables Administrator Protection for local administrators on Windows 11 devices",
+  "references": [
+    "https://learn.microsoft.com/en-us/windows/security/application-security/application-control/administrator-protection/?tabs=intune"
+  ],
+  "notes": "Microsoft does not recommend enabling Administrator protection on devices that are managed with Windows LAPS (Local Administrator Password Solution). This is listed under \"When not to enable this feature\" in the Troubleshooting section of the official documentation.\n\nIf your devices use Windows LAPS, keep Administrator protection disabled for now, or limit it to a pilot group without LAPS. Also check devices that use the Windows security baseline: the October 2026 baseline can turn Administrator protection on, so make sure it is explicitly configured where LAPS is in use.",
+  "changeNotes": "Added a deploymeny note that it is not recommended to not deploy Administrator Protection when LAPS is active on your devices.",
+  "schemaVersion": 1,
+  "license": "GPL-3.0-only",
+  "authors": [
+    {
+      "login": "nickydewestelinck",
+      "id": 7262082
+    }
+  ],
+  "contributors": [],
+  "createdAt": "2026-12-09T09:02:04.654Z",
+  "updatedAt": "2026-12-09T09:57:23.237Z",
+  "platforms": [
+    "windows10"
+  ],
+  "policies": [
+    {
+      "file": "01-enable-administrator-protection.json",
+      "name": "Enable Administrator Protection",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 2
+    }
+  ]
+}

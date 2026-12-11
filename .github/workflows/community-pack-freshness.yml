@@ -1,0 +1,75 @@
+name: Community Pack Freshness
+
+on:
+  schedule:
+    - cron: '0 7 1 * *' # 07:00 UTC on the 1st of each month
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Checks the latest version of every community pack against the committed catalog (refreshed daily) and
+      # Intune's live template list. Deprecated settings with a safe replacement are written as a new minor version.
+      - name: Scan community packs
+        id: scan
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+        run: |
+          npx tsx scripts/community-pack-freshness.ts "$RUNNER_TEMP/scan.md" | tee "$RUNNER_TEMP/scan.log"
+          cat "$RUNNER_TEMP/scan.md" >> "$GITHUB_STEP_SUMMARY"
+          summary=$(tail -n1 "$RUNNER_TEMP/scan.log")
+          [[ "$summary" =~ ^0\ pack ]] && echo "updated=false" >> "$GITHUB_OUTPUT" || echo "updated=true" >> "$GITHUB_OUTPUT"
+          [[ "$summary" =~ \ 0\ finding ]] && echo "stale=false" >> "$GITHUB_OUTPUT" || echo "stale=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check the new versions
+        if: steps.scan.outputs.updated == 'true'
+        run: npm run check-community-packs
+
+      # One bot branch, rebuilt from main each month, so an unmerged update is replaced instead of duplicated.
+      - name: Open or update the pull request
+        if: steps.scan.outputs.updated == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          branch=automation/community-pack-updates
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -C "$branch"
+          git add community-packs
+          git commit -m "Replace deprecated settings in community packs"
+          git push --force origin "$branch"
+          number=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number')
+          if [ -n "$number" ]; then gh pr edit "$number" --body-file "$RUNNER_TEMP/scan.md"
+          else gh pr create --head "$branch" --title "Replace deprecated settings in community packs" --body-file "$RUNNER_TEMP/scan.md"; fi
+
+      # Findings the scan cannot fix go to one open issue, updated each month instead of opening duplicates.
+      - name: Open or update the issue
+        if: steps.scan.outputs.stale == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          title="Community packs need updating"
+          number=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number')
+          if [ -n "$number" ]; then gh issue edit "$number" --body-file "$RUNNER_TEMP/scan.md"
+          else gh issue create --title "$title" --body-file "$RUNNER_TEMP/scan.md"; fi

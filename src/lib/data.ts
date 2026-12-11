@@ -6,7 +6,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import type { SettingDefinition, SettingCategory, CategoryTreeNode, ChangelogDay, ChangelogEntry, ChangelogSettingSummary, ChangelogSummary } from './types';
+import type { SettingDefinition, SettingCategory, CategoryTreeNode, BrowseTreeNode, ChangelogDay, ChangelogEntry, ChangelogSettingSummary, ChangelogSummary } from './types';
 import type { ComplianceTemplate, ComplianceTemplatesFile } from './compliance-types';
 import { settingSlug } from './slug';
 
@@ -79,6 +79,28 @@ export function loadCategoryTree(): CategoryTreeNode[] {
 export function loadCatalogStats(): { totalSettings: number } {
   return readJSON<{ totalSettings: number }>('catalog-stats.json') || { totalSettings: 0 };
 }
+
+/** Props for SettingsCatalogBrowser: slim tree + category maps (~1 MB), settings load client-side. */
+export function loadBrowseProps() {
+  const slim = ({ id, displayName, settingCount, children }: CategoryTreeNode): BrowseTreeNode => ({
+    id, displayName, settingCount, children: children.map(slim),
+  });
+  const categoryMap: Record<string, string> = {};
+  const categoryParentMap: Record<string, string> = {};
+  for (const c of loadCategories()) {
+    categoryMap[c.id] = c.displayName;
+    categoryParentMap[c.id] = c.parentCategoryId;
+  }
+  return {
+    categoryTree: loadCategoryTree().map(slim),
+    categoryMap,
+    categoryParentMap,
+    totalSettings: loadCatalogStats().totalSettings,
+    lastUpdated: getLastUpdated(),
+  };
+}
+
+export type BrowseProps = ReturnType<typeof loadBrowseProps>;
 
 /** Classic compliance catalog — small enough to pass as a build-time prop. */
 export function loadComplianceTemplates(): ComplianceTemplate[] {

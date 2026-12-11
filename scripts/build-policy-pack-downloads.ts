@@ -1,6 +1,12 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { createHash } from 'node:crypto';
 import { strToU8, unzipSync, zipSync } from 'fflate';
+import { COMMUNITY_PLATFORMS, communityDirectory, isCompatible, manifestMarkdown, type CommunityPlatform } from '../src/lib/community-pack';
+import { buildCommunityIndex, loadCommunityPacks } from '../src/lib/community-data';
+import { EDITOR_BUCKETS, EDITOR_DIRECTORY, editorBucket, editorDefinition, type EditorCatalog, type EditorRoot } from '../src/lib/community-catalog';
+import { loadSettings } from '../src/lib/data';
+import type { SettingDefinition } from '../src/lib/types';
 
 type PackIndex = {
   status: string;
@@ -36,3 +42,64 @@ for (const { directory } of index.baselines) {
   fs.writeFileSync(path.join(output, `${directory}.zip`), archive);
 }
 console.log(`Built ${index.baselines.length} policy pack downloads.`);
+
+// Community packs: ZIP per version (combine + download) and the JSON the editor and cards read.
+const communityOutput = path.join(root, 'public', 'community-packs');
+fs.rmSync(communityOutput, { recursive: true, force: true });
+fs.mkdirSync(communityOutput, { recursive: true });
+const communityPacks = loadCommunityPacks();
+for (const pack of communityPacks) {
+  fs.mkdirSync(path.join(communityOutput, pack.id), { recursive: true });
+  for (const version of pack.versions) {
+    const { manifest, policies } = version;
+    const files: Record<string, Uint8Array> = { 'manifest.md': strToU8(manifestMarkdown(version)) };
+    for (const { file, ...policy } of policies) files[file] = strToU8(`${JSON.stringify(policy, null, 2)}\n`);
+    const archive = zipSync(files, { level: 6, mtime: new Date(2000, 0, 1) });
+    fs.writeFileSync(path.join(output, `${communityDirectory(manifest.id, manifest.version)}.zip`), archive);
+    fs.writeFileSync(path.join(communityOutput, pack.id, `${manifest.version}.json`), JSON.stringify(version));
+  }
+}
+fs.writeFileSync(path.join(communityOutput, 'index.json'), JSON.stringify(buildCommunityIndex(communityPacks)));
+console.log(`Built ${communityPacks.reduce((sum, pack) => sum + pack.versions.length, 0)} community pack downloads.`);
+
+// Community pack editor: picker list + definition buckets (a root and its descendants share a bucket).
+const editorOutput = path.join(root, 'public', EDITOR_DIRECTORY);
+fs.rmSync(editorOutput, { recursive: true, force: true });
+fs.mkdirSync(editorOutput, { recursive: true });
+const settings = loadSettings();
+const categoryList = JSON.parse(fs.readFileSync(path.join(root, 'data', 'categories.json'), 'utf8')) as Array<{ id: string; displayName: string; parentCategoryId?: string }>;
+const categoryById = new Map(categoryList.map((category) => [category.id, category]));
+const categoryPath = (id: string) => {
+  const names: string[] = [];
+  for (let current = categoryById.get(id), guard = 0; current && guard < 10; guard++) {
+    names.unshift(current.displayName);
+    current = current.parentCategoryId && current.parentCategoryId !== current.id ? categoryById.get(current.parentCategoryId) : undefined;
+  }
+  return names.join(' › ') || 'Other';
+};
+const usable = (setting: (typeof settings)[number]) => (Object.keys(COMMUNITY_PLATFORMS) as CommunityPlatform[]).some((platform) => isCompatible(setting, platform));
+const settingIds = new Set(settings.map((setting) => setting.id));
+const isRoot = (setting: (typeof settings)[number]) =>
+  !setting.rootDefinitionId || setting.rootDefinitionId === setting.id || !settingIds.has(setting.rootDefinitionId);
+const editorRoots = settings.filter((setting) => isRoot(setting) && usable(setting));
+const rootIds = new Set(editorRoots.map((setting) => setting.id));
+const buckets: SettingDefinition[][] = Array.from({ length: EDITOR_BUCKETS }, () => []);
+for (const setting of settings) {
+  const rootId = isRoot(setting) ? setting.id : setting.rootDefinitionId!;
+  if (rootIds.has(rootId)) buckets[editorBucket(rootId)].push(editorDefinition(setting));
+}
+const bucketJson = buckets.map((bucket) => JSON.stringify(bucket));
+const editorVersion = createHash('sha256').update(bucketJson.join('\n')).digest('hex').slice(0, 16);
+bucketJson.forEach((json, bucket) => fs.writeFileSync(path.join(editorOutput, `defs-${bucket}.json`), json));
+const categoryNames: string[] = [];
+const categoryIndex = new Map<string, number>();
+const pickerRoots: EditorRoot[] = editorRoots
+  .sort((a, b) => a.displayName.localeCompare(b.displayName))
+  .map((setting) => {
+    const name = categoryPath(setting.categoryId);
+    if (!categoryIndex.has(name)) categoryIndex.set(name, categoryNames.push(name) - 1);
+    return [setting.id, setting.displayName || setting.id, categoryIndex.get(name)!, setting.applicability?.platform ?? '', setting.applicability?.technologies ?? ''];
+  });
+const catalog: EditorCatalog = { version: editorVersion, categories: categoryNames, roots: pickerRoots };
+fs.writeFileSync(path.join(editorOutput, 'roots.json'), JSON.stringify(catalog));
+console.log(`Built community editor catalog: ${pickerRoots.length} settings in ${EDITOR_BUCKETS} buckets.`);

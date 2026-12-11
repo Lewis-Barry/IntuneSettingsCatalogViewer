@@ -7,7 +7,7 @@ import ts from 'typescript';
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const scripts = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).scripts;
 const checks = Object.fromEntries(Object.entries(scripts).flatMap(([name, command]) => {
-  const match = /^tsx (scripts\/[^ ]+-check\.tsx?)$/.exec(command);
+  const match = /^tsx ((?:scripts\/[^ ]+-check\.tsx?|community-submit\/worker-check\.ts))/.exec(command);
   return name.startsWith('check-') && match ? [[name, match[1]]] : [];
 }));
 const buildConfig = /^(next|postcss|tailwind)\.config\.|^(package(-lock)?\.json|tsconfig\.json)$/;
@@ -49,6 +49,10 @@ export function selectChecks(files) {
   const selected = Object.entries(checks).filter(([name, entry]) => {
     if (all) return true;
     if (name === 'check-baseline-pack' && files.some((file) => file.startsWith('baseline-packs/') && file !== 'baseline-packs/README.md')) return true;
+    if (name === 'check-community-packs' && files.some((file) => file.startsWith('community-packs/') && !file.endsWith('.md'))) return true;
+    if (name === 'check-community-submit' && files.some((file) => file.startsWith('community-submit/'))) return true;
+    // A new page is not imported by the coverage check, so select it on any page or MCP tool change.
+    if (name === 'check-mcp-coverage' && files.some((file) => /^src\/app\/.*page\.tsx$/.test(file) || file.startsWith('mcp/tools/'))) return true;
     const inputs = dependencies(entry);
     // The worker is loaded as text rather than imported by its self-check.
     if (name === 'check-search-worker') dependencies('src/lib/search.worker.ts').forEach((file) => inputs.add(file));
@@ -57,6 +61,7 @@ export function selectChecks(files) {
   const site = files.some((file) =>
     /^(src|public|data)\//.test(file) ||
     (file.startsWith('baseline-packs/') && file !== 'baseline-packs/README.md') ||
+    (file.startsWith('community-packs/') && !file.endsWith('.md')) ||
     buildConfig.test(file) || file.startsWith('playwright.config.') ||
     (file.startsWith('scripts/') && !/-check\.(ts|tsx)$/.test(file) && !file.startsWith('scripts/check-selection')) ||
     file.startsWith('.github/workflows/') ||
@@ -67,7 +72,7 @@ export function selectChecks(files) {
     dataBuild: site || selected.some((name) => ['check-browser-data', 'check-search-worker', 'check-search-performance', 'check-windows-compatibility'].includes(name)),
     site,
     mcp: files.some((file) => /^(mcp\/|src\/lib\/|\.github\/workflows\/publish-mcp\.yml)/.test(file)),
-    selection: files.some((file) => /^(scripts\/check-selection|package(-lock)?\.json|tsconfig\.json|\.github\/workflows\/)/.test(file)),
+    selection: files.some((file) => /^(scripts\/check-selection|community-submit\/|community-packs\/|package(-lock)?\.json|tsconfig\.json|\.github\/workflows\/)/.test(file)),
   };
 }
 

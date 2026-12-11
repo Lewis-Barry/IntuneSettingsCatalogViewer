@@ -28,12 +28,390 @@ test('download the selected baseline pack version', async ({ page }) => {
   expect(Object.keys(contents).every((name) => !name.includes('/'))).toBe(true);
 });
 
+test('community pack drafts require explicit license acceptance', async ({ page }) => {
+  await page.goto('/policy-packs/community/');
+  await page.getByRole('link', { name: 'Add community baseline' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Build a community policy pack' })).toBeVisible();
+  const license = page.getByRole('checkbox', { name: /GPL-3\.0-only/ });
+  await expect(license).not.toBeChecked();
+  await page.getByRole('button', { name: '3. Review and submit' }).click();
+  await expect(page.getByRole('region', { name: 'Validation checks' }).getByText(/License: Agree to the GPL-3\.0-only license/)).toBeVisible();
+  await page.getByRole('button', { name: '1. Details' }).click();
+  await license.check();
+  await page.getByRole('button', { name: '3. Review and submit' }).click();
+  await expect(page.getByRole('region', { name: 'Validation checks' }).getByText(/License: Agree to the GPL-3\.0-only license/)).toHaveCount(0);
+});
+
+test('a community draft downloads as a ZIP with one importable JSON file per policy', async ({ page }) => {
+  const setting = (settingDefinitionId: string) => ({ settingInstance: {
+    '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance', settingDefinitionId,
+    simpleSettingValue: { '@odata.type': '#microsoft.graph.deviceManagementConfigurationIntegerSettingValue', value: 5 },
+  } });
+  await page.addInitScript((policies) => {
+    localStorage.setItem('community-pack-draft:new', JSON.stringify({ kind: 'community-pack-draft', schema: 1, mode: 'new', manifest: { title: 'Cyber Essentials', version: '2026.1' }, policies }));
+  }, [
+    { key: 'a', name: 'CE - Windows Delivery', description: 'First', platforms: 'windows10', technologies: 'mdm', settings: [setting('device_vendor_msft_policy_config_deliveryoptimization_domindisksizeallowedtopeer')] },
+    { key: 'b', name: 'CE - Windows Second', description: '', platforms: 'windows10', technologies: 'mdm', settings: [setting('device_vendor_msft_policy_config_deliveryoptimization_domaxcacheage')] },
+  ]);
+  await page.goto('/policy-packs/community/editor/');
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download ZIP', exact: true }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe('cyber-essentials-2026.1.zip');
+  const contents = unzipSync(readFileSync(await download.path()));
+  expect(Object.keys(contents).sort()).toEqual(['01-ce-windows-delivery.json', '02-ce-windows-second.json', 'manifest.md']);
+  const policy = JSON.parse(new TextDecoder().decode(contents['01-ce-windows-delivery.json']));
+  expect(Object.keys(policy)).toEqual(['name', 'description', 'platforms', 'technologies', 'settings']);
+  expect(policy.name).toBe('CE - Windows Delivery');
+  expect(policy.settings).toHaveLength(1);
+});
+
+test('community policy list groups platforms without changing the edited policy', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('community-pack-draft:new', JSON.stringify({
+      kind: 'community-pack-draft',
+      schema: 1,
+      mode: 'new',
+      manifest: {},
+      policies: [
+        { key: 'ios-one', name: 'iOS first', description: '', platforms: 'iOS', technologies: 'mdm,appleRemoteManagement', settings: [] },
+        { key: 'windows', name: 'Windows policy', description: '', platforms: 'windows10', technologies: 'mdm', settings: [] },
+        { key: 'ios-two', name: 'iOS second', description: '', platforms: 'iOS', technologies: 'mdm,appleRemoteManagement', settings: [] },
+        { key: 'aosp', name: 'AOSP policy', description: '', platforms: 'aosp', technologies: 'android', settings: [] },
+      ],
+    }));
+  });
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  const ios = page.getByRole('region', { name: 'iOS/iPadOS', exact: true });
+  const windows = page.getByRole('region', { name: 'Windows', exact: true });
+  const aosp = page.getByRole('region', { name: 'Android (AOSP)', exact: true });
+  await expect(ios.locator('summary')).toHaveCount(2);
+  await expect(ios.locator('summary').nth(0)).toContainText('iOS first');
+  await expect(ios.locator('summary').nth(1)).toContainText('iOS second');
+  await expect(windows.locator('summary')).toContainText('Windows policy');
+  await expect(aosp.locator('summary')).toContainText('AOSP policy');
+  for (const section of [ios, windows, aosp]) {
+    await expect(section.getByRole('heading').locator('svg')).toHaveCount(1);
+  }
+  await ios.locator('summary').nth(1).click();
+  await ios.getByRole('button', { name: 'Edit policy', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('iOS second');
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Moved policy');
+  await page.getByRole('combobox', { name: 'Platform', exact: true }).selectOption('macOS');
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'macOS', exact: true }).locator('summary')).toContainText('Moved policy');
+  await expect(ios.locator('summary')).toHaveCount(1);
+  await expect(windows.locator('summary')).toContainText('Windows policy');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('community-pack-draft:new') || '{}').policies?.map((policy: { name: string }) => policy.name)))
+    .toEqual(['iOS first', 'Windows policy', 'Moved policy', 'AOSP policy']);
+});
+
+test('community policy builder stages values in separate screens and confirms selected edits', async ({ page }) => {
+  await page.setViewportSize({ width: 1074, height: 824 });
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Policy Configurations in Untitled pack', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '1. Details', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Cyber Essentials');
+  await page.getByRole('textbox', { name: 'Edition (optional)', exact: true }).fill('Montpellier');
+  await page.getByRole('textbox', { name: 'Version', exact: true }).fill('2026.1');
+  await expect(page.getByRole('textbox', { name: 'Pack ID', exact: true })).toHaveValue('cyber-essentials');
+  await page.getByRole('textbox', { name: 'Description', exact: true }).fill('A community baseline for managing Bluetooth connectivity.');
+  await page.getByRole('textbox', { name: 'Why should this pack be added?', exact: true }).fill('Provides a focused Bluetooth configuration for organisations that need a consistent connectivity policy beyond the Microsoft baseline defaults.');
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Policy Configurations in Cyber Essentials', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: '+ New policy', exact: true }).click();
+  await expect(page.getByRole('button', { name: '1. Details', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '3. Review and submit', exact: true })).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Bluetooth policy');
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Build a community policy pack' })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'Settings Catalog', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('Allow Bluetooth');
+  const row = page.locator('[role="row"]').filter({ has: page.getByText('Allow Bluetooth', { exact: true }) });
+  await row.getByRole('button', { name: 'Expand setting', exact: true }).click();
+  const options = page.getByRole('group', { name: 'Options for Allow Bluetooth', exact: true });
+  await options.getByRole('button', { name: /^Disallow Bluetooth/ }).click();
+  await expect(page.getByRole('tab', { name: 'Selected Settings', exact: true })).toBeVisible();
+  await expect(page.getByText('MDM,CONFIGMANAGER,MICROSOFTSENSE', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('./Device/Vendor/MSFT/Policy/Config/Connectivity/AllowBluetooth', { exact: true })).toHaveCount(0);
+  const optionPosition = await options.boundingBox();
+  const descriptionPosition = await page.getByText(/^Allows the user to enable Bluetooth/).boundingBox();
+  expect(descriptionPosition!.y).toBeGreaterThan(optionPosition!.y);
+  await row.getByRole('button', { name: 'Add Allow Bluetooth', exact: true }).click();
+  const selectedTab = page.getByRole('tab', { name: 'Selected Settings (1)', exact: true });
+  await expect(selectedTab).toHaveClass(/border-amber-500/);
+  const catalogTabPosition = await page.getByRole('tab', { name: 'Settings Catalog', exact: true }).boundingBox();
+  const selectedTabPosition = await selectedTab.boundingBox();
+  expect(selectedTabPosition!.x).toBeGreaterThan(catalogTabPosition!.x + catalogTabPosition!.width);
+  const edit = row.getByRole('button', { name: 'Edit Allow Bluetooth', exact: true });
+  await expect(edit).toHaveText('Edit');
+  await expect(edit).toHaveClass(/bg-amber-500/);
+  await expect(row.getByRole('button', { name: /Confirm changes/ })).toHaveCount(0);
+  await edit.click();
+  await expect(page.getByRole('tab', { name: 'Settings Catalog', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await row.getByRole('button', { name: 'Collapse setting', exact: true }).click();
+  await edit.click();
+  await expect(row.getByRole('button', { name: 'Collapse setting', exact: true })).toBeVisible();
+  await options.getByRole('button', { name: /^Allow Bluetooth\./ }).click();
+  await selectedTab.click();
+  await expect(page.getByRole('heading', { name: 'Connectivity', exact: true })).toBeVisible();
+  const selected = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'Allow Bluetooth' }) });
+  await expect(selected.locator('summary')).toContainText('Allow Bluetooth.');
+  await selected.locator('summary').click();
+  const selectedOptions = selected.getByRole('group', { name: 'Options for Allow Bluetooth', exact: true });
+  const disallow = selectedOptions.getByRole('button', { name: /^Disallow Bluetooth/ });
+  const allow = selectedOptions.getByRole('button', { name: /^Allow Bluetooth\./ });
+  await expect(allow).toHaveAttribute('aria-pressed', 'true');
+  await expect(allow).toHaveClass(/border-fluent-blue/);
+  await expect(selected.getByRole('heading', { name: 'Options (3)', exact: true })).toBeVisible();
+  await expect(selected.getByRole('heading', { name: 'Description', exact: true })).toBeVisible();
+  const selectedOptionPosition = await selectedOptions.boundingBox();
+  const selectedDescriptionPosition = await selected.getByText(/^Allows the user to enable Bluetooth/).boundingBox();
+  expect(selectedDescriptionPosition!.y).toBeGreaterThan(selectedOptionPosition!.y);
+  await disallow.click();
+  await selected.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(selected.locator('summary')).toContainText('Allow Bluetooth.');
+  await selected.locator('summary').click();
+  await expect(allow).toHaveAttribute('aria-pressed', 'true');
+  await disallow.click();
+  await selected.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+  await expect(selected).not.toHaveAttribute('open', '');
+  await expect(selected.locator('summary')).toContainText('Disallow Bluetooth');
+  await page.getByRole('tab', { name: 'Settings Catalog', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('Allow Bluetooth');
+  await row.getByRole('button', { name: 'Edit Allow Bluetooth', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Settings Catalog', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(options.getByRole('button', { name: /^Disallow Bluetooth/ })).toHaveAttribute('aria-pressed', 'true');
+  await options.getByRole('button', { name: /^Allow Bluetooth\./ }).click();
+  await expect.poll(() => page.evaluate(() => {
+    const draft = JSON.parse(localStorage.getItem('community-pack-draft:new') || 'null');
+    return draft?.policies[0]?.settings[0]?.settingInstance?.choiceSettingValue?.value;
+  })).toBe('device_vendor_msft_policy_config_connectivity_allowbluetooth_2');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.reload();
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  await expect(page.getByRole('button', { name: '1. Details', exact: true })).toBeVisible();
+  const policy = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'Bluetooth policy' }) });
+  await policy.locator('summary').click();
+  await expect(policy.getByText('Allow Bluetooth.', { exact: false })).toBeVisible();
+  for (const width of [768, 1074]) {
+    await page.setViewportSize({ width, height: 824 });
+    const settingHeading = await policy.getByText('Setting', { exact: true }).boundingBox();
+    const valueHeading = await policy.getByText('Configured value', { exact: true }).boundingBox();
+    const settingValue = await policy.getByText('Allow Bluetooth', { exact: true }).boundingBox();
+    const configuredValue = await policy.getByText(/^Allow Bluetooth\./).boundingBox();
+    expect(Math.abs(settingHeading!.x - settingValue!.x)).toBeLessThan(1);
+    expect(Math.abs(valueHeading!.x - configuredValue!.x)).toBeLessThan(1);
+  }
+  await expect(policy.getByRole('combobox')).toHaveCount(0);
+  await policy.getByRole('button', { name: 'Edit policy', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Bluetooth policy');
+  await expect(page.getByRole('button', { name: '1. Details', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Selected Settings (1)', exact: true }).click();
+  await expect(page.locator('summary').filter({ hasText: 'Allow Bluetooth' })).toContainText('Allow Bluetooth.');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: '1. Details', exact: true }).click();
+  await page.getByRole('checkbox', { name: /GPL-3\.0-only/ }).check();
+  await page.getByRole('button', { name: '3. Review and submit', exact: true }).click();
+  const summary = page.getByRole('region', { name: 'Pack summary' }).locator('dl');
+  await expect(summary.getByText('Cyber Essentials', { exact: true })).toBeVisible();
+  await expect(summary.getByText('2026.1', { exact: true })).toBeVisible();
+  await expect(summary.getByText('Montpellier', { exact: true })).toBeVisible();
+  await expect(page.getByText('Bluetooth policy', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Validation checks' }).getByText('Passed', { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 824 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1074, height: 824 });
+});
+
+for (const platform of ['iOS', 'androidEnterprise'] as const) {
+  test(`community policy builder hides Endpoint Security for ${platform}`, async ({ page }) => {
+    await page.goto('/policy-packs/community/editor/');
+    await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+    await page.getByRole('button', { name: '+ New policy', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Mobile policy');
+    await page.getByRole('combobox', { name: 'Platform', exact: true }).selectOption(platform);
+    await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+    const endpointSecurity = page.getByRole('tab', { name: 'Endpoint Security', exact: true });
+    const settingsCatalog = page.getByRole('tab', { name: 'Settings Catalog', exact: true });
+    await expect(endpointSecurity).toHaveCount(0);
+    await expect(settingsCatalog).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('tab', { name: 'Selected Settings', exact: true }).click();
+    await expect(page.getByText('No settings selected yet. Choose settings from the catalog.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back: Basics', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Platform', exact: true }).selectOption('windows10');
+    await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+    await expect(endpointSecurity).toHaveAttribute('aria-selected', 'true');
+    await page.getByRole('button', { name: 'Back: Basics', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Platform', exact: true }).selectOption(platform);
+    await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  });
+}
+
+test('community policy builder adds non-MDM catalog settings such as Outlook quiet time', async ({ page }) => {
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  await page.getByRole('button', { name: '+ New policy', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Quiet time policy');
+  await page.getByRole('combobox', { name: 'Platform', exact: true }).selectOption('iOS');
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('Mute notifications');
+  const row = page.getByRole('table', { name: 'Settings from Non-working time', exact: true })
+    .locator('[role="row"]').filter({ has: page.getByText('Mute notifications', { exact: true }) });
+  await row.getByRole('button', { name: 'Expand setting', exact: true }).click();
+  await row.locator('..').getByRole('group', { name: 'Options for Mute notifications', exact: true }).getByRole('button').first().click();
+  await row.getByRole('button', { name: 'Add Mute notifications', exact: true }).click();
+  await expect(row.getByRole('button', { name: 'Edit Mute notifications', exact: true })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Selected Settings (1)', exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('');
+  await page.getByRole('treeitem', { name: /^AirPlay\b/ }).click();
+  const airplay = page.locator('[role="row"]').filter({ has: page.getByText('Allow List', { exact: true }) });
+  await expect(airplay.getByText('Separate policy', { exact: true })).toBeVisible();
+});
+
+test('community policy builder groups nested collection fields and preserves entries', async ({ page }) => {
+  await page.setViewportSize({ width: 1535, height: 824 });
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  await page.getByRole('button', { name: '+ New policy', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('AirPlay policy');
+  await page.getByRole('combobox', { name: 'Platform', exact: true }).selectOption('iOS');
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await page.getByRole('treeitem', { name: /^AirPlay\b/ }).click();
+  const row = page.locator('[role="row"]').filter({ has: page.getByText('Allow List', { exact: true }) });
+  await row.getByRole('button', { name: 'Expand setting', exact: true }).click();
+  const editor = row.locator('..');
+  await editor.getByRole('button', { name: 'Clear configuration', exact: true }).click();
+  await expect(editor.getByRole('group', { name: 'Entries for Allow List', exact: true })).toHaveCount(0);
+  await editor.getByRole('button', { name: 'Add entry', exact: true }).click();
+  const allowList = editor.getByRole('group', { name: 'Entries for Allow List', exact: true });
+  const first = allowList.getByRole('group', { name: 'Allow List entry 1', exact: true });
+  await first.getByRole('textbox', { name: 'Device ID (Deprecated)', exact: true }).fill('AA:BB:CC:DD:EE:FF');
+  await first.getByRole('textbox', { name: 'Device Name', exact: true }).fill('Meeting room');
+  await first.getByRole('button', { name: 'Show description for Device Name', exact: true }).click();
+  await expect(first.getByRole('button', { name: 'Hide description for Device Name', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await first.getByRole('button', { name: 'Hide description for Device Name', exact: true }).click();
+  await allowList.getByRole('button', { name: 'Add entry', exact: true }).click();
+  const second = allowList.getByRole('group', { name: 'Allow List entry 2', exact: true });
+  await second.getByRole('textbox', { name: 'Device Name', exact: true }).fill('Second room');
+  await expect(first.getByRole('textbox', { name: 'Device Name', exact: true })).toHaveValue('Meeting room');
+  await second.getByRole('button', { name: 'Remove entry 2 from Allow List', exact: true }).click();
+  await expect(second).toHaveCount(0);
+  await first.getByRole('button', { name: 'Remove Device Name', exact: true }).click();
+  await first.getByRole('combobox', { name: 'Add a setting to this group', exact: true }).selectOption('com.apple.airplay_allowlist_item_devicename');
+  await first.getByRole('textbox', { name: 'Device Name', exact: true }).fill('Meeting room');
+  await expect(first.getByRole('textbox', { name: 'Device ID (Deprecated)', exact: true })).toHaveValue('AA:BB:CC:DD:EE:FF');
+  const password = editor.getByRole('group', { name: 'Password entry 1', exact: true });
+  await expect(password.getByRole('button', { name: 'Remove Password', exact: true })).toHaveCount(0);
+  // Secrets are never shared in a pack: the field stays empty for whoever deploys it.
+  await expect(password.getByRole('textbox', { name: 'Password', exact: true })).toBeDisabled();
+  await row.getByRole('button', { name: 'Add Allow List', exact: true }).click();
+  await page.getByRole('tab', { name: 'Selected Settings (1)', exact: true }).click();
+  const selected = page.locator('details');
+  await expect(selected).toHaveCount(1);
+  await expect(selected.locator('summary')).toContainText('AirPlay');
+  await expect(page.getByText('Top Level Setting Group Collection', { exact: true })).toHaveCount(0);
+  await selected.locator('summary').click();
+  await expect(selected.getByText('Synthetic Top Level Setting Group Collection', { exact: true })).toHaveCount(0);
+  const selectedEntry = selected.getByRole('group', { name: 'Allow List entry 1', exact: true });
+  await expect(selectedEntry.getByRole('textbox', { name: 'Device Name', exact: true })).toHaveValue('Meeting room');
+  await selectedEntry.getByRole('textbox', { name: 'Device Name', exact: true }).fill('Updated room');
+  await selected.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+  await page.getByRole('tab', { name: 'Settings Catalog', exact: true }).click();
+  await page.getByRole('treeitem', { name: /^AirPlay\b/ }).click();
+  await row.getByRole('button', { name: 'Edit Allow List', exact: true }).click();
+  await expect(first.getByRole('textbox', { name: 'Device Name', exact: true })).toHaveValue('Updated room');
+  await expect(password.getByRole('textbox', { name: 'Password', exact: true })).toHaveValue('');
+  await page.getByRole('tab', { name: 'Selected Settings (1)', exact: true }).click();
+  await selected.locator('summary').click();
+  await page.setViewportSize({ width: 390, height: 824 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1535, height: 824 });
+});
+
+test('community policy builder retains sibling values when adding nested settings', async ({ page }) => {
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  await page.getByRole('button', { name: '+ New policy', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Config Refresh policy');
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Settings Catalog', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('Config Refresh');
+  const cadence = page.locator('[role="row"]').filter({ has: page.getByText('Refresh cadence', { exact: true }) });
+  await cadence.getByRole('button', { name: 'Expand setting', exact: true }).click();
+  const cadenceInput = cadence.locator('..').getByRole('spinbutton', { name: 'Refresh cadence', exact: true });
+  await cadenceInput.fill('0');
+  await cadence.getByRole('button', { name: 'Add Refresh cadence', exact: true }).click();
+  await expect(page.locator('main').getByRole('alert')).toContainText('Must be at least');
+  await expect(page.getByRole('tab', { name: 'Selected Settings', exact: true })).toBeVisible();
+  await cadenceInput.fill('120');
+  await cadence.getByRole('button', { name: 'Add Refresh cadence', exact: true }).click();
+  await expect(cadence.getByRole('button', { name: 'Edit Refresh cadence', exact: true })).toBeVisible();
+  await cadenceInput.fill('0');
+  await expect(page.locator('main').getByRole('alert')).toContainText('Must be at least');
+  await cadenceInput.fill('120');
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
+  const config = page.locator('[role="row"]').filter({ has: page.getByText('Config refresh', { exact: true }) });
+  await config.getByRole('button', { name: 'Expand setting', exact: true }).click();
+  await config.locator('..').getByRole('group', { name: 'Options for Config refresh', exact: true })
+    .getByRole('button', { name: 'Enabled.', exact: true }).click();
+  await config.getByRole('button', { name: 'Add Config refresh', exact: true }).click();
+  const configEdit = config.getByRole('button', { name: 'Edit Config refresh', exact: true });
+  await expect(configEdit).toHaveClass(/bg-amber-500/);
+  await configEdit.click();
+  await expect(page.getByRole('tab', { name: 'Settings Catalog', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await config.locator('..').getByRole('group', { name: 'Options for Config refresh', exact: true })
+    .getByRole('button', { name: /^Disabled\./ }).click();
+  await page.getByRole('tab', { name: 'Selected Settings (1)', exact: true }).click();
+  const nestedEditor = page.getByRole('region', { name: 'Config Refresh', exact: true }).locator('details');
+  await nestedEditor.locator('summary').click();
+  await expect(nestedEditor.getByRole('group', { name: 'Options for Config refresh', exact: true })
+    .getByRole('button', { name: /^Disabled\./ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(nestedEditor.getByRole('spinbutton', { name: 'Refresh cadence', exact: true })).toHaveValue('120');
+  await nestedEditor.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('tab', { name: 'Settings Catalog', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('Allow Bluetooth');
+  const bluetooth = page.locator('[role="row"]').filter({ has: page.getByText('Allow Bluetooth', { exact: true }) });
+  await bluetooth.getByRole('button', { name: 'Expand setting', exact: true }).click();
+  await bluetooth.getByRole('button', { name: 'Add Allow Bluetooth', exact: true }).click();
+  await page.getByRole('tab', { name: 'Selected Settings (2)', exact: true }).click();
+  const connectivityGroup = page.getByRole('region', { name: 'Connectivity', exact: true });
+  const configGroup = page.getByRole('region', { name: 'Config Refresh', exact: true });
+  await expect(connectivityGroup.locator('summary')).toContainText('Allow Bluetooth');
+  await expect(configGroup.locator('summary')).toContainText('Config Refresh');
+  await expect(connectivityGroup.locator('details')).toHaveCount(1);
+  await expect(configGroup.locator('details')).toHaveCount(1);
+  const provider = configGroup.locator('details');
+  await provider.locator('summary').click();
+  await expect(page.getByRole('spinbutton', { name: 'Refresh cadence', exact: true })).toHaveValue('120');
+  const configOptions = provider.getByRole('group', { name: 'Options for Config refresh', exact: true });
+  const enabled = configOptions.getByRole('button', { name: 'Enabled.', exact: true });
+  const disabled = configOptions.getByRole('button', { name: /^Disabled\./ });
+  await expect(disabled).toHaveAttribute('aria-pressed', 'true');
+  await enabled.click();
+  await provider.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await provider.locator('summary').click();
+  await expect(disabled).toHaveAttribute('aria-pressed', 'true');
+  await enabled.click();
+  await provider.getByRole('button', { name: 'Confirm changes', exact: true }).click();
+  await provider.locator('summary').click();
+  await expect(enabled).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('spinbutton', { name: 'Refresh cadence', exact: true })).toHaveValue('120');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('tab', { name: 'Selected Settings (2)', exact: true })).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test('policy packs are accessible from mobile navigation', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open navigation menu' }).click();
   await page.getByRole('link', { name: 'Policy Packs' }).click();
-  await expect(page.getByRole('heading', { name: 'Policy Packs', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Policy packs', exact: true })).toBeVisible();
 });
 
 test('browse the selected pack version and its nested settings', async ({ page }) => {

@@ -43,6 +43,7 @@
     "node_modules",
     "out",
     "mcp",
+    "community-submit",
     "*.tsbuildinfo"
   ]
 }

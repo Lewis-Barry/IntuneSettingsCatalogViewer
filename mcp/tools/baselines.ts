@@ -38,9 +38,9 @@ export async function listBaselines(): Promise<string> {
 
 const MAX_DEPTH = 3;
 const hay = (s: BaselineSetting) => `${s.displayName} ${s.description ?? ''} ${s.settingDefinitionId}`.toLowerCase();
-const matches = (s: BaselineSetting, q: string): boolean => hay(s).includes(q) || !!s.children?.some((c) => matches(c, q));
+export const matches = (s: BaselineSetting, q: string): boolean => hay(s).includes(q) || !!s.children?.some((c) => matches(c, q));
 
-function row(s: BaselineSetting, depth = 0): string[] {
+export function row(s: BaselineSetting, depth = 0): string[] {
   const line = `${'  '.repeat(depth)}- **${s.displayName}** = ${s.value ?? '—'}`;
   return [line, ...(depth < MAX_DEPTH ? (s.children ?? []).flatMap((c) => row(c, depth + 1)) : [])];
 }

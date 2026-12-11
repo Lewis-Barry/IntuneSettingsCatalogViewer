@@ -3,6 +3,8 @@ import * as path from 'node:path';
 import type { Metadata } from 'next';
 import PolicyPackCombiner from '@/components/PolicyPackCombiner';
 import { loadSettings } from '@/lib/data';
+import { loadCommunityPacks } from '@/lib/community-data';
+import { communityDirectory } from '@/lib/community-constants';
 import type { SettingDisplayInfo } from '@/lib/policy-pack-combine';
 
 export const metadata: Metadata = {
@@ -58,6 +60,19 @@ export default function CombinePolicyPacksPage() {
       ...(groups.get(entry.baseline) ?? []),
       { ...entry, exceptions: report.exceptions },
     ]);
+  }
+  for (const pack of loadCommunityPacks()) {
+    const baseline = `${pack.versions[0].manifest.title} (community)`;
+    groups.set(baseline, pack.versions.map(({ manifest, policies }) => {
+      for (const policy of policies) for (const setting of policy.settings) collectSettingIds(setting.settingInstance, settingIds);
+      return {
+        baseline,
+        version: manifest.version,
+        directory: communityDirectory(pack.id, manifest.version),
+        included: manifest.policies.reduce((sum, policy) => sum + policy.settingCount, 0),
+        exceptions: [],
+      };
+    }));
   }
   const settingDefinitions: Record<string, SettingDisplayInfo> = Object.fromEntries(
     loadSettings()

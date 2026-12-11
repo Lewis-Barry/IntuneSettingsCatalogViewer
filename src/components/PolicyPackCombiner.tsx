@@ -340,13 +340,10 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
     <div className="max-w-5xl mx-auto px-[16px] sm:px-[24px] py-6 sm:py-8">
       <a href={`${basePath}/policy-packs/`} className="text-sm font-medium text-fluent-blue hover:underline">← All policy packs</a>
       <div className="mt-4 max-w-3xl">
-        <p className="text-xs font-semibold tracking-[0.12em] uppercase text-fluent-blue">Policy Packs</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-fluent-text">Combine packs</h1>
+        <h1 className="text-3xl font-semibold tracking-tight text-fluent-text">Combine packs</h1>
         <p className="mt-3 text-sm leading-6 text-fluent-text-secondary">
-          Use this tool to combine policies you intend to target to the same devices or users.
-          {' '}
-          Select one version per pack, compare overlapping settings, and confirm a value for each conflict.
-          Identical values are deduplicated automatically.
+          Combine packs you&apos;ll assign to the same devices or users. Pick a version of each pack,
+          then choose one value for every setting the packs configure differently. Settings with matching values are kept once.
         </p>
       </div>
 
@@ -388,12 +385,12 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
 
       {selectedPacks.some((pack) => pack.exceptions.length > 0) && (
         <p className="mt-3 rounded-md border border-amber-500/40 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
-          One or more selected source packs already have conversion exceptions. The combined manifest will retain those warnings; combining does not restore omitted settings.
+          Some selected packs have settings that couldn&apos;t be converted. The combined pack leaves them out and lists them in its manifest.
         </p>
       )}
       {selectedPacks.length > 1 && selectedPacks.some((pack) => /^Windows 365\b/i.test(pack.baseline)) && (
         <p className="mt-3 rounded-md border border-amber-500/40 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
-          Review <a href="https://learn.microsoft.com/en-us/windows-365/enterprise/security" target="_blank" rel="noopener noreferrer" className="font-semibold underline">Microsoft Learn’s Windows 365 security guidance</a> before combining packs for Cloud PCs. Some settings are not applicable; for example, BitLocker is not supported as a Cloud PC encryption option.
+          Read <a href="https://learn.microsoft.com/en-us/windows-365/enterprise/security" target="_blank" rel="noopener noreferrer" className="font-semibold underline">Microsoft Learn’s Windows 365 security guidance</a> before you combine packs for Cloud PCs. Some settings don&apos;t apply to Cloud PCs. For example, Cloud PCs can&apos;t use BitLocker for encryption.
         </p>
       )}
 
@@ -404,14 +401,14 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
           disabled={!selectedPacks.length || busy}
           className="min-h-10 rounded-md bg-[#0078d4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#106ebe] disabled:cursor-not-allowed disabled:opacity-50"
         >
-          {busy ? 'Analyzing…' : sources ? 'Re-analyze packs' : 'Analyze selected packs'}
+          {busy ? 'Comparing…' : sources ? 'Compare again' : 'Compare selected packs'}
         </button>
         {error && !sources && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
       </div>
 
       {sources && (
         <section className="mt-8" aria-labelledby="overlaps-heading">
-          <label htmlFor="policy-prefix" className="block text-sm font-semibold text-fluent-text">Output policy name prefix (optional)</label>
+          <label htmlFor="policy-prefix" className="block text-sm font-semibold text-fluent-text">Policy name prefix (optional)</label>
           <input
             id="policy-prefix"
             type="text"
@@ -427,23 +424,23 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
             placeholder="e.g. Contoso - Security"
             className="mt-2 w-full max-w-md rounded-md border border-fluent-border bg-transparent px-3 py-2 text-sm text-fluent-text"
           />
-          <p className="mt-1 mb-6 text-sm text-fluent-text-secondary">The prefix appears before the scope and policy area.</p>
+          <p className="mt-1 mb-6 text-sm text-fluent-text-secondary">Goes before the scope and policy area in each policy name.</p>
           <h2 id="overlaps-heading" className="text-xl font-semibold text-fluent-text">
             {manualConflicts.length
-              ? `${manualRowCount} setting value${manualRowCount === 1 ? '' : 's'} need confirmation`
-              : 'No differing exact-ID values'}
+              ? `${manualRowCount} setting${manualRowCount === 1 ? '' : 's'} with different values`
+              : 'No settings with different values'}
           </h2>
-          {identicalRowCount > 0 && <p className="mt-1 text-sm text-green-700 dark:text-green-400">{identicalRowCount} identical setting value{identicalRowCount === 1 ? '' : 's'} will be deduplicated automatically.</p>}
+          {identicalRowCount > 0 && <p className="mt-1 text-sm text-green-700 dark:text-green-400">{identicalRowCount} setting{identicalRowCount === 1 ? '' : 's'} with matching values will be kept once.</p>}
           {structuralRowCount > 0 && <p className="mt-1 text-sm text-fluent-text-secondary">{structuralRowCount} nested setting container{structuralRowCount === 1 ? '' : 's'} will be merged.</p>}
           {conflicts.length > 0 && (
             <p className="mt-1 text-sm text-fluent-text-secondary">
-              Choose a value in each differing row. Settings are grouped by policy area; the Output policy column shows where each one will end up.
+              The Output policy column shows which policy each setting ends up in.
             </p>
           )}
           {([
             { kind: 'identical', title: 'Identical settings' },
             { kind: 'conflicting', title: 'Conflicting values' },
-            { kind: 'added', title: 'Settings being added' },
+            { kind: 'added', title: 'Unique settings' },
           ] as const).map(({ kind, title }) => {
             const policyAreaGroups = [...rowsByKind[kind]].sort(([a], [b]) => a.localeCompare(b));
             const count = policyAreaGroups.reduce((total, [, rows]) => total + rows.length, 0);
@@ -455,11 +452,9 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
               <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-fluent-text">
                 {title} ({count})
               </summary>
-              {kind === 'added' && (
+              {kind === 'added' && !outputRowKeys && (
                 <p className="px-4 pb-2 text-sm text-fluent-text-secondary">
-                  {outputRowKeys
-                    ? 'Unique settings retained in the finalized pack.'
-                    : 'Unique source settings; nested settings are included only if their parent choice retains them. Finalize to see the retained list.'}
+                  Nested settings stay only if the parent value you choose keeps them. Build the pack to see the final list.
                 </p>
               )}
               {expanded[kind] && (count === 0 ? (
@@ -475,7 +470,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                   }}
                   className={`rounded-md border border-fluent-border bg-fluent-bg-alt px-3 py-1.5 text-sm font-semibold text-fluent-blue hover:underline ${moreColumns[kind] ? '' : 'invisible'}`}
                 >
-                  More columns: show output policy →
+                  Show output policy →
                 </button>
               </div>
             <div ref={(element) => { tableScrollRefs.current[kind] = element; }} tabIndex={0} aria-label={`${title} comparison, scroll to see more settings and columns`} className="mt-3 max-h-[70dvh] overflow-auto rounded-lg border border-fluent-border">
@@ -515,7 +510,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                         const destination = outputGroup
                           ? outputGroup.name
                           : rootRow?.needsChoice
-                            ? 'Choose a root value'
+                            ? 'Choose a value for the parent setting'
                             : 'Unavailable';
                         return (
                           <tr key={`${conflict.key}:${row.key}`} className={`align-top ${unresolved ? 'bg-red-50 dark:bg-[#302022]' : ''}`}>
@@ -580,7 +575,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
             );
           })}
           {unresolvedRows.length > 0 && (
-            <p className="mt-4 text-sm text-amber-700 dark:text-amber-400" role="status">{unresolvedRows.length} setting value(s) still need confirmation.</p>
+            <p className="mt-4 text-sm text-amber-700 dark:text-amber-400" role="status">Choose a value for {unresolvedRows.length} more setting{unresolvedRows.length === 1 ? '' : 's'} to build the pack.</p>
           )}
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button
@@ -589,7 +584,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
               disabled={unresolvedRows.length > 0}
               className="min-h-10 rounded-md bg-[#0078d4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#106ebe] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Finalize combined pack
+              Build combined pack
             </button>
             {downloadUrl && <a href={downloadUrl} download="combined-policy-pack.zip" className="text-sm font-semibold text-fluent-blue hover:underline">Download combined ZIP</a>}
             {finalPolicies && <ExportMenu ariaLabel="Export finalized policies" disabled={false} onExport={exportReport} />}
@@ -601,7 +596,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                 Output policies ({policySummary.length})
               </h3>
               <p className="mt-1 text-sm text-fluent-text-secondary">
-                Compatible policies in the same area and scope are combined. Counts are top-level settings; grouped source packs may include policies emptied by deduplication.
+                Policies with the same area and scope are merged into one. Counts include top-level settings only. A listed source pack may add no settings once duplicates are removed.
               </p>
               <ul className="mt-3 divide-y divide-fluent-border rounded-lg border border-fluent-border">
                 {policySummary.map((policy) => (

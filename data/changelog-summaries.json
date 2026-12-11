@@ -1,4 +1,21 @@
 {
+  "2026-12-11": {
+    "headline": "A quiet day: one Defender setting got a longer description and its option list stayed the same size, no new settings or removals.",
+    "highlights": [
+      "Windows: Defender 'Deployment Channel' description expanded to explain default behavior (devices land in the release channel if unconfigured) and that the validation channel gets monthly binary updates first; useful context, no new controls",
+      "No settings added or removed across any platform; no category changes"
+    ],
+    "watchOut": null
+  },
+  "2026-12-08": {
+    "headline": "A thin Monday: one new setting for Android dedicated devices, and Microsoft quietly stamped 16 Edge settings as currently unavailable.",
+    "highlights": [
+      "Android (AOSP): Kiosk mode arrives, giving dedicated-device builds a native lockdown toggle in the Settings Catalog",
+      "Windows: 16 Microsoft Edge settings gained a '(Currently Unavailable)' suffix, covering startup behavior, browser diagnostic data, and the password-autofill re-prompt; treat these as on notice before building new profiles around them",
+      "Windows: 130 applicability records were touched, but the visible version floors and ceilings did not move; looks like SKU metadata housekeeping rather than new OS support"
+    ],
+    "watchOut": "Those Edge renames are the real signal; settings already deployed keep working, but anything you were about to configure around startup actions or Edge diagnostic data may not be honored, so verify before rolling out."
+  },
   "2026-11-13": {
     "headline": "A quiet Friday: Defender gets a prompt-evidence collection toggle, Windows adds a proxy allowlist for all HTTP auth schemes, and Microsoft nudges 479 Insiders settings onto newer builds.",
     "highlights": [

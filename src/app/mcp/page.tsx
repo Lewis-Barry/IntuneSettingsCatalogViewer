@@ -13,9 +13,9 @@ export default function McpPage() {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
       <div className="mb-6">
-        <h1 className="text-fluent-2xl font-semibold text-fluent-text">MCP Server</h1>
+        <h1 className="text-fluent-2xl font-semibold text-fluent-text">MCP server</h1>
         <p className="text-fluent-base text-fluent-text-secondary mt-1">
-          Ask your AI assistant about any Intune setting, its default, the changelog, Microsoft security baselines and OpenIntuneBaseline. Set up in about two minutes.
+          Connect your AI assistant to this site&apos;s data so it can answer Intune settings questions. Setup takes about two minutes.
         </p>
       </div>
 

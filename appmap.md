@@ -25,6 +25,9 @@ Use this file to locate code quickly. Paths are relative to the repository root.
 | `/baselines/` | `src/app/baselines/page.tsx` | `src/components/BaselineBrowser.tsx` | Microsoft Security Baselines browser |
 | `/baselines/changelog/` | `src/app/baselines/changelog/page.tsx` | `src/components/BaselineChangelogViewer.tsx` | Compare Microsoft baseline versions or imports |
 | `/policy-packs/` | `src/app/policy-packs/page.tsx` | `src/components/PolicyPackGrid.tsx` | Download generated Microsoft baseline policy packs by version |
+| `/policy-packs/community/` | `src/app/policy-packs/community/page.tsx` | `src/components/CommunityPackGrid.tsx` | Browse approved community packs and their versions |
+| `/policy-packs/community/[id]/[version]/` | `src/app/policy-packs/community/[id]/[version]/page.tsx` | `src/components/PolicySettingTree.tsx`, `src/components/PackVersionSelect.tsx` | Browse a community pack version, description, authors and configured settings |
+| `/policy-packs/community/editor/` | `src/app/policy-packs/community/editor/page.tsx` | `src/components/CommunityPackEditor.tsx`, `src/components/CommunitySettingEditor.tsx`, `src/components/SettingPickerContext.tsx` | Create, edit or version a community pack; add settings from Endpoint Security or the Settings Catalog tabs; drafts stay in localStorage until explicit submission |
 | `/policy-packs/combine/` | `src/app/policy-packs/combine/page.tsx` | `src/components/PolicyPackCombiner.tsx` | Resolve overlapping settings, review neutral output policies and download a combined ZIP |
 | `/policy-packs/[directory]/` | `src/app/policy-packs/[directory]/page.tsx` | `src/components/PackVersionSelect.tsx` | Browse a pack version's generated policies, nested settings and configured values |
 | `/mcp/` | `src/app/mcp/page.tsx` | `src/components/McpInstallGuide.tsx` | MCP installation and usage guide |
@@ -53,6 +56,18 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
   - Mobile hamburger/menu behavior
 - `src/components/PolicyPackGrid.tsx`
   - Version-selectable policy pack cards, detail links and downloads
+- `src/components/CommunityPackGrid.tsx`, `CommunityPackDetail.tsx`
+  - Community pack list and version detail UI; loads static data built from `community-packs/`
+- `src/components/CommunityPackEditor.tsx`, `CommunitySettingEditor.tsx`
+  - LocalStorage-backed pack editor with a read-only expandable policy list and separate create/edit screens (pack steps are hidden while building a policy). New pack IDs are suggested from the pack name only (the ID is shared by every version); an explicit custom ID remains available. Policies can be deleted from the list. The draft is kept after submitting and records the pull request, so submitting again updates it; a damaged saved draft is refused with an option to discard it. Endpoint Security shows only for Windows and macOS; other platforms (including Linux, Android AOSP, tvOS and visionOS) start on Settings Catalog. Every catalog root for the policy's platform is selectable regardless of technology or usage, except template-only redirect definitions (labelled "Template only"); the policy's `technologies` are derived from its settings (`policyTechnologies` in `src/lib/community-pack.ts`). A policy holds one Intune deployment kind (`deploymentKind`: device configuration, compliance, Exchange Online, enrollment, app management, EPM, Linux MDM, etc.); once it has settings, catalog rows of another kind show "Separate policy" and `validatePolicy` rejects mixes. Expanded catalog rows stage clickable options or inputs before Add confirms them, without platform/technology chips or CSP paths; descriptions sit below values. The amber Edit action expands an already selected catalog row; changes save immediately to the draft, with validation errors shown. The Selected Settings tab has an amber underline once settings are added, groups settings under alphabetically sorted top-level catalog category headings, and provides the same option cards with Confirm changes/Cancel. Review shows name, version and edition alongside theme-aware validation checks and submission.
+  - The policy list groups policies under platform headings styled with the browser's OS pills; editing keeps the original draft policy order. Nested value forms use aligned label/input rows, inline description controls and shared collection entry regions instead of recursively indented cards. Single-entry wrappers are flattened visually; Clear configuration and Add entry preserve their editing controls.
+- `src/lib/community-pack.ts`, `community-data.ts`, `community-draft.ts`, `community-catalog.ts`, `community-submit-client.ts`, `community-review.ts` (pull request settings summary: friendly names, `diff` of changes on an edit, cut to GitHub's description limit; used by the Worker)
+  - Shared schema and catalog validation, build-time pack loader, editor draft/catalog helpers, and optional submission Worker client
+  - Catalog validation (editor and `check-community-packs`; the Worker checks the schema only) also rejects missing required children, plain text on secret settings and technologies no setting supports. Policies may carry a `templateReference` (and settings their template ids) so Endpoint Security exports round-trip. Pack titles are unique; ids and versions exclude Windows device names.
+  - The editor catalog labels wrapper top-level groups with their catalog category name and omits the wrapper's description; stored setting IDs are unchanged. A wrapper (`isWrapperGroup`) is a synthetic group (AirPlay) or a single-instance group named after a CSP path placeholder or payload key (" Provider ID" → Config Refresh, `com.apple.font` → Font).
+- `community-submit/`
+  - Standalone Cloudflare Worker for GitHub identity sign-in and maintainer-reviewed PR submission; requires a configured GitHub App and `NEXT_PUBLIC_COMMUNITY_API`
+  - One branch per user, pack and version (`community-<user id>-<pack id>--<version>`): resubmitting updates the open pull request, and the three-open-PR limit and duplicate-id check read these branch names
 - `src/components/PolicyPackCombiner.tsx`
   - Browser-side ZIP combiner with expandable identical/conflicting/unique setting tables, conflict choices, optional output-name prefix, output-policy summary and finalized CSV/HTML report exports
 - `src/lib/policy-pack-combine.ts`
@@ -79,13 +94,14 @@ The main browse/search feature spans these files:
 
 | File | Responsibility |
 |---|---|
-| `src/app/page.tsx` | Build-time loads slim category tree, category maps, catalog stats, last-updated value |
-| `src/components/SettingsCatalogBrowser.tsx` | Catalog state machine: category selection, search, platform/deprecated/compatibility filters, lazy shards, exports |
+| `src/app/page.tsx` | Build-time loads shared slim-tree/category-map props via `loadBrowseProps()` |
+| `src/lib/data.ts` | Build-time JSON loaders, including `loadBrowseProps()` shared by home and community editor |
+| `src/components/SettingsCatalogBrowser.tsx` | Catalog state machine: category selection, search, platform/deprecated/compatibility filters, lazy shards, exports; optional fixed-platform picker and Endpoint Security filter modes |
 | `src/components/SearchBar.tsx` | Debounced search input and loading state |
 | `src/components/CategoryTree.tsx` | Hierarchical desktop/mobile category tree |
 | `src/components/BrowserSidebar.tsx` | Shared sidebar shell, mobile drawer, resize state |
 | `src/components/SettingsList.tsx` | Virtualized browse/search result list and setting grouping |
-| `src/components/SettingRow.tsx` | Expandable setting row shared by catalog and baseline-style browsers |
+| `src/components/SettingRow.tsx` | Expandable setting row shared by catalog and baseline-style browsers; supports optional picker actions and editable detail panels through `SettingPickerContext` without changing the read-only catalog |
 | `src/components/SettingDetail.tsx` | Expanded setting fields, options, descriptions, CSP information |
 | `src/components/PlatformFilter.tsx` | Platform filter UI |
 | `src/components/PlatformIcons.tsx` | Platform icon and label mappings |
@@ -239,9 +255,13 @@ Data boundaries:
 | `scripts/capture-baseline-pack-sources.ts` | Capture raw baseline and Endpoint Security Graph templates for granular pack development |
 | `scripts/baseline-pack-convert.ts` | Convert typed Graph baseline defaults into policy setting instances |
 | `scripts/generate-baseline-packs.ts` | Generate policy packs grouped by category hierarchy and product, plus exception manifests; classify new settings with DeepSeek |
-| `scripts/build-policy-pack-downloads.ts` | Build and verify downloadable ZIPs from generated policy folders before dev/build |
+| `scripts/build-policy-pack-downloads.ts` | Build policy-pack ZIPs, community pack shards/index, and the community editor definition catalog before dev/build |
+| `scripts/community-pack-check.ts` | Validate community pack manifests/policies against the Settings Catalog; `npm run check-community-packs`. With `BASE_SHA` set (pull requests) only the pack versions the PR touches must match the catalog; others only warn |
+| `scripts/community-pack-freshness.ts` | Monthly scan (`.github/workflows/community-pack-freshness.yml`, `npm run scan-community-packs`, `--report-only` to write nothing): checks the latest version of each community pack for settings the catalog no longer accepts or marks deprecated, and templates Intune has superseded or removed (Graph template list with Azure credentials, else `public/baselines/index.json`). A deprecated top-level choice or simple setting is swapped for its replacement (same name in the same category, else a `DEEPSEEK_API_KEY` suggestion that must be a real catalog id) only if the value carries over and the policy stays valid; the result is a new minor version (`basedOn`, same authors, `changeNotes` saying it was updated by AI and not tested in production). New versions go to one bot pull request; anything else goes to one "Community packs need updating" issue |
 | `scripts/fetch-compliance-templates.ts` | Rebuild classic compliance reference catalog |
 | `scripts/check-selection.mjs` | Select PR self-checks from changed files and transitive TypeScript imports; data and build configuration changes select all checks |
+| `community-submit/src/index.ts` | Cloudflare Worker routes for GitHub OAuth/PKCE, session validation, schema checks and pull-request creation or update; the description lists settings by name (or only the changes on an edit) via `src/lib/community-review.ts` |
+| `public/community-editor/` | Generated roots and definition buckets; deployed as static assets for the editor |
 
 Use `package.json` for the exact refresh/check/build commands.
 
@@ -255,7 +275,7 @@ Use `package.json` for the exact refresh/check/build commands.
 
 The push deploy filters exclude repository documentation, agent instructions, `.github/**`, `mcp/**`, test-only files, generated data, and data-refresh-only public assets. Keep application source, generators, `package.json`, and site-facing files under `public/` outside the exclusion list; MCP-only and test-only changes must not trigger a Pages deployment.
 
-`tests/browser/catalog.spec.ts` exercises search, filtering, expansion and category-load failure/retry against the static export. `scripts/check-selection.test.mjs` verifies the PR selection rules.
+`tests/browser/catalog.spec.ts` exercises search, filtering, expansion and category-load failure/retry against the static export. `tests/browser/policy-packs.spec.ts` covers baseline downloads and the community editor's license gate. `scripts/check-selection.test.mjs` verifies the PR selection rules.
 
 ## MCP server
 
@@ -264,14 +284,15 @@ The standalone server is under `mcp/` and must not be treated as a Next.js route
 - `mcp/source.ts` — GitHub raw data fetching, ETag revalidation, stale fallback
 - `mcp/data.ts` — loaders and in-memory indexes
 - `mcp/format.ts` — shared MCP output formatting
-- `mcp/tools/*.ts` — read-only MCP tools
+- `mcp/tools/*.ts` — read-only MCP tools (`packs.ts`: list/get/combine policy packs, Microsoft and community)
+- `scripts/mcp-coverage-check.ts` — maps every site page to its MCP tools or a reason it has none; `npm run check-mcp-coverage`
 - `mcp/check.ts` — MCP self-check
 - `mcp/dist/server.js` — bundled npm entry
 - `src/app/mcp/page.tsx`, `src/components/McpInstallGuide.tsx` — installation guide
 
 MCP reuse rules:
 
-- Reuse browser-safe helpers from `src/lib/types.ts`, `src/lib/baseline-diff.ts`, `src/lib/oib-diff.ts`, `src/lib/compliance-types.ts`, `src/lib/sku-labels.ts`, `src/lib/slug.ts`, and `src/lib/settings-grouping.ts`
+- Reuse browser-safe helpers from `src/lib/types.ts`, `src/lib/baseline-diff.ts`, `src/lib/oib-diff.ts`, `src/lib/compliance-types.ts`, `src/lib/sku-labels.ts`, `src/lib/slug.ts`, `src/lib/settings-grouping.ts`, `src/lib/policy-pack-combine.ts`, `src/lib/custom-baseline-settings.ts`, `src/lib/export-schemas.ts` and the community pack schema/constants/catalog helpers
 - Keep `src/lib` modules free of React/browser imports
 - Never write server messages to stdout
 
@@ -290,4 +311,4 @@ MCP reuse rules:
 - **Change Microsoft baseline browse:** `src/components/BaselineBrowser.tsx` + `src/lib/baseline-types.ts`
 - **Change Microsoft baseline compare:** `src/components/BaselineChangelogViewer.tsx` + `src/lib/baseline-diff.ts`
 - **Change Settings Catalog changelog:** `src/components/ChangelogViewer.tsx` + `src/app/changelog/page.tsx`
-- **Change MCP tools:** `mcp/tools/*.ts` and `mcp/data.ts`
+- **Change MCP tools:** `mcp/tools/*.ts` and `mcp/data.ts`; map any new page in `scripts/mcp-coverage-check.ts`

@@ -1,6 +1,6 @@
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
@@ -12,9 +12,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 Keep `appmap.md` accurate when adding, moving, renaming, or removing routes, components, shared objects/types, data loaders, scripts, or MCP tools. Update the relevant route/component/data sections in the same change rather than leaving the map as historical documentation.
 
+**Every new feature also goes in the MCP.** When a change adds a page or a new kind of data, add or extend a read-only tool in `mcp/tools/` in the same branch so AI assistants can answer the same questions, and map the page in `scripts/mcp-coverage-check.ts`. Only a page that writes or submits something, or has no catalog data, may be mapped to `{ none: '<reason>' }` instead. `npm run check-mcp-coverage` (run in PR CI whenever a page or MCP tool changes) fails on any page without a decision. Keep data the MCP needs committed to the repo; it reads GitHub raw and cannot see files generated at build time.
+
 # Intune Settings Catalog Viewer
 
-Static Next.js 16 (App Router) + TypeScript + TailwindCSS app. Deployed to GitHub Pages via `output: 'export'`. Zero runtime API calls — all data is baked in at build time.
+Static Next.js 16 (App Router and Pages Router for setting details) + TypeScript + TailwindCSS app. Deployed to GitHub Pages via `output: 'export'`. Browse/read data is baked in at build time; only explicit community-pack sign-in and submission use the optional Worker.
 
 ## Architecture
 
@@ -37,7 +39,7 @@ Static Next.js 16 (App Router) + TypeScript + TailwindCSS app. Deployed to GitHu
 | File | Role |
 |------|------|
 | `src/app/page.tsx` | Main settings browser — loads category-tree + stats at build time |
-| `src/app/setting/` | Individual setting detail pages (slug-based) |
+| `src/pages/setting/` | Individual setting detail pages (slug-based) |
 | `src/app/changelog/` | Changelog viewer. Highlights Windows Server SKU additions/removals and filters changes with recorded Server applicability. New entries record Server applicability; older entries only match when their applicability diff includes it. Inlines **only the newest day** (`loadChangelogDays()[0]`) plus the date list; every other day is fetched from `public/changelog-days/{date}.json` (written by `generate-changelog-settings.ts`) when a date, month, range or "All updates" is picked. Never pass the whole history as props again — that made the page 14 MB |
 | `src/app/compliance/` + `src/components/ComplianceBrowser.tsx` | Compliance settings browser. Deliberately shares the main browser's chrome so the two pages read as one site: same `max-w-[1600px]` wrapper, `h-[calc(100dvh-…)]` shell, header/search/platform-filter block, `BrowserSidebar`, and the same `category-item` / `setting-row` / `scope-badge` / `info-icon` CSS classes and `w-[4.5rem]`/`w-[6rem]`/`w-[3.5rem]` column widths. Rows expand to Description / **Possible values** / Graph property. Shows only what *can* be configured; never tenant values |
 | `src/lib/compliance-types.ts` | Classic compliance types + `humanise()`/`typeLabel()`/`matchesQuery()`. Self-check: `npm run check-compliance` |
@@ -85,11 +87,13 @@ Standalone stdio MCP server (own `package.json`; excluded from the Next build vi
 | `mcp/source.ts` | GitHub raw fetch + in-memory memo + ETag revalidation + stale fallback |
 | `mcp/data.ts` | Typed loaders + memoised indexes for every dataset (the MCP's counterpart of `src/lib/data.ts`) |
 | `mcp/format.ts` | Shared output helpers: footer, limits, platform filter, labels |
-| `mcp/tools/*.ts` | 11 read-only tools (settings, changelog, baselines, oib, extras); each exports `register` + `selfCheck` |
+| `mcp/tools/*.ts` | 14 read-only tools (settings, changelog, baselines, oib, extras, packs); each exports `register` + `selfCheck` |
+| `mcp/tools/packs.ts` | `list_policy_packs`, `get_policy_pack`, `combine_policy_packs`: Microsoft baseline packs (`baseline-packs/`) and community packs (`community-packs/`, listed through one GitHub API tree call because GitHub raw cannot list a folder); overlap check reuses `policy-pack-combine.ts` |
+| `scripts/mcp-coverage-check.ts` | Maps every site page to its MCP tools or a reason it has none; fails CI on a page without a decision |
 | `mcp/check.ts` | Self-check (`cd mcp && npm run check`, needs network) |
 | `src/app/mcp/` + `src/components/McpInstallGuide.tsx` | "MCP" nav page: per-client install steps (Claude Desktop, Claude Code, VS Code/Cursor one-click links, Codex), copy buttons, example questions |
 
-Reuses `src/lib` read-only (types, `baseline-diff`, `oib-diff`, `compliance-types`, `sku-labels`, `slug`, `settings-grouping`) — keep those files free of browser/React imports. Never write to stdout in server code (it's the MCP channel).
+Reuses `src/lib` read-only (types, `baseline-diff`, `oib-diff`, `compliance-types`, `sku-labels`, `slug`, `settings-grouping`, `policy-pack-combine`, `custom-baseline-settings`, `export-schemas`, `community-pack`, `community-constants`, `community-catalog`) — keep those files free of browser/React imports. Never write to stdout in server code (it's the MCP channel).
 
 ### Performance
 
@@ -123,6 +127,8 @@ npm run check-compliance     # Self-check for the classic compliance catalog (pa
 npm run check-selection      # Check the PR test-selection rules
 npm run check-browser        # Smoke tests against out/; requires Python 3 and npx playwright install chromium
 cd mcp && npm install && npm run check   # MCP server self-check (reads live data from GitHub raw)
+npm run check-mcp-coverage   # Every site page has an MCP tool or a stated reason it has none
+npm run scan-community-packs # Writes a new minor pack version for deprecated settings with a safe replacement and reports the rest; --report-only writes nothing
 ```
 
 ## Validation Scope
@@ -130,7 +136,7 @@ cd mcp && npm install && npm run check   # MCP server self-check (reads live dat
 - Do not run the full test/build suite for minor front-end-only presentation changes such as layout, styling, spacing, labels, or menu structure.
 - Use the smallest relevant check (for example, a focused component check or local TypeScript/Next validation) unless the change alters application behavior or data logic.
 - Run the appropriate existing `check-*` command or build for changes to state, filtering, search, exports, diffing, data transforms, or other logic.
-- PR CI selects self-checks by transitive imports; data, generator, dependency and workflow changes select all checks. Site changes also build and run the Chromium smoke tests. Documentation-only PRs skip CI.
+- PR CI selects self-checks by transitive imports; data, generator, dependency and workflow changes select all checks. Site changes also build and run the Chromium smoke tests. Documentation-only PRs and PRs that touch only `community-packs/` skip CI; community packs are reviewed by hand (`npm run check-community-packs` on the checked-out branch).
 - Before running browser smoke tests locally, generate the search index and changelog assets, then build the static export.
 - Refresh workflows check generated data and build before committing or deploying. The MCP self-check reads live GitHub data, not uncommitted PR data.
 - `check-search-performance` checks correctness and logs timings; it does not enforce a performance threshold.
@@ -139,3 +145,4 @@ cd mcp && npm install && npm run check   # MCP server self-check (reads live dat
 
 - Data refresh: `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`
 - OIB fetch (optional): `GITHUB_TOKEN` — raises GitHub API rate limit from 60/hr to 5,000/hr
+- MCP (optional): `GITHUB_TOKEN` — sent only to api.github.com for the community pack listing; CI passes it to the MCP self-check. The MCP needs the repo-root `node_modules` too, because shared `src/lib` modules import `zod` (`publish-mcp.yml` installs both; the build aliases `zod` to `mcp/node_modules` so the bundle carries one copy)

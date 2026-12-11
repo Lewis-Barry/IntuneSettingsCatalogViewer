@@ -1,7 +1,7 @@
 'use client';
 
 import { groupBy } from '@/lib/group-by';
-import { useState, useCallback, useMemo, useRef, useEffect, useDeferredValue } from 'react';
+import { useState, useCallback, useMemo, useRef, useEffect, useDeferredValue, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import CategoryTree from './CategoryTree';
 import SettingsList from './SettingsList';
@@ -27,6 +27,8 @@ interface SettingsCatalogBrowserProps {
   categoryParentMap: Record<string, string>;
   totalSettings: number;
   lastUpdated: string | null;
+  /** Picker mode (community pack editor): fixed platform, no URL state, custom heading, fills its container. */
+  picker?: { platform: string; heading: ReactNode; selectedSettings?: boolean; selectedContent?: ReactNode; endpointSecurity?: boolean; availableCount?: number };
 }
 
 /** A group of settings from a single category, used when displaying search results */
@@ -53,6 +55,10 @@ const PLATFORM_ALIASES: Record<string, string[]> = {
   iOS: ['iOS'],
   linux: ['linux'],
 };
+
+function isEndpointSecuritySetting(setting: SettingDefinition): boolean {
+  return setting.applicability?.technologies?.split(',').map((technology) => technology.trim()).includes('microsoftSense') ?? false;
+}
 
 /** Check whether a setting's platform value matches any of the selected filter platforms. */
 function matchesPlatformFilter(platformValue: string | undefined, selectedPlatforms: string[]): boolean {
@@ -111,13 +117,14 @@ export default function SettingsCatalogBrowser({
   categoryParentMap,
   totalSettings,
   lastUpdated,
+  picker,
 }: SettingsCatalogBrowserProps) {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [selectedCategoryName, setSelectedCategoryName] = useState<string>('');
   const [searchResults, setSearchResults] = useState<SearchIndexEntry[] | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
-  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
+  const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(picker ? [picker.platform] : []);
   const [deprecatedOnly, setDeprecatedOnly] = useState(false);
   const [windowsCompatibility, setWindowsCompatibility] = useState<WindowsCompatibility>('');
   const [compatibilityReports, setCompatibilityReports] = useState<Record<string, SettingDefinition[]>>({});
@@ -140,7 +147,7 @@ export default function SettingsCatalogBrowser({
   const pendingCategoryIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!searchParams) return;
+    if (picker || !searchParams) return;
     const readFilters = () => {
       const compatibility = searchParams.get('compatibility');
       const validCompatibility = compatibility === 'enterprise-only' || compatibility === 'avd-multisession' || compatibility === 'windows-server' ? compatibility : '';
@@ -150,7 +157,7 @@ export default function SettingsCatalogBrowser({
       setSelectedPlatforms(validCompatibility && !platforms.includes('windows10') ? [...platforms, 'windows10'] : platforms);
     };
     readFilters();
-  }, [searchParams]);
+  }, [searchParams, picker]);
 
   const updateFilterUrl = (platforms: string[], compatibility: WindowsCompatibility) => {
     const url = new URL(window.location.href);
@@ -211,6 +218,8 @@ export default function SettingsCatalogBrowser({
   const filterDataLoaded = windowsCompatibility ? !!compatibilityReports[windowsCompatibility] : !!filterCounts;
   const compatibilityLoading = !!windowsCompatibility && !filterDataLoaded && !compatibilityError;
   const compatibilityLabel = windowsCompatibility === 'enterprise-only' ? 'Enterprise-only settings' : windowsCompatibility === 'windows-server' ? 'Windows Server settings' : 'AVD multi-session settings';
+  const endpointSecurityMode = picker?.endpointSecurity ?? false;
+  const pickerAvailableCount = picker?.availableCount;
 
   const mergeSettingsByCategory = useCallback((byCat: Record<string, SettingDefinition[]>) => {
     setSettingsByCategory((prev) => ({ ...prev, ...byCat }));
@@ -325,6 +334,7 @@ export default function SettingsCatalogBrowser({
   // selected platform(s) are shown.  When no platform filter is active the
   // full tree is returned unchanged.
   const filteredCategoryTree = useMemo(() => {
+    if (picker?.endpointSecurity) return categoryTree;
     if (selectedPlatforms.length === 0 && !deprecatedOnly && !windowsCompatibility) return categoryTree;
     if (!filterDataLoaded) return windowsCompatibility ? [] : categoryTree;
 
@@ -365,7 +375,7 @@ export default function SettingsCatalogBrowser({
     return categoryTree
       .map(filterNode)
       .filter((c): c is BrowseTreeNode => c !== null);
-  }, [categoryTree, selectedPlatforms, deprecatedOnly, settingsByCategory, filterCounts, filterDataLoaded, windowsCompatibility]);
+  }, [categoryTree, selectedPlatforms, deprecatedOnly, settingsByCategory, filterCounts, filterDataLoaded, windowsCompatibility, picker?.endpointSecurity]);
 
   // Clear selected category when it's removed by a platform filter change
   if (selectedCategoryId && (selectedPlatforms.length > 0 || deprecatedOnly || windowsCompatibility) && filterDataLoaded) {
@@ -398,6 +408,7 @@ export default function SettingsCatalogBrowser({
     if (deprecatedOnly) {
       settings = settings.filter((s) => matchesDeprecatedFilter(s.displayName, deprecatedOnly));
     }
+    if (picker?.endpointSecurity) settings = settings.filter(isEndpointSecuritySetting);
 
     if (windowsCompatibility && deferredSearchQuery.trim()) {
       const terms = deferredSearchQuery.toLowerCase().split(',').map((term) => term.trim()).filter(Boolean);
@@ -405,7 +416,7 @@ export default function SettingsCatalogBrowser({
     }
 
     return settings;
-  }, [selectedCategoryId, searchQuery, settingsByCategory, selectedPlatforms, deprecatedOnly, filteredCategoryTree, windowsCompatibility, deferredSearchQuery]);
+  }, [selectedCategoryId, searchQuery, settingsByCategory, selectedPlatforms, deprecatedOnly, filteredCategoryTree, windowsCompatibility, deferredSearchQuery, picker?.endpointSecurity]);
 
   // When searching: group matched settings by their source category,
   // preserving the relevance order from the search engine so that groups
@@ -418,7 +429,8 @@ export default function SettingsCatalogBrowser({
     searchResults.forEach((r, i) => rankMap.set(r.id, i));
 
     // Build a map of categoryId → matched SettingDefinition[]
-    const matched = searchResults.flatMap((result) => settingsById.get(result.id) ?? []);
+    const matched = searchResults.flatMap((result) => settingsById.get(result.id) ?? [])
+      .filter((setting) => !picker?.endpointSecurity || isEndpointSecuritySetting(setting));
     const groupMap = groupBy(matched, (setting) => setting.categoryId);
 
     // Apply platform + deprecated filters
@@ -454,7 +466,7 @@ export default function SettingsCatalogBrowser({
       return a.categoryName.localeCompare(b.categoryName);
     });
     return groups;
-  }, [searchResults, settingsById, selectedPlatforms, deprecatedOnly, categoryMap, categoryParentMap, windowsCompatibility]);
+  }, [searchResults, settingsById, selectedPlatforms, deprecatedOnly, categoryMap, categoryParentMap, windowsCompatibility, picker?.endpointSecurity]);
 
   // Total matched settings count for display — uses the same grouping logic
   // as SettingsList so the banner count matches the actual visible rows.
@@ -468,12 +480,13 @@ export default function SettingsCatalogBrowser({
 
   // Compute the displayed settings count based on active platform filter
   const displayedSettingsCount = useMemo(() => {
+    if (endpointSecurityMode && pickerAvailableCount !== undefined) return pickerAvailableCount;
     if (windowsCompatibility) return filteredCategoryTree.reduce((count, category) => count + category.settingCount, 0);
     if (selectedPlatforms.length === 0 && !deprecatedOnly) return totalSettings;
     if (!filterCounts) return totalSettings;
     return Object.values(filterCounts).reduce(
       (count, byKey) => count + countMatching(byKey, selectedPlatforms, deprecatedOnly)[1], 0);
-  }, [selectedPlatforms, deprecatedOnly, filterCounts, totalSettings, windowsCompatibility, filteredCategoryTree]);
+  }, [endpointSecurityMode, pickerAvailableCount, selectedPlatforms, deprecatedOnly, filterCounts, totalSettings, windowsCompatibility, filteredCategoryTree]);
 
   const isSearching = !windowsCompatibility && !!searchQuery.trim() && !!searchResults?.length;
   const searchCategoryIds = useMemo(
@@ -505,15 +518,17 @@ export default function SettingsCatalogBrowser({
   );
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-56px)] md:h-[calc(100dvh-96px)]">
+    <div className={`flex flex-col ${picker ? 'h-full' : 'h-[calc(100dvh-56px)] md:h-[calc(100dvh-96px)]'}`}>
       {/* Top section: title + search + filters */}
       <div className="flex-none px-4 sm:px-6 py-3 md:py-4 border-b border-fluent-border bg-white dark:bg-[#1c1c1e]">
         <div className="flex items-start justify-between gap-4 mb-3">
-          <div>
-            <h1 className="text-fluent-2xl font-semibold text-fluent-text">
-              Settings Catalog
-            </h1>
-            <p className="text-fluent-sm text-fluent-text-secondary mt-1">
+          <div className="min-w-0 flex-1">
+            {picker ? picker.heading : (
+              <h1 className="text-fluent-2xl font-semibold text-fluent-text">
+                Settings Catalog
+              </h1>
+            )}
+            {!picker?.selectedSettings && <p className="text-fluent-sm text-fluent-text-secondary mt-1">
               {compatibilityLoading || (!windowsCompatibility && (selectedPlatforms.length > 0 || deprecatedOnly) && !filterCounts && !settingsLoadError) || (!windowsCompatibility && settingsLoading && isSearching)
                 ? <span className="inline-flex items-center gap-1.5">
                     <span className="w-3 h-3 border-2 border-fluent-blue border-t-transparent rounded-full animate-spin" />
@@ -526,7 +541,7 @@ export default function SettingsCatalogBrowser({
               {lastUpdated && (
                 <span> · Last updated: {new Date(lastUpdated).toLocaleDateString('en-US', { timeZone: 'UTC' })}</span>
               )}
-            </p>
+            </p>}
           </div>
           {windowsCompatibility && filterDataLoaded && (
             <ExportMenu className="relative flex-none" ariaLabel="Export filtered settings" disabled={!categorySettings.length} onExport={downloadExport} />
@@ -534,17 +549,17 @@ export default function SettingsCatalogBrowser({
         </div>
 
         {/* Search bar */}
-        <div>
+        {!picker?.selectedSettings && <div>
           <SearchBar
             onSearchResults={handleSearchResults}
             onQueryChange={setSearchQuery}
             localSearch={!!windowsCompatibility}
             categoryIds={searchCategoryIds}
           />
-        </div>
+        </div>}
 
         {/* Platform filters */}
-        <div className="mt-3">
+        {!picker && <div className="mt-3">
           <PlatformFilter
             selectedPlatforms={selectedPlatforms}
             onPlatformsChange={handlePlatformsChange}
@@ -581,11 +596,13 @@ export default function SettingsCatalogBrowser({
               </select>
             </div>
           )}
-        </div>
+        </div>}
 
       </div>
 
-      <BrowserSidebar
+      {picker?.selectedSettings ? (
+        <div className="flex-1 overflow-y-auto fluent-scroll bg-white dark:bg-[#1c1c1e]">{picker.selectedContent}</div>
+      ) : <BrowserSidebar
         isDesktop={isDesktop}
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
@@ -674,7 +691,7 @@ export default function SettingsCatalogBrowser({
             </div>
           )}
         </div>
-      </BrowserSidebar>
+      </BrowserSidebar>}
     </div>
   );
 }
