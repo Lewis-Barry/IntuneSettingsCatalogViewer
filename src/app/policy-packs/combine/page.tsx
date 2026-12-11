@@ -25,6 +25,8 @@ type PackIndexEntry = {
 type PackException = { id: string; reason: string; parentId?: string };
 type PackEntry = Omit<PackIndexEntry, 'exceptions'> & { exceptions: PackException[] };
 type PackReport = { exceptions: PackException[]; policies: string[] };
+type PackSource = 'microsoft' | 'community';
+type PackGroup = { source: PackSource; versions: PackEntry[] };
 
 function collectSettingIds(value: unknown, ids: Set<string>) {
   if (!value || typeof value !== 'object') return;
@@ -46,7 +48,7 @@ export default function CombinePolicyPacksPage() {
   };
   if (index.status !== 'ready') throw new Error('Policy packs are not ready.');
 
-  const groups = new Map<string, PackEntry[]>();
+  const groups = new Map<string, PackGroup>();
   const settingIds = new Set<string>();
   for (const entry of index.baselines) {
     const report = JSON.parse(fs.readFileSync(path.join(root, 'reports', `${entry.directory}.json`), 'utf8')) as PackReport;
@@ -56,23 +58,29 @@ export default function CombinePolicyPacksPage() {
       };
       for (const setting of policy.settings) collectSettingIds(setting.settingInstance, settingIds);
     }
-    groups.set(entry.baseline, [
-      ...(groups.get(entry.baseline) ?? []),
-      { ...entry, exceptions: report.exceptions },
-    ]);
+    groups.set(entry.baseline, {
+      source: 'microsoft',
+      versions: [
+        ...(groups.get(entry.baseline)?.versions ?? []),
+        { ...entry, exceptions: report.exceptions },
+      ],
+    });
   }
   for (const pack of loadCommunityPacks()) {
     const baseline = `${pack.versions[0].manifest.title} (community)`;
-    groups.set(baseline, pack.versions.map(({ manifest, policies }) => {
-      for (const policy of policies) for (const setting of policy.settings) collectSettingIds(setting.settingInstance, settingIds);
-      return {
-        baseline,
-        version: manifest.version,
-        directory: communityDirectory(pack.id, manifest.version),
-        included: manifest.policies.reduce((sum, policy) => sum + policy.settingCount, 0),
-        exceptions: [],
-      };
-    }));
+    groups.set(baseline, {
+      source: 'community',
+      versions: pack.versions.map(({ manifest, policies }) => {
+        for (const policy of policies) for (const setting of policy.settings) collectSettingIds(setting.settingInstance, settingIds);
+        return {
+          baseline,
+          version: manifest.version,
+          directory: communityDirectory(pack.id, manifest.version),
+          included: manifest.policies.reduce((sum, policy) => sum + policy.settingCount, 0),
+          exceptions: [],
+        };
+      }),
+    });
   }
   const settingDefinitions: Record<string, SettingDisplayInfo> = Object.fromEntries(
     loadSettings()
@@ -88,7 +96,7 @@ export default function CombinePolicyPacksPage() {
 
   return (
     <PolicyPackCombiner
-      packs={[...groups].map(([baseline, versions]) => ({ baseline, versions }))}
+      packs={[...groups].map(([baseline, group]) => ({ baseline, ...group }))}
       settingDefinitions={settingDefinitions}
     />
   );

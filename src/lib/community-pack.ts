@@ -445,8 +445,22 @@ export function validatePolicy(policy: Pick<CommunityPolicy, 'platforms' | 'tech
         if (!groups.length) error('Add at least one entry.');
         if (definition.maximumCount && groups.length > definition.maximumCount) error(`At most ${definition.maximumCount} entries.`);
         if (groups.length > LIMITS.collectionValues) error(`At most ${LIMITS.collectionValues} entries.`);
+        const entryKeys = new Set<string>();
         for (const group of groups) {
           if (!group.children.length) error('An entry has no settings.');
+          let key: string | undefined;
+          let keyCount = 0;
+          for (const child of group.children) {
+            if (child.settingDefinitionId.endsWith('_key') && child['@odata.type'] === INSTANCE.simple &&
+                typeof child.simpleSettingValue.value === 'string') {
+              key = child.simpleSettingValue.value;
+              keyCount++;
+            }
+          }
+          if (keyCount === 1 && key !== undefined) {
+            if (entryKeys.has(key)) error(`Collection entry key "${key}" appears more than once.`);
+            entryKeys.add(key);
+          }
           checkChildren(group.children, definition.childIds ?? [], required(definition.dependedOnBy), definition, error, descend);
         }
         break;

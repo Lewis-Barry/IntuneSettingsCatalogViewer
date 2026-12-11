@@ -286,6 +286,29 @@ check('adding a nested setting preserves configured siblings and collection entr
   if (multiple['@odata.type'] !== INSTANCE.groupCollection) throw new Error('Expected Provider ID collection.');
   assert.deepEqual(multiple.groupSettingCollectionValue[1], existing.groupSettingCollectionValue[1]);
 });
+check('duplicate collection entry keys are rejected', () => {
+  const pathKey = 'device_vendor_msft_policy_config_connectivity_hardeneduncpaths_pol_hardenedpaths_key';
+  const pathValue = 'device_vendor_msft_policy_config_connectivity_hardeneduncpaths_pol_hardenedpaths_value';
+  const hardenedPath = (value: string) => ({
+    children: [
+      { '@odata.type': INSTANCE.simple, settingDefinitionId: pathKey, simpleSettingValue: { '@odata.type': '#microsoft.graph.deviceManagementConfigurationStringSettingValue', value: 'duplicate-key' } },
+      { '@odata.type': INSTANCE.simple, settingDefinitionId: pathValue, simpleSettingValue: { '@odata.type': '#microsoft.graph.deviceManagementConfigurationStringSettingValue', value } },
+    ],
+  });
+  const instance = {
+    '@odata.type': INSTANCE.choice,
+    settingDefinitionId: 'device_vendor_msft_policy_config_connectivity_hardeneduncpaths',
+    choiceSettingValue: {
+      value: 'device_vendor_msft_policy_config_connectivity_hardeneduncpaths_1',
+      children: [{
+        '@odata.type': INSTANCE.groupCollection,
+        settingDefinitionId: 'device_vendor_msft_policy_config_connectivity_hardeneduncpaths_pol_hardenedpaths',
+        groupSettingCollectionValue: [hardenedPath('\\\\*\\NETLOGON'), hardenedPath('\\\\*\\SYSVOL')],
+      }],
+    },
+  } as SettingInstance;
+  assert.ok(errors([instance]).some((message) => message.includes('appears more than once')));
+});
 check('duplicates are rejected within a policy and warned across policies', () => {
   assert.ok(errors([integer(5), integer(6)]).includes('Configured more than once in this policy.'));
   const policy = { platforms: 'windows10' as const, technologies: 'mdm', settings: [{ settingInstance: integer(5) }] };

@@ -284,7 +284,7 @@
                       "settingInstanceTemplateReference": null,
                       "simpleSettingValue": {
                         "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
-                        "value": "RequireMutualAuthentication=1,RequireIntegrity=1",
+                        "value": "\\\\*\\NETLOGON",
                         "settingValueTemplateReference": null
                       }
                     },
@@ -294,7 +294,7 @@
                       "settingInstanceTemplateReference": null,
                       "simpleSettingValue": {
                         "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
-                        "value": "\\\\*\\NETLOGON",
+                        "value": "RequireMutualAuthentication=1,RequireIntegrity=1",
                         "settingValueTemplateReference": null
                       }
                     }
@@ -309,7 +309,7 @@
                       "settingInstanceTemplateReference": null,
                       "simpleSettingValue": {
                         "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
-                        "value": "RequireMutualAuthentication=1,RequireIntegrity=1",
+                        "value": "\\\\*\\SYSVOL",
                         "settingValueTemplateReference": null
                       }
                     },
@@ -319,7 +319,7 @@
                       "settingInstanceTemplateReference": null,
                       "simpleSettingValue": {
                         "@odata.type": "#microsoft.graph.deviceManagementConfigurationStringSettingValue",
-                        "value": "\\\\*\\SYSVOL",
+                        "value": "RequireMutualAuthentication=1,RequireIntegrity=1",
                         "settingValueTemplateReference": null
                       }
                     }

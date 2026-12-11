@@ -264,6 +264,12 @@ const singleton = findSettingGroups([sources[2]])[0];
 assert.equal(singleton.candidates.length, 1);
 assert.equal(settingConflictRows(singleton)[0].id, 'device_unrelated');
 assert.equal(findSettingConflicts([sources[2]]).length, 0);
+const samePack = [
+  source('pack-a', shared('on', 'off', 'device_only_a')),
+  { ...source('pack-a', shared('off', 'on', 'device_only_b')), file: 'other-policy.json' },
+];
+assert.equal(findSettingConflicts(samePack).length, 0);
+assert.ok(findSettingGroups(samePack).every((group) => group.candidates.length === 1));
 const singleUnkeyed = findSettingGroups([unkeyed[0]])[0];
 assert.deepEqual(settingConflictRows(singleUnkeyed).filter((row) => row.entryLabel).map((row) => row.entryLabel), ['Entry 1', 'Entry 2']);
 const choiceParent = (value: string, child: string) => ({

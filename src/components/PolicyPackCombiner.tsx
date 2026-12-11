@@ -30,7 +30,8 @@ type PackVersion = {
   exceptions: Array<{ id: string; reason: string; parentId?: string }>;
 };
 
-type PackGroup = { baseline: string; versions: PackVersion[] };
+type PackSource = 'microsoft' | 'community';
+type PackGroup = { baseline: string; source: PackSource; versions: PackVersion[] };
 type TableKind = 'identical' | 'conflicting' | 'added';
 
 function outputRowKey(rootId: string, rowKey: string): string {
@@ -101,6 +102,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
   const [error, setError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<TableKind, boolean>>({ identical: false, conflicting: true, added: false });
   const [moreColumns, setMoreColumns] = useState<Record<TableKind, boolean>>({ identical: false, conflicting: false, added: false });
+  const [activeSource, setActiveSource] = useState<PackSource>('microsoft');
   const tableScrollRefs = useRef<Partial<Record<TableKind, HTMLDivElement | null>>>({});
 
   useEffect(() => {
@@ -116,6 +118,9 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
     }),
     [packs, selected]
   );
+  const visiblePacks = packs.filter((pack) => pack.source === activeSource);
+  const selectedVisibleCount = visiblePacks.filter((pack) => selected[pack.baseline]).length;
+  const selectedHiddenCount = selectedPacks.length - selectedVisibleCount;
   const tintByBaseline = new Map(packs.map((pack, index) => [pack.baseline, packTints[index % packTints.length]]));
   const conflicts = useMemo(() => groups.filter((group) => group.candidates.length > 1), [groups]);
   const policyPlan = useMemo(() => planCombinedPolicies(sources ?? [], prefix), [sources, prefix]);
@@ -144,9 +149,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
     const kind = item.row.needsChoice ? 'conflicting' : item.row.repeated ? 'identical' : 'added';
     const rootId = item.conflict.candidates[0].settingDefinitionId;
     if (kind === 'added' && outputRowKeys && !outputRowKeys.has(outputRowKey(rootId, item.row.key))) continue;
-    const area = ownerByConflict.get(item.conflict.key)?.policyArea ??
-      item.conflict.candidates[0]?.policyArea ??
-      'Other settings';
+    const area = item.conflict.candidates[0]?.policyArea ?? 'Other settings';
     const rowsByPolicyArea = rowsByKind[kind];
     rowsByPolicyArea.set(area, [...(rowsByPolicyArea.get(area) ?? []), item]);
   }
@@ -351,8 +354,36 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
         <p className="text-sm font-medium text-fluent-text">{selectedPacks.length} of {packs.length} packs selected</p>
       </div>
 
-      <div className="mt-3 divide-y divide-fluent-border rounded-lg border border-fluent-border bg-white dark:bg-[#1c1c1e]">
-        {packs.map((group) => {
+      <div role="tablist" aria-label="Policy pack source" className="mt-3 flex gap-5 border-b border-fluent-border">
+        {([
+          ['microsoft', 'Microsoft baselines'],
+          ['community', 'Community packs'],
+        ] as const).map(([source, label]) => {
+          const count = packs.filter((pack) => pack.source === source).length;
+          return (
+            <button
+              key={source}
+              id={`pack-source-${source}-tab`}
+              type="button"
+              role="tab"
+              aria-selected={activeSource === source}
+              aria-controls={`pack-source-${source}-panel`}
+              onClick={() => setActiveSource(source)}
+              className={`-mb-px min-h-10 border-b-2 px-1 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue ${activeSource === source ? 'border-fluent-blue text-fluent-text' : 'border-transparent text-fluent-text-secondary hover:text-fluent-text'}`}
+            >
+              {label} ({count})
+            </button>
+          );
+        })}
+      </div>
+
+      <div
+        id={`pack-source-${activeSource}-panel`}
+        role="tabpanel"
+        aria-labelledby={`pack-source-${activeSource}-tab`}
+        className="mt-3 divide-y divide-fluent-border rounded-lg border border-fluent-border bg-white dark:bg-[#1c1c1e]"
+      >
+        {visiblePacks.map((group) => {
           const current = selected[group.baseline];
           return (
             <div key={group.baseline} className="flex flex-wrap items-center gap-3 px-4 py-3">
@@ -382,6 +413,11 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
           );
         })}
       </div>
+      {selectedHiddenCount > 0 && (
+        <p className="mt-2 text-sm text-fluent-text-secondary">
+          {selectedHiddenCount} selected pack{selectedHiddenCount === 1 ? '' : 's'} in the other tab will also be compared.
+        </p>
+      )}
 
       {selectedPacks.some((pack) => pack.exceptions.length > 0) && (
         <p className="mt-3 rounded-md border border-amber-500/40 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
@@ -514,7 +550,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                             : 'Unavailable';
                         return (
                           <tr key={`${conflict.key}:${row.key}`} className={`align-top ${unresolved ? 'bg-red-50 dark:bg-[#302022]' : ''}`}>
-                        <th scope="row" title={row.id} className={`sticky left-0 z-10 border-r border-fluent-border px-3 py-3 text-left font-medium text-fluent-text ${unresolved ? 'bg-red-50 dark:bg-[#302022]' : 'bg-white dark:bg-[#1c1c1e]'}`} style={{ paddingLeft: `${12 + Math.min(row.depth, 4) * 14}px` }}>
+                        <th scope="row" title={row.id} className={`sticky left-0 z-10 overflow-hidden break-all border-r border-fluent-border px-3 py-3 text-left font-medium text-fluent-text ${unresolved ? 'bg-red-50 dark:bg-[#302022]' : 'bg-white dark:bg-[#1c1c1e]'}`} style={{ paddingLeft: `${12 + Math.min(row.depth, 4) * 14}px` }}>
                           {row.ancestors.length > 0 && (
                             <span className="mb-1 block text-xs font-normal text-fluent-text-secondary break-words">
                               {row.ancestors.map((id) => settingDisplayName(id, settingDefinitions)).join(' › ')}
@@ -537,6 +573,11 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                                     const isChosen = chosen === candidate.key;
                                     return (
                                       <div key={candidate.key} className="flex w-full min-w-0 flex-col items-start gap-2">
+                                        {values.length > 1 && (
+                                          <span className="w-full break-words text-xs font-medium text-fluent-text-secondary">
+                                            {candidate.policyName}
+                                          </span>
+                                        )}
                                         <span className={`w-full whitespace-pre-wrap break-all ${matches ? 'text-green-700 dark:text-green-400' : ''}`}>{settingValueText(instance, settingDefinitions)}</span>
                                         {row.needsChoice && (
                                           <button
@@ -556,9 +597,9 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                             </td>
                           );
                         })}
-                        <td className="px-3 py-3 text-sm text-fluent-text-secondary break-words">
+                        <td className="min-w-0 overflow-hidden break-words px-3 py-3 text-sm text-fluent-text-secondary">
                           {owner && outputGroup ? (
-                            <span className={`inline-block rounded-md px-2 py-1 ${new Set(outputGroup.sources.map((source) => source.baseline)).size === 1 ? tintByBaseline.get(owner.baseline) : 'bg-fluent-bg-alt'}`}>{destination}</span>
+                            <span className={`block w-full max-w-full overflow-hidden break-words rounded-md px-2 py-1 ${new Set(outputGroup.sources.map((source) => source.baseline)).size === 1 ? tintByBaseline.get(owner.baseline) : 'bg-fluent-bg-alt'}`}>{destination}</span>
                           ) : destination}
                         </td>
                           </tr>

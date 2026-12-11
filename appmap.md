@@ -69,7 +69,7 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
   - Standalone Cloudflare Worker for GitHub identity sign-in and maintainer-reviewed PR submission; requires a configured GitHub App and `NEXT_PUBLIC_COMMUNITY_API`
   - One branch per user, pack and version (`community-<user id>-<pack id>--<version>`): resubmitting updates the open pull request, and the three-open-PR limit and duplicate-id check read these branch names
 - `src/components/PolicyPackCombiner.tsx`
-  - Browser-side ZIP combiner with expandable identical/conflicting/unique setting tables, conflict choices, optional output-name prefix, output-policy summary and finalized CSV/HTML report exports
+  - Browser-side ZIP combiner with Microsoft/community pack tabs, cross-tab selections, expandable identical/conflicting/unique setting tables, conflict choices, optional output-name prefix, output-policy summary and finalized CSV/HTML report exports
 - `src/lib/policy-pack-combine.ts`
   - Pure setting grouping and conflict detection, keyed collection entry merging, policy-area grouping, value-source attribution and compatible container planning/building for combining policy pack setting trees; self-check: `npm run check-policy-pack-combine`
 - `src/lib/policy-pack-export.ts`

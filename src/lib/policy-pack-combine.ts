@@ -523,12 +523,14 @@ export function findSettingGroups(sources: CombinePolicyFile[]): SettingConflict
     const rootB = find(b);
     if (rootA !== rootB) parents[rootB] = rootA;
   };
-  const ownerById = new Map<string, number>();
+  const ownersById = new Map<string, number[]>();
   candidates.forEach((candidate, index) => {
     for (const id of candidate.ids) {
-      const previous = ownerById.get(id);
-      if (previous === undefined) ownerById.set(id, index);
-      else union(index, previous);
+      const owners = ownersById.get(id) ?? [];
+      for (const owner of owners) {
+        if (candidates[owner].baseline !== candidate.baseline) union(index, owner);
+      }
+      ownersById.set(id, [...owners, index]);
     }
   });
 
