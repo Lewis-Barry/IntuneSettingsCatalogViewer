@@ -60,9 +60,10 @@ export function kindWord(kind: PolicyDiff['kind'] | SettingChange['kind']): stri
   }
 }
 
-/** Quote a CSV field if it contains comma, quote, or newline; escape inner quotes. */
+/** Neutralise spreadsheet formulas and quote a CSV field when needed. */
 export function csvCell(value: string): string {
-  return /[",\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  const safe = /^[\t\r]/.test(value) || /^[\s]*[=+\-@]/.test(value) ? `'${value}` : value;
+  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 export function kindSymbol(kind: PolicyDiff['kind'] | SettingChange['kind']): string {

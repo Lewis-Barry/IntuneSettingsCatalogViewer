@@ -26,10 +26,16 @@ yarn-error.log*
 data/settings.json
 data/categories.json
 data/category-tree.json
+data/catalog-stats.json
 data/settings-previous.json
 data/categories-previous.json
 data/last-updated.json
 public/search-index.json
+public/settings-browse.json
+public/settings-by-category/
+public/pro-exclusive.json
+public/avd-multisession.json
+public/windows-server.json
 public/changelog-settings/
 public/changelog-days/
 public/filter-counts.json

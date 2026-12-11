@@ -174,7 +174,7 @@ function ownValueSignature(instance: Record<string, unknown>): string {
     const values = Array.isArray(instance.choiceSettingCollectionValue)
       ? instance.choiceSettingCollectionValue.map((item) => isRecord(item) ? item.value : undefined)
       : [];
-    return signature({ type, values });
+    return signature({ type, values: [...values].sort((a, b) => signature(a).localeCompare(signature(b))) });
   }
   return signature(instance);
 }
@@ -471,14 +471,13 @@ function mergeNode(nodes: CandidateNode[], choices: Map<string, string>): Record
     output.choiceSettingValue = { ...base, children: mergeNodeList(childNodes, choices) };
   } else if (type.endsWith('ChoiceSettingCollectionInstance')) {
     const chosenValues = choiceCollection(output);
-    output.choiceSettingCollectionValue = chosenValues.map((value, index) => {
+    output.choiceSettingCollectionValue = chosenValues.map((value) => {
       const base = isRecord(value) ? value : {};
-      const compatible = nodes.filter((node) => {
-        const candidateValue = choiceCollection(node.instance)[index];
-        return isRecord(candidateValue) && signature(candidateValue.value) === signature(base.value);
-      });
-      const childNodes = compatible.flatMap((node) => {
-        const candidateValue = choiceCollection(node.instance)[index];
+      const baseSig = signature(base.value);
+      const matchFor = (node: CandidateNode) =>
+        choiceCollection(node.instance).find((item) => isRecord(item) && signature(item.value) === baseSig);
+      const childNodes = nodes.flatMap((node) => {
+        const candidateValue = matchFor(node);
         return isRecord(candidateValue) && Array.isArray(candidateValue.children)
           ? candidateValue.children.filter(isRecord).map((instance) => ({ key: node.key, instance }))
           : [];
@@ -487,6 +486,24 @@ function mergeNode(nodes: CandidateNode[], choices: Map<string, string>): Record
     });
   }
   return output;
+}
+
+/** Collect every setting definition ID nested anywhere inside a policy value tree. */
+export function collectSettingIds(
+  value: unknown,
+  ids: Set<string>,
+  keys: readonly string[] = ['settingDefinitionId'],
+): Set<string> {
+  if (Array.isArray(value)) {
+    for (const child of value) collectSettingIds(child, ids, keys);
+    return ids;
+  }
+  if (!isRecord(value)) return ids;
+  for (const [key, child] of Object.entries(value)) {
+    if (keys.includes(key) && typeof child === 'string') ids.add(child);
+    else collectSettingIds(child, ids, keys);
+  }
+  return ids;
 }
 
 export function findSettingGroups(sources: CombinePolicyFile[]): SettingConflict[] {

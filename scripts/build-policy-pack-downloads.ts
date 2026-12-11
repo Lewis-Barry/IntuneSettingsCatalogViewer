@@ -94,7 +94,7 @@ bucketJson.forEach((json, bucket) => fs.writeFileSync(path.join(editorOutput, `d
 const categoryNames: string[] = [];
 const categoryIndex = new Map<string, number>();
 const pickerRoots: EditorRoot[] = editorRoots
-  .sort((a, b) => a.displayName.localeCompare(b.displayName))
+  .sort((a, b) => (a.displayName || a.id).localeCompare(b.displayName || b.id))
   .map((setting) => {
     const name = categoryPath(setting.categoryId);
     if (!categoryIndex.has(name)) categoryIndex.set(name, categoryNames.push(name) - 1);

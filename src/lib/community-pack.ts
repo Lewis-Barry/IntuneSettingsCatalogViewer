@@ -187,10 +187,6 @@ export function policyFileName(index: number, name: string): string {
   return `${String(index + 1).padStart(2, '0')}-${slugify(name, 60) || 'policy'}.json`;
 }
 
-export function packPath(id: string, version: string): string {
-  return `community-packs/${id}/${version}`;
-}
-
 export function countInstances(instance: SettingInstance): number {
   return 1 + instanceChildren(instance).reduce((sum, child) => sum + countInstances(child), 0);
 }

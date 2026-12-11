@@ -19,13 +19,6 @@ export const COMMUNITY_TECHNOLOGIES = [
 export type CommunityPlatform = keyof typeof COMMUNITY_PLATFORMS;
 export const COMMUNITY_PLATFORM_IDS = Object.keys(COMMUNITY_PLATFORMS) as CommunityPlatform[];
 
-export const TECHNOLOGY_LABELS: Record<string, string> = {
-  mdm: 'MDM',
-  'mdm,microsoftSense': 'MDM + Microsoft Defender for Endpoint',
-  'mdm,appleRemoteManagement': 'MDM + Apple declarative management',
-  android: 'Android Enterprise',
-};
-
 export const COMMUNITY_LICENSE = 'GPL-3.0-only';
 
 export type Person = { login: string; id: number };

@@ -49,7 +49,7 @@ npm run check
 
 ### Site
 
-Set the repository Actions variable `NEXT_PUBLIC_COMMUNITY_API` to the Worker's origin. Both Pages build workflows pass it into Next.js.
+Set the repository Actions variable `NEXT_PUBLIC_COMMUNITY_API` to the Worker's origin. All Pages build workflows pass it into Next.js.
 
 ## Repository settings
 
@@ -72,6 +72,6 @@ If the site can't be read, the description falls back to setting ids or the full
 
 ## Branches and edits
 
-Each submission gets a branch named `community-<user id>-<pack id>--<version>`. Submitting the same pack and version again force-updates that branch and its open pull request, which is how contributors answer review feedback. Each user can have at most three open community-pack pull requests, counted from branch names.
+Each submission gets a branch named `community-<user id>-<pack id>--<version>`. Submitting the same pack and version again (ignoring letter case) force-updates that branch and its open pull request, which is how contributors answer review feedback. Each user can have at most three open community-pack pull requests, counted from branch names; a per-user `SubmitLock` Durable Object serialises concurrent `/submit` calls so the limit cannot be raced.
 
 A submission is one commit based on the configured default branch. It changes only the target pack version and deletes policy JSON files the edit dropped. An edit is refused if the published version changed after the contributor started editing.

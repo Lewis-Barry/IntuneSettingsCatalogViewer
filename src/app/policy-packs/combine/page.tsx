@@ -5,7 +5,7 @@ import PolicyPackCombiner from '@/components/PolicyPackCombiner';
 import { loadSettings } from '@/lib/data';
 import { loadCommunityPacks } from '@/lib/community-data';
 import { communityDirectory } from '@/lib/community-constants';
-import type { SettingDisplayInfo } from '@/lib/policy-pack-combine';
+import { collectSettingIds, type SettingDisplayInfo } from '@/lib/policy-pack-combine';
 
 export const metadata: Metadata = {
   title: 'Combine Policy Packs — Intune Settings Catalog Viewer',
@@ -27,18 +27,6 @@ type PackEntry = Omit<PackIndexEntry, 'exceptions'> & { exceptions: PackExceptio
 type PackReport = { exceptions: PackException[]; policies: string[] };
 type PackSource = 'microsoft' | 'community';
 type PackGroup = { source: PackSource; versions: PackEntry[] };
-
-function collectSettingIds(value: unknown, ids: Set<string>) {
-  if (!value || typeof value !== 'object') return;
-  if (Array.isArray(value)) {
-    for (const child of value) collectSettingIds(child, ids);
-    return;
-  }
-  for (const [key, child] of Object.entries(value)) {
-    if (key === 'settingDefinitionId' && typeof child === 'string') ids.add(child);
-    else collectSettingIds(child, ids);
-  }
-}
 
 export default function CombinePolicyPacksPage() {
   const root = path.join(process.cwd(), 'baseline-packs');

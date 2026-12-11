@@ -22,7 +22,7 @@ const CATEGORIES_PREVIOUS_FILE = path.join(DATA_DIR, 'categories-previous.json')
 const CHANGELOG_FILE = path.join(DATA_DIR, 'changelog.json');
 
 /** Hash a setting for quick change detection */
-function hashSetting(s: SettingDefinition): string {
+export function hashSetting(s: SettingDefinition): string {
   const relevant = {
     displayName: s.displayName,
     description: s.description,
@@ -71,7 +71,7 @@ function diffCategoryFields(
 }
 
 /** Identify which fields changed between two settings */
-function diffFields(oldS: SettingDefinition, newS: SettingDefinition): Array<{ field: string; oldValue: string; newValue: string }> {
+export function diffFields(oldS: SettingDefinition, newS: SettingDefinition): Array<{ field: string; oldValue: string; newValue: string }> {
   const fields: Array<keyof SettingDefinition> = [
     'displayName', 'description', 'helpText',
     'categoryId', 'baseUri', 'offsetUri',
@@ -95,6 +95,15 @@ function diffFields(oldS: SettingDefinition, newS: SettingDefinition): Array<{ f
     });
   }
 
+  // Check valueDefinition (constraints, format, secret flag) changes
+  if (JSON.stringify(oldS.valueDefinition) !== JSON.stringify(newS.valueDefinition)) {
+    diffs.push({
+      field: 'valueDefinition',
+      oldValue: JSON.stringify(oldS.valueDefinition ?? ''),
+      newValue: JSON.stringify(newS.valueDefinition ?? ''),
+    });
+  }
+
   // Check applicability (OS/platform) changes
   if (JSON.stringify(oldS.applicability) !== JSON.stringify(newS.applicability)) {
     diffs.push({
@@ -105,6 +114,49 @@ function diffFields(oldS: SettingDefinition, newS: SettingDefinition): Array<{ f
   }
 
   return diffs;
+}
+
+type FieldDiff = { field: string; oldValue: string; newValue: string };
+
+function mergeChangedById<T extends { id: string; fields: FieldDiff[] }>(earlier: T[] = [], later: T[] = []): T[] {
+  const byId = new Map<string, T>();
+  for (const item of earlier) byId.set(item.id, item);
+  for (const item of later) {
+    const prev = byId.get(item.id);
+    if (!prev) {
+      byId.set(item.id, item);
+      continue;
+    }
+    const fieldMap = new Map<string, FieldDiff>(prev.fields.map((f) => [f.field, f]));
+    for (const next of item.fields) {
+      const existing = fieldMap.get(next.field);
+      if (!existing) fieldMap.set(next.field, next);
+      else if (existing.oldValue === next.newValue) fieldMap.delete(next.field);
+      else fieldMap.set(next.field, { field: next.field, oldValue: existing.oldValue, newValue: next.newValue });
+    }
+    const fields = [...fieldMap.values()];
+    if (fields.length > 0) byId.set(item.id, { ...prev, ...item, fields });
+    else byId.delete(item.id);
+  }
+  return [...byId.values()];
+}
+
+/** Merge a second run on the same date into the existing entry without losing earlier field diffs. */
+export function mergeSameDayEntry(today: ChangelogEntry, incoming: ChangelogEntry): ChangelogEntry {
+  const mergeRefs = <T extends { id: string }>(a: T[] = [], b: T[] = []): T[] =>
+    [...new Map([...a, ...b].map((item) => [item.id, item])).values()];
+  const categoriesAdded = mergeRefs(today.categoriesAdded, incoming.categoriesAdded);
+  const categoriesRemoved = mergeRefs(today.categoriesRemoved, incoming.categoriesRemoved);
+  const categoriesChanged = mergeChangedById(today.categoriesChanged, incoming.categoriesChanged);
+  return {
+    date: incoming.date,
+    added: mergeRefs(today.added, incoming.added),
+    removed: mergeRefs(today.removed, incoming.removed),
+    changed: mergeChangedById(today.changed, incoming.changed),
+    ...(categoriesAdded.length > 0 && { categoriesAdded }),
+    ...(categoriesRemoved.length > 0 && { categoriesRemoved }),
+    ...(categoriesChanged.length > 0 && { categoriesChanged }),
+  };
 }
 
 function main() {
@@ -307,22 +359,12 @@ function main() {
       : [];
 
     // A second run on the same day diffs against the first run's snapshot, so
-    // it only holds what changed since then — add it to today's entry instead
-    // of replacing it (a later record for the same id wins).
+    // it only holds what changed since then — merge it into today's entry so
+    // earlier field diffs on the same setting are preserved.
     const today = changelog.find((e) => e.date === entry.date);
-    if (today) {
-      const merge = <T extends { id: string }>(a: T[] = [], b: T[] = []): T[] =>
-        [...new Map([...a, ...b].map((item) => [item.id, item])).values()];
-      entry.added = merge(today.added, added);
-      entry.removed = merge(today.removed, removed);
-      entry.changed = merge(today.changed, changed);
-      for (const key of ['categoriesAdded', 'categoriesRemoved', 'categoriesChanged'] as const) {
-        const merged = merge<{ id: string }>(today[key], entry[key]);
-        if (merged.length > 0) (entry as unknown as Record<string, unknown>)[key] = merged;
-      }
-    }
+    const finalEntry = today ? mergeSameDayEntry(today, entry) : entry;
     const filtered = changelog.filter((e) => e.date !== entry.date);
-    filtered.unshift(entry);
+    filtered.unshift(finalEntry);
 
     fs.writeFileSync(CHANGELOG_FILE, JSON.stringify(filtered, null, 2), 'utf-8');
     console.log(`Changelog updated: ${CHANGELOG_FILE}`);
@@ -336,4 +378,6 @@ function main() {
   console.log('Snapshot updated for next comparison.');
 }
 
-main();
+if (require.main === module) {
+  main();
+}

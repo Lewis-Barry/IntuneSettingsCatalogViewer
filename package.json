@@ -38,6 +38,7 @@
     "check-search-worker": "tsx scripts/search-worker-check.ts",
     "check-changelog-export": "tsx scripts/changelog-export-check.ts",
     "check-changelog-summary": "tsx scripts/changelog-summary-check.ts",
+    "check-data-pipeline": "tsx scripts/data-pipeline-check.ts",
     "check-usage-filter": "tsx scripts/usage-filter-check.ts",
     "fetch-compliance-templates": "tsx scripts/fetch-compliance-templates.ts",
     "check-compliance": "tsx scripts/compliance-check.ts",
@@ -49,6 +50,7 @@
   },
   "dependencies": {
     "@tanstack/react-virtual": "^3.5.0",
+    "fflate": "^0.8.2",
     "flexsearch": "^0.7.43",
     "next": "^16.4.6",
     "react": "^19.2.8",
@@ -56,7 +58,6 @@
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "fflate": "^0.8.2",
     "@playwright/test": "^1.57.0",
     "@types/node": "^20.12.0",
     "@types/react": "^19.2.18",

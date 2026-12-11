@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, createHmac, generateKeyPairSync } from 'node:crypto';
-import worker, { testHelpers } from './src/index';
+import worker, { SubmitLock, testHelpers } from './src/index';
 import { reviewMarkdown, type ReviewPolicy } from '../src/lib/community-review';
 
 assert.deepEqual(testHelpers.derLength(127), [127]);
@@ -225,6 +225,72 @@ async function submitChecks() {
     sitePack = { ...sitePack as object, manifest: { updatedAt: '2024-01-01T00:00:00.000Z' } };
     const stale = (await edit('2025-06-01T00:00:00.000Z')).pullRequest!.body!.body!;
     assert.ok(stale.includes('could not be read from the site') && stale.includes('+ Minimum disk size to peer (GB): 5'), stale);
+
+    // Case-insensitive open PR check prevents colliding newVersion PRs (e.g. V10 vs v10).
+    open = [{ ref: 'community-1001-cyber-essentials--V10' }];
+    assert.equal((await submit(mallory, pack({ version: 'v10', changeNotes: 'Conflict.' }, { mode: 'newVersion', source, justification: undefined }))).status, 409);
+    const sameUserDifferentCase = await submit(alice, pack({ version: 'v10', changeNotes: 'Update.' }, { mode: 'newVersion', source, justification: undefined }));
+    assert.equal(sameUserDifferentCase.status, 200);
+    assert.equal(sameUserDifferentCase.json.updated, true);
+    assert.equal(sameUserDifferentCase.refs[0].path, '/repos/o/r/git/refs/heads/community-1001-cyber-essentials--V10');
+
+    // SubmitLock serialises concurrent submissions from the same user so the 3-PR limit cannot be raced.
+    open = [];
+    const locks = new Map<string, SubmitLock>();
+    const lockedEnv = {
+      ...env,
+      SUBMIT_LOCK: {
+        idFromName: (name: string) => name,
+        get: (id: unknown) => {
+          const key = String(id);
+          let lock = locks.get(key);
+          if (!lock) { lock = new SubmitLock({}, lockedEnv); locks.set(key, lock); }
+          return lock;
+        },
+      },
+    } as Parameters<typeof worker.fetch>[1];
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.endsWith('/repos/o/r/pulls') && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { head: string };
+        open.push({ ref: body.head });
+        return reply({ number: open.length, html_url: `https://github.com/o/r/pull/${open.length}` });
+      }
+      return prevFetch(input, init);
+    };
+    try {
+      const concurrent = await Promise.all(['p1', 'p2', 'p3', 'p4'].map((id) =>
+        worker.fetch(new Request('https://worker.example/submit', {
+          method: 'POST',
+          headers: { origin: env.SITE_ORIGIN, authorization: `Bearer ${session(alice)}`, 'content-type': 'application/json' },
+          body: JSON.stringify(pack({ id })),
+        }), lockedEnv),
+      ));
+      const statuses = concurrent.map((res) => res.status).sort();
+      assert.deepEqual(statuses, [200, 200, 200, 429]);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+
+    // Double-click recovery: if POST /pulls returns 422 because the PR already opened, PATCH it instead of returning 502.
+    open = [];
+    const prevFetch2 = globalThis.fetch;
+    globalThis.fetch = async (input, init) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.endsWith('/repos/o/r/pulls') && init?.method === 'POST') {
+        open = [{ ref: 'community-1001-double-click--1.0' }];
+        return reply({ message: 'A pull request already exists' }, 422);
+      }
+      return prevFetch2(input, init);
+    };
+    try {
+      const recovered = await submit(alice, pack({ id: 'double-click' }));
+      assert.equal(recovered.status, 200, JSON.stringify(recovered.json));
+      assert.equal(recovered.json.updated, true);
+    } finally {
+      globalThis.fetch = prevFetch2;
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }

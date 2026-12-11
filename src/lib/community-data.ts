@@ -114,10 +114,6 @@ export function loadCommunityPacks(root = path.resolve(process.env.COMMUNITY_PAC
   return packs;
 }
 
-export function getCommunityVersion(id: string, version: string): CommunityPackVersion | undefined {
-  return loadCommunityPacks().find((pack) => pack.id === id)?.versions.find((item) => item.manifest.version === version);
-}
-
 export function buildCommunityIndex(packs: CommunityPack[]): CommunityPackIndex {
   return {
     packs: packs.map(({ id, versions }) => {

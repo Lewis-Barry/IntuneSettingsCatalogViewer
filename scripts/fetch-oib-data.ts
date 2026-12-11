@@ -62,7 +62,7 @@ async function githubApiGet(url: string): Promise<unknown> {
 // that are double-encoded in the repo (original bytes read as UTF-16BE then
 // re-saved as UTF-8, so each char holds two original bytes). Try clean parse,
 // then repair the double-encoding before giving up.
-function parseLoose(buf: Buffer): RawInstance {
+export function parseLoose(buf: Buffer): RawInstance {
   let text: string;
   if (buf[0] === 0xff && buf[1] === 0xfe) text = buf.toString('utf16le');
   else if (buf[0] === 0xfe && buf[1] === 0xff) text = buf.swap16().toString('utf16le');
@@ -88,12 +88,13 @@ function parseLoose(buf: Buffer): RawInstance {
   }
 }
 
-async function fetchRawJson(filePath: string, ref = OIB_BRANCH): Promise<RawInstance> {
+export async function fetchRawJson(filePath: string, ref = OIB_BRANCH, allowMissing = false): Promise<RawInstance> {
   // raw.githubusercontent.com serves any ref (branch or tag) and does NOT count
   // against the api.github.com rate limit, so bulk file fetches are cheap.
-  const url = `https://raw.githubusercontent.com/${OIB_OWNER}/${OIB_REPO}/${ref}/${filePath}`;
+  const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
+  const url = `https://raw.githubusercontent.com/${OIB_OWNER}/${OIB_REPO}/${encodeURIComponent(ref)}/${encodedPath}`;
   const res = await fetch(url);
-  if (res.status === 404) return {};
+  if (res.status === 404 && allowMissing) return {};
   if (!res.ok) throw new Error(`Raw fetch ${res.status} for: ${url}`);
   return parseLoose(Buffer.from(await res.arrayBuffer()));
 }
@@ -185,7 +186,7 @@ function buildGithubUrl(filePath: string, ref = OIB_BRANCH): string {
 
 /** name → oibId, read from a version's PolicyManifest.json (empty if absent). */
 async function fetchManifestIds(folder: string, ref: string): Promise<Map<string, string>> {
-  const raw = await fetchRawJson(`${folder}/PolicyManifest.json`, ref);
+  const raw = await fetchRawJson(`${folder}/PolicyManifest.json`, ref, true);
   const map = new Map<string, string>();
   for (const p of (raw['policies'] as RawInstance[]) ?? []) {
     const name = p['name'] as string;
@@ -376,7 +377,9 @@ function compareVersions(a: string, b: string): number {
   return 0;
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

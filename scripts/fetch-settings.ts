@@ -20,38 +20,6 @@ const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
 const CATEGORIES_FILE = path.join(DATA_DIR, 'categories.json');
 const LAST_UPDATED_FILE = path.join(DATA_DIR, 'last-updated.json');
 
-// Select only the fields we need to reduce payload
-const SETTINGS_SELECT = [
-  'id',
-  'name',
-  'displayName',
-  'description',
-  'helpText',
-  'version',
-  'categoryId',
-  'rootDefinitionId',
-  'baseUri',
-  'offsetUri',
-  'settingUsage',
-  'visibility',
-  'uxBehavior',
-  'accessTypes',
-  'applicability',
-  'occurrence',
-  'keywords',
-  'infoUrls',
-  'referredSettingInformationList',
-  'options',
-  'defaultOptionId',
-  'valueDefinition',
-  'defaultValue',
-  'childIds',
-  'minimumCount',
-  'maximumCount',
-  'dependentOn',
-  'dependedOnBy',
-].join(',');
-
 const CATEGORIES_SELECT = [
   'id',
   'name',
@@ -78,6 +46,16 @@ const CATALOGS = [
 ] as const;
 
 // ─── Main ───
+
+/** Guard against partial Graph responses that would log mass removals. */
+export function assertNotMassRemoval(currentCount: number, previousCount: number): void {
+  if (currentCount < previousCount * 0.9) {
+    throw new Error(
+      `Graph returned ${currentCount} settings, more than 10% fewer than the ${previousCount} on disk — refusing to overwrite. ` +
+        'If the drop is real, delete data/settings.json and run again.'
+    );
+  }
+}
 
 async function main() {
   console.log('Intune Settings Catalog Fetcher');
@@ -173,12 +151,7 @@ async function main() {
   // A partial answer from Graph must not be saved: the changelog would log the
   // missing settings as "removed" and the site would deploy without them.
   const previousSettings: unknown[] = existingSettings ? JSON.parse(existingSettings) : [];
-  if (allSettings.length < previousSettings.length * 0.9) {
-    throw new Error(
-      `Graph returned ${allSettings.length} settings, more than 10% fewer than the ${previousSettings.length} on disk — refusing to overwrite. ` +
-        'If the drop is real, delete data/settings.json and run again.'
-    );
-  }
+  assertNotMassRemoval(allSettings.length, previousSettings.length);
 
   // settings.json is written without indentation: it is ~69 MB pretty-printed
   // and GitHub rejects files over 100 MB.
@@ -207,7 +180,9 @@ async function main() {
   console.log('Next: run "npm run generate-changelog" and then "npm run build-search-index"');
 }
 
-main().catch((err) => {
-  console.error('Fatal error:', err);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((err) => {
+    console.error('Fatal error:', err);
+    process.exit(1);
+  });
+}

@@ -298,4 +298,36 @@ assert.ok(choiceHtml.includes('Enabled &lt;yes&gt;'));
 assert.ok(choiceCsv.includes('on_child'));
 assert.ok(!choiceCsv.includes('off_child'));
 
+// Reordered ChoiceSettingCollectionInstance entries are identical (not a conflict) and merge children by option value.
+const simpleChild = (id: string, value: string) => ({
+  '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance',
+  settingDefinitionId: id,
+  simpleSettingValue: { value },
+});
+const choiceCollectionPolicy = (entries: Array<{ value: string; children: unknown[] }>) => ({
+  '@odata.type': '#microsoft.graph.deviceManagementConfigurationChoiceSettingCollectionInstance',
+  settingDefinitionId: 'multi_choice',
+  choiceSettingCollectionValue: entries,
+});
+const reordered = [
+  source('a', choiceCollectionPolicy([
+    { value: 'opt_b', children: [simpleChild('child_b', 'from-a')] },
+    { value: 'opt_a', children: [simpleChild('child_a', 'only-a')] },
+  ])),
+  source('b', choiceCollectionPolicy([
+    { value: 'opt_a', children: [simpleChild('child_a_extra', 'only-b')] },
+    { value: 'opt_b', children: [simpleChild('child_b', 'from-a')] },
+  ])),
+];
+const reorderedGroup = findSettingGroups(reordered)[0];
+const reorderedRows = settingConflictRows(reorderedGroup);
+assert.ok(reorderedRows.some((row) => row.id === 'multi_choice' && row.identical && !row.needsChoice));
+const reorderedOut = resolveSettingConflicts(reordered, [reorderedGroup], {});
+assert.equal(reorderedOut.unresolved.length, 0);
+const mergedCollection = (reorderedOut.sources[0].policy.settings[0].settingInstance as {
+  choiceSettingCollectionValue: Array<{ value: string; children: Array<{ settingDefinitionId: string }> }>;
+}).choiceSettingCollectionValue;
+const optA = mergedCollection.find((entry) => entry.value === 'opt_a')!;
+assert.deepEqual(optA.children.map((child) => child.settingDefinitionId).sort(), ['child_a', 'child_a_extra']);
+
 console.log('Policy pack combine checks passed.');

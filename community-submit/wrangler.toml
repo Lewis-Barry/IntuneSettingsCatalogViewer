@@ -10,3 +10,11 @@ GITHUB_REPOSITORY = "Lewis-Barry/IntuneSettingsCatalogViewer"
 GITHUB_DEFAULT_BRANCH = "main"
 # Optional: comma-separated GitHub user ids that may not submit.
 BLOCKED_USER_IDS = ""
+
+[[durable_objects.bindings]]
+name = "SUBMIT_LOCK"
+class_name = "SubmitLock"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SubmitLock"]

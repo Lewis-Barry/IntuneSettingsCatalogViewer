@@ -49,6 +49,11 @@ assert.ok(csv.includes('"say ""hi"", ok"'), 'comma+quote cell is quoted and esca
 assert.ok(csv.includes('2026-03-01,Changed,Setting,Existing setting,Wi-Fi,iOS,description'), 'changed row expands per field');
 assert.ok(csv.includes('2026-02-21,Removed,Category,Old category,,'), 'removed category row');
 assert.ok(csv.charCodeAt(0) === 0xfeff, 'UTF-8 BOM for Excel');
+const formulaCsv = generateChangelogCsv({
+  items: [{ date: '2026-03-01', action: 'added', entity: 'setting', title: '=CMD()' }],
+  scopeLabel: 'Formula test',
+});
+assert.ok(formulaCsv.includes("'=CMD()"), 'spreadsheet formula prefix is neutralised');
 
 // ── HTML ──
 const html = generateChangelogHtml({

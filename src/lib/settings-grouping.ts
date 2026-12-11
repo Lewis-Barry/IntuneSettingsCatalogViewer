@@ -127,7 +127,6 @@ export function groupSettings(settings: SettingDefinition[]): {
 
     // Also nest existing childMap entries that match collection patterns.
     for (const [parentId, children] of childMap) {
-      if (collectionHeaders.has(parentId)) continue;
       const remaining: SettingDefinition[] = [];
       for (const child of children) {
         if (!child.offsetUri || !child.offsetUri.includes('[{0}]')) {

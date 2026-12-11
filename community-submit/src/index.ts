@@ -13,6 +13,11 @@ import { EDITOR_DIRECTORY, editorBucket, isWrapperGroup, relabelWrapper } from '
 import { PR_BODY_LIMIT, reviewMarkdown, type ReviewPolicy } from '../../src/lib/community-review';
 import type { SettingDefinition } from '../../src/lib/types';
 
+type SubmitLockNamespace = {
+  idFromName(name: string): unknown;
+  get(id: unknown): { fetch(input: Request | string, init?: RequestInit): Promise<Response> };
+};
+
 type Env = {
   SITE_ORIGIN: string;
   PUBLIC_WORKER_URL: string;
@@ -20,6 +25,7 @@ type Env = {
   GITHUB_DEFAULT_BRANCH: string;
   /** Optional comma-separated GitHub user ids that may not submit. */
   BLOCKED_USER_IDS?: string;
+  SUBMIT_LOCK?: SubmitLockNamespace;
   GITHUB_APP_ID: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
@@ -417,11 +423,16 @@ async function submit(request: Request, env: Env, user: User): Promise<Response>
   const branch = `community-${user.id}-${id}--${version}`;
   const open = await openSubmissions(token, owner, repo);
   const mine = open.filter((pr) => pr.head.ref.startsWith(`community-${user.id}-`));
-  // Submitting the same pack and version again updates the contributor's open pull request.
-  const existing = mine.find((pr) => pr.head.ref === branch);
+  // Submitting the same pack and version again (ignoring letter case) updates the contributor's open pull request.
+  const existing = mine.find((pr) => pr.head.ref.toLowerCase() === branch.toLowerCase());
+  const targetBranch = existing?.head.ref ?? branch;
   if (!existing && mine.length >= MAX_OPEN_PRS) throw new HttpError(429, `You already have ${MAX_OPEN_PRS} open community-pack pull requests. Wait for review before submitting another.`);
-  if (submission.mode === 'new' && open.some((pr) => pr !== existing && pr.head.ref.replace(/^community-\d+-/, '').startsWith(`${id}--`))) {
+  const openPackSlug = (pr: OpenPr) => pr.head.ref.replace(/^community-\d+-/, '').toLowerCase();
+  if (submission.mode === 'new' && open.some((pr) => pr !== existing && openPackSlug(pr).startsWith(`${id.toLowerCase()}--`))) {
     throw new HttpError(409, 'An open submission already uses that pack id. Choose another id, or wait for that submission to be reviewed.');
+  }
+  if (submission.mode === 'newVersion' && open.some((pr) => pr !== existing && openPackSlug(pr) === `${id.toLowerCase()}--${version.toLowerCase()}`)) {
+    throw new HttpError(409, 'An open submission already uses that pack version. Choose another version, or wait for that submission to be reviewed.');
   }
   const stored = await findStoredPack(id, token, owner, repo);
   const source = submission.source ? stored.find((item) => item.manifest.version === submission.source!.version) : undefined;
@@ -494,11 +505,11 @@ async function submit(request: Request, env: Env, user: User): Promise<Response>
     method: 'POST',
     body: JSON.stringify({ message: `${action} community pack ${id} ${version}`, tree: tree.sha, parents: [branchInfo.object.sha] }),
   });
-  const moveBranch = () => github(`/repos/${owner}/${repo}/git/refs/heads/${branch}`, token, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: true }) });
+  const moveBranch = () => github(`/repos/${owner}/${repo}/git/refs/heads/${targetBranch}`, token, { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: true }) });
   if (existing) await moveBranch();
   else {
     // A 422 means the branch is left over from a closed pull request; reuse it.
-    await github(`/repos/${owner}/${repo}/git/refs`, token, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${branch}`, sha: commit.sha }) })
+    await github(`/repos/${owner}/${repo}/git/refs`, token, { method: 'POST', body: JSON.stringify({ ref: `refs/heads/${targetBranch}`, sha: commit.sha }) })
       .catch((error) => {
         if (error instanceof HttpError && error.message.includes('(422)')) return moveBranch();
         throw error;
@@ -552,11 +563,52 @@ async function submit(request: Request, env: Env, user: User): Promise<Response>
     title: `${action} community pack: ${built.manifest.title} ${built.manifest.version}`,
     body: [intro, '', heading, settings, '', review].join('\n'),
   };
-  const pr = existing
-    ? await github<GitHubResponse>(`/repos/${owner}/${repo}/pulls/${existing.number}`, token, { method: 'PATCH', body: JSON.stringify(description) })
-    : await github<GitHubResponse>(`/repos/${owner}/${repo}/pulls`, token, { method: 'POST', body: JSON.stringify({ ...description, head: branch, base: env.GITHUB_DEFAULT_BRANCH }) });
+  let updated = !!existing;
+  let pr: GitHubResponse;
+  if (existing) {
+    pr = await github<GitHubResponse>(`/repos/${owner}/${repo}/pulls/${existing.number}`, token, { method: 'PATCH', body: JSON.stringify(description) });
+  } else {
+    try {
+      pr = await github<GitHubResponse>(`/repos/${owner}/${repo}/pulls`, token, { method: 'POST', body: JSON.stringify({ ...description, head: targetBranch, base: env.GITHUB_DEFAULT_BRANCH }) });
+    } catch (error) {
+      // A double-click can open the PR between openSubmissions() and POST /pulls; update it instead of returning 502.
+      if (!(error instanceof HttpError && error.message.includes('(422)'))) throw error;
+      const raced = (await openSubmissions(token, owner, repo)).find((item) => item.head.ref.toLowerCase() === targetBranch.toLowerCase());
+      if (!raced) throw error;
+      updated = true;
+      pr = await github<GitHubResponse>(`/repos/${owner}/${repo}/pulls/${raced.number}`, token, { method: 'PATCH', body: JSON.stringify(description) });
+    }
+  }
   if (!pr.html_url || !pr.number) throw new HttpError(502, 'GitHub created a pull request but returned no URL or number.');
-  return json({ pullRequestUrl: pr.html_url, number: pr.number, updated: !!existing });
+  return json({ pullRequestUrl: pr.html_url, number: pr.number, updated });
+}
+
+function errorResponse(error: unknown): Response {
+  if (error instanceof HttpError) return json({ error: error.message, ...(error.details.length ? { details: error.details } : {}) }, error.status);
+  console.error('Community pack submission failed.', error);
+  return json({ error: 'The submission service encountered an unexpected error.' }, 500);
+}
+
+/** Per-user Durable Object that serialises concurrent /submit calls so the 3-PR limit cannot be raced. */
+export class SubmitLock {
+  private tail: Promise<void> = Promise.resolve();
+
+  constructor(_state: unknown, private readonly env: Env) {}
+
+  async fetch(request: Request): Promise<Response> {
+    const previous = this.tail;
+    let release!: () => void;
+    this.tail = new Promise<void>((resolve) => { release = resolve; });
+    await previous;
+    try {
+      const user = await sessionUser(request, this.env);
+      return await submit(request, this.env, user);
+    } catch (error) {
+      return errorResponse(error);
+    } finally {
+      release();
+    }
+  }
 }
 
 async function route(request: Request, env: Env): Promise<Response> {
@@ -574,7 +626,12 @@ async function route(request: Request, env: Env): Promise<Response> {
     return json({ login: user.login, id: user.id });
   }
   if (url.pathname === '/submit' && request.method === 'POST') {
-    return submit(request, env, await sessionUser(request, env));
+    const user = await sessionUser(request, env);
+    if (env.SUBMIT_LOCK) {
+      const stub = env.SUBMIT_LOCK.get(env.SUBMIT_LOCK.idFromName(String(user.id)));
+      return stub.fetch(request);
+    }
+    return submit(request, env, user);
   }
   throw new HttpError(405, 'Method not allowed.');
 }
@@ -584,9 +641,7 @@ export default {
     try {
       return cors(request, env, await route(request, env));
     } catch (error) {
-      if (error instanceof HttpError) return cors(request, env, json({ error: error.message, ...(error.details.length ? { details: error.details } : {}) }, error.status));
-      console.error('Community pack submission failed.', error);
-      return cors(request, env, json({ error: 'The submission service encountered an unexpected error.' }, 500));
+      return cors(request, env, errorResponse(error));
     }
   },
 };

@@ -15,7 +15,7 @@ import { isWrapperGroup, relabelWrapper } from '../../src/lib/community-catalog.
 import { COMMUNITY_PLATFORMS, communityDirectory, communityHref } from '../../src/lib/community-constants.ts';
 import type { CommunityManifest } from '../../src/lib/community-pack.ts';
 import {
-  findSettingGroups, settingConflictRows, settingDisplayName, settingValueText,
+  collectSettingIds, findSettingGroups, settingConflictRows, settingDisplayName, settingValueText,
   type CombinePolicyFile, type SettingDisplayInfo,
 } from '../../src/lib/policy-pack-combine.ts';
 import type { SettingDefinition } from '../../src/lib/types.ts';
@@ -209,16 +209,6 @@ export async function getPolicyPack(args: { pack: string; version?: string; poli
   return { ok: true, value: out.join('\n') + moreNote(more) };
 }
 
-/** Every settingDefinitionId in a policy tree (for display names). */
-function collectIds(value: unknown, ids: Set<string>): void {
-  if (Array.isArray(value)) { for (const v of value) collectIds(v, ids); return; }
-  if (!value || typeof value !== 'object') return;
-  for (const [k, v] of Object.entries(value)) {
-    if (k === 'settingDefinitionId' && typeof v === 'string') ids.add(v);
-    else collectIds(v, ids);
-  }
-}
-
 export async function combinePolicyPacks(args: { packs: string[]; limit?: number }): Promise<Resolved<string>> {
   const refs: PackRef[] = [];
   for (const p of args.packs) {
@@ -246,8 +236,7 @@ export async function combinePolicyPacks(args: { packs: string[]; limit?: number
   const identical = rows.filter(({ row: r }) => r.repeated && !r.needsChoice);
   const single = rows.filter(({ row: r }) => !r.repeated);
 
-  const ids = new Set<string>();
-  collectIds(sources.map((s) => s.policy.settings), ids);
+  const ids = collectSettingIds(sources.map((s) => s.policy.settings), new Set());
   const { byId } = await settingIndex();
   const defs: Record<string, SettingDisplayInfo> = {};
   for (const id of ids) {

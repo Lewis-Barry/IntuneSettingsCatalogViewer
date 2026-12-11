@@ -72,6 +72,7 @@ jobs:
           npm run check-custom-baseline
           npm run check-changelog-export
           npm run check-changelog-summary
+          npm run check-data-pipeline
           npm run check-usage-filter
           npm run check-compliance
           npm run check-windows-compatibility

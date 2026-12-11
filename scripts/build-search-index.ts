@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { hasUsage, getSettingScope, type SettingDefinition, type SettingCategory, type CategoryTreeNode, type SearchIndexEntry } from '../src/lib/types';
 import { getAsrRuleInfo } from '../src/lib/asr-rules';
 import { getCspPath } from '../src/lib/settings-grouping';
+import { collectSettingIds } from '../src/lib/policy-pack-combine';
 
 const DATA_DIR = path.resolve(__dirname, '..', 'data');
 const PUBLIC_DIR = path.resolve(__dirname, '..', 'public');
@@ -240,14 +241,6 @@ function buildDefinitionSubsets(settings: SettingDefinition[]) {
   const byId = new Map(settings.map((setting) => [setting.id, setting]));
   const manifest: Record<string, string> = {};
 
-  function collectIds(value: unknown, ids: Set<string>) {
-    if (!value || typeof value !== 'object') return;
-    for (const [key, child] of Object.entries(value)) {
-      if ((key === 'definitionId' || key === 'settingDefinitionId') && typeof child === 'string') ids.add(child);
-      else collectIds(child, ids);
-    }
-  }
-
   for (const scope of ['oib', 'baselines']) {
     const sourceDir = path.join(PUBLIC_DIR, scope === 'oib' ? 'oib-versions' : 'baselines');
     const files = fs.existsSync(sourceDir)
@@ -256,7 +249,7 @@ function buildDefinitionSubsets(settings: SettingDefinition[]) {
     const currentOib = path.join(PUBLIC_DIR, 'oib-data.json');
     if (scope === 'oib' && fs.existsSync(currentOib)) files.push(currentOib);
     const ids = new Set<string>();
-    for (const file of files) collectIds(JSON.parse(fs.readFileSync(file, 'utf-8')), ids);
+    for (const file of files) collectSettingIds(JSON.parse(fs.readFileSync(file, 'utf-8')), ids, ['definitionId', 'settingDefinitionId']);
     for (const id of ids) {
       const parentId = byId.get(id)?.rootDefinitionId;
       if (parentId) ids.add(parentId);
@@ -338,8 +331,26 @@ function buildSearchManifest() {
   fs.writeFileSync(path.join(DATA_DIR, 'search-index-manifest.json'), JSON.stringify({ version, documentCount }), 'utf-8');
 }
 
+function generatedOutputsAreFresh(): boolean {
+  const inputs = [SETTINGS_FILE, CATEGORIES_FILE];
+  const outputs = [
+    SEARCH_INDEX_FILE,
+    CATEGORY_TREE_FILE,
+    CATALOG_STATS_FILE,
+    path.join(PUBLIC_DIR, 'settings-browse.json'),
+    path.join(PUBLIC_DIR, 'pro-exclusive.json'),
+    path.join(PUBLIC_DIR, 'avd-multisession.json'),
+    path.join(PUBLIC_DIR, 'windows-server.json'),
+    path.join(PUBLIC_DIR, 'settings-by-category'),
+  ];
+  if (inputs.some((file) => !fs.existsSync(file))) return false;
+  if (outputs.some((file) => !fs.existsSync(file))) return false;
+  const newestInput = Math.max(...inputs.map((file) => fs.statSync(file).mtimeMs));
+  return outputs.every((file) => fs.statSync(file).mtimeMs >= newestInput);
+}
+
 function main() {
-  if (process.argv.includes('--browser-data-only')) {
+  if (process.argv.includes('--browser-data-only') && generatedOutputsAreFresh()) {
     const settings: SettingDefinition[] = JSON.parse(fs.readFileSync(path.join(PUBLIC_DIR, 'settings-browse.json'), 'utf-8'));
     const tree: CategoryTreeNode[] = JSON.parse(fs.readFileSync(CATEGORY_TREE_FILE, 'utf-8'));
     buildDefinitionSubsets(settings);

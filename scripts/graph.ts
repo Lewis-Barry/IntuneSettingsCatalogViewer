@@ -49,22 +49,28 @@ export async function getAccessToken(): Promise<string> {
 }
 
 const MAX_RETRIES = 8;
+const REQUEST_TIMEOUT_MS = 60_000;
 
 /** GET with retry on throttling, transient 5xx/network errors and token expiry. */
 export async function graphGet(url: string): Promise<Record<string, unknown>> {
   const fullUrl = url.startsWith('https://') ? url : `https://graph.microsoft.com/beta${url}`;
+  let refreshed = false;
   for (let attempt = 1; ; attempt++) {
     let res: Response;
     try {
-      res = await fetch(fullUrl, { headers: { Authorization: `Bearer ${token ?? (await getAccessToken())}` } });
+      res = await fetch(fullUrl, {
+        headers: { Authorization: `Bearer ${token ?? (await getAccessToken())}` },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
     } catch (err) {
       if (attempt > MAX_RETRIES) throw err;
       console.warn(`  Network error (${(err as Error).message}). Retrying in 5s (attempt ${attempt}/${MAX_RETRIES})...`);
       await new Promise((resolve) => setTimeout(resolve, 5000));
       continue;
     }
-    if (res.status === 401 && attempt === 1) {
+    if (res.status === 401 && !refreshed) {
       // Token expired mid-run — refresh once and retry; a second 401 is a real auth error
+      refreshed = true;
       token = null;
       continue;
     }

@@ -277,22 +277,7 @@ function SimpleInput({ definition, value, onChange }: { definition: SettingDefin
     );
   }
   if (isIntegerDefinition(definition)) {
-    const hint = [valueDefinition?.minimumValue !== undefined && `min ${valueDefinition.minimumValue}`, valueDefinition?.maximumValue !== undefined && `max ${valueDefinition.maximumValue}`].filter(Boolean).join(', ');
-    return (
-      <div className="flex w-full items-center gap-2">
-        <input
-          type="number"
-          step={1}
-          className={inputClass}
-          value={Number.isFinite(value.value) ? String(value.value) : ''}
-          min={valueDefinition?.minimumValue}
-          max={valueDefinition?.maximumValue}
-          aria-label={label(definition, definition.id)}
-          onChange={(event) => onChange({ ...newSimpleValue(definition), value: Math.trunc(Number(event.target.value)) } as never)}
-        />
-        {hint && <span className="shrink-0 text-xs text-fluent-text-secondary">{hint}</span>}
-      </div>
-    );
+    return <IntegerInput definition={definition} value={value} onChange={onChange} />;
   }
   const max = Math.min(valueDefinition?.maximumLength || LIMITS.stringValue, LIMITS.stringValue);
   return (
@@ -304,5 +289,33 @@ function SimpleInput({ definition, value, onChange }: { definition: SettingDefin
       aria-label={label(definition, definition.id)}
       onChange={(event) => onChange({ ...newSimpleValue(definition), value: event.target.value } as never)}
     />
+  );
+}
+
+function IntegerInput({ definition, value, onChange }: { definition: SettingDefinition; value: SimpleValue; onChange: (value: never) => void }) {
+  const valueDefinition = definition.valueDefinition;
+  const formatted = typeof value.value === 'number' && Number.isFinite(value.value) ? String(value.value) : '';
+  const [draft, setDraft] = useState<string | null>(null);
+  const hint = [valueDefinition?.minimumValue !== undefined && `min ${valueDefinition.minimumValue}`, valueDefinition?.maximumValue !== undefined && `max ${valueDefinition.maximumValue}`].filter(Boolean).join(', ');
+  return (
+    <div className="flex w-full items-center gap-2">
+      <input
+        type="text"
+        inputMode="numeric"
+        className={inputClass}
+        value={draft ?? formatted}
+        aria-label={label(definition, definition.id)}
+        onChange={(event) => {
+          const next = event.target.value;
+          setDraft(next);
+          if (/^-?\d+$/.test(next.trim())) {
+            const parsed = Number(next.trim());
+            if (Number.isSafeInteger(parsed)) onChange({ ...newSimpleValue(definition), value: parsed } as never);
+          }
+        }}
+        onBlur={() => setDraft(null)}
+      />
+      {hint && <span className="shrink-0 text-xs text-fluent-text-secondary">{hint}</span>}
+    </div>
   );
 }

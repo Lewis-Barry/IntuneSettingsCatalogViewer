@@ -54,10 +54,6 @@ function sourcesOf(policy: OutputPolicy): string {
   return [...new Set(policy.sources.map((source) => `${source.baseline} (${source.version})`))].join(' · ');
 }
 
-function safeCsvCell(value: string): string {
-  return csvCell(/^[\t\r]/.test(value) || /^[\s]*[=+\-@]/.test(value) ? `'${value}` : value);
-}
-
 export function generateCombinedPackCsv(policies: OutputPolicy[], definitions: Record<string, SettingDisplayInfo>, warnings: string[]): string {
   const rows = [['Output policy', 'Source packs', 'Description', 'Parent', 'Setting', 'Definition ID', 'Value', 'Source exceptions']];
   for (const policy of policies) {
@@ -65,7 +61,7 @@ export function generateCombinedPackCsv(policies: OutputPolicy[], definitions: R
       rows.push([policy.policy.name, sourcesOf(policy), String(policy.policy.description ?? ''), row.parent, row.name, row.id, row.value, warnings.join('\n')]);
     }
   }
-  return '\uFEFF' + rows.map((row) => row.map(safeCsvCell).join(',')).join('\r\n');
+  return '\uFEFF' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n');
 }
 
 export function generateCombinedPackHtml(policies: OutputPolicy[], definitions: Record<string, SettingDisplayInfo>, warnings: string[], generatedAt = new Date()): string {

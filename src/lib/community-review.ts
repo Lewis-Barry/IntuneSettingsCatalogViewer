@@ -1,6 +1,7 @@
 import type { BaselineSetting } from './baseline-types';
 import { buildChildren } from './custom-baseline-settings';
 import type { SettingInstance } from './export-schemas';
+import { escapeHtml as escapeMarkup } from './oib-html-export';
 import type { SettingDefinition } from './types';
 
 // The settings section of a community pack pull request: friendly names, and on an edit only what changed.
@@ -18,9 +19,7 @@ function oneLine(value: string): string {
   return text.length > VALUE_LENGTH ? `${text.slice(0, VALUE_LENGTH)}…` : text;
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/@/g, '&#64;');
-}
+const escapeHtml = (value: string) => escapeMarkup(value).replace(/@/g, '&#64;');
 
 /** Each configured value as `Name › Child: value`, keyed by definition ids so two versions compare like with like. */
 export function settingLines(policy: ReviewPolicy, definitions: Map<string, SettingDefinition>): Map<string, string> {
