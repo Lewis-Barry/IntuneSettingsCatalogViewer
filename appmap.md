@@ -286,7 +286,7 @@ The standalone server is under `mcp/` and must not be treated as a Next.js route
 - `mcp/source.ts` — GitHub raw data fetching, ETag revalidation, stale fallback
 - `mcp/data.ts` — loaders and in-memory indexes
 - `mcp/format.ts` — shared MCP output formatting
-- `mcp/tools/*.ts` — read-only MCP tools (`packs.ts`: list/get/combine policy packs, Microsoft and community)
+- `mcp/tools/*.ts` — read-only MCP tools (`packs.ts`: list/get/combine policy packs; `create-policy.ts`: generate unassigned Intune Management policy JSON from explicit catalog values for custom packs)
 - `scripts/mcp-coverage-check.ts` — maps every site page to its MCP tools or a reason it has none; `npm run check-mcp-coverage`
 - `mcp/check.ts` — MCP self-check
 - `mcp/dist/server.js` — bundled npm entry

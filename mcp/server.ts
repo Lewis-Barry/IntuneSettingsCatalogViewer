@@ -7,8 +7,9 @@ import * as baselines from './tools/baselines.ts';
 import * as oib from './tools/oib.ts';
 import * as extras from './tools/extras.ts';
 import * as packs from './tools/packs.ts';
+import * as createPolicy from './tools/create-policy.ts';
 import pkg from './package.json' with { type: 'json' };
 
 const server = new McpServer({ name: 'intune-settings-catalog-viewer', title: 'Intune Settings Catalog Viewer', version: pkg.version });
-for (const m of [settings, changelog, baselines, oib, extras, packs]) m.register(server);
+for (const m of [settings, changelog, baselines, oib, extras, packs, createPolicy]) m.register(server);
 await server.connect(new StdioServerTransport());

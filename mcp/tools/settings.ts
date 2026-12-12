@@ -14,6 +14,18 @@ import type { BaselineSetting } from '../../src/lib/baseline-types.ts';
 // getCspPath joins baseUri + '/' + offsetUri, and offsetUri already starts with '/'.
 const cspPath = (s: SettingDefinition) => getCspPath(s).replace(/(?<!^\.)\/{2,}/g, '/');
 
+/** Nearby CSP nodes are leads for investigation, not necessarily dependencies. */
+export function relatedSettings(setting: SettingDefinition, all: Iterable<SettingDefinition>): SettingDefinition[] {
+  if (!setting.baseUri || !setting.offsetUri || setting.offsetUri.replace(/^\/+/, '').split('/').length < 2) return [];
+  const path = cspPath(setting).replace(/\/+$/, '');
+  const parent = path.slice(0, path.lastIndexOf('/')).toLowerCase();
+  return [...all].filter((other) => {
+    if (other.id === setting.id || !other.baseUri || !other.offsetUri) return false;
+    const otherPath = cspPath(other).replace(/\/+$/, '');
+    return otherPath.slice(0, otherPath.lastIndexOf('/')).toLowerCase() === parent;
+  }).sort((a, b) => label(a).localeCompare(label(b)));
+}
+
 export async function searchSettings(args: { query: string; platform?: string; scope?: 'device' | 'user'; limit?: number }) {
   const { all } = await settingIndex();
   // Collapse repeated slashes like cspPath does, so pasted OMA-URIs still match.
@@ -123,11 +135,27 @@ export async function getSettingDetail(args: { id?: string; name?: string }): Pr
   );
 
   const parents = (s.dependentOn ?? []).map((d) => byId.get(d.parentSettingId)).filter((p): p is SettingDefinition => !!p);
-  if (parents.length) out.push('', '## Parent', ...parents.map((p) => `- ${label(p)} — \`${p.id}\``));
+  if (parents.length) {
+    const unique = [...new Map(parents.map((parent) => [parent.id, parent])).values()];
+    out.push('', '## Parent', ...unique.map((parent) => {
+      const options = parent.options?.filter((option) =>
+        s.dependentOn?.some((dependency) => dependency.parentSettingId === parent.id && dependency.dependentOn === option.itemId) &&
+        option.dependedOnBy?.some((child) => child.dependedOnBy === s.id)) ?? [];
+      return `- ${label(parent)} — \`${parent.id}\`${options.length ? ` · Available under: ${options.map((option) => `${oneLine(option.displayName, 200)} (\`${option.itemId}\`)`).join(', ')}` : ''}`;
+    }));
+  }
   const kids = children.get(s.id) ?? [];
   if (kids.length) {
     const { shown, more } = capped(kids, 30);
     out.push('', '## Child settings', ...shown.map((k) => `- ${label(k)} — \`${k.id}\``), moreNote(more));
+  }
+  const related = relatedSettings(s, all);
+  if (related.length) {
+    const { shown, more } = capped(related, 15);
+    out.push('', '## Nearby CSP settings',
+      'These share a CSP path, but are not necessarily prerequisites. Check their details and Microsoft documentation when assessing what the requested behavior needs.',
+      ...shown.map((item) => `- ${label(item)} — \`${item.id}\`${item.description ? ` — ${oneLine(item.description, 400)}` : ''}${fmtDefault(item) ? ` · Default: ${oneLine(fmtDefault(item), 120)}` : ''}`),
+      moreNote(more));
   }
   if (s.infoUrls?.length) out.push('', '## Learn more', ...s.infoUrls.map((u) => `- ${u}`));
 
@@ -170,7 +198,7 @@ export function register(server: McpServer): void {
 
   server.registerTool('get_setting', {
     title: 'Get Intune setting details',
-    description: 'Full details for one Intune Settings Catalog setting: description, default value/option, all options, value constraints, CSP/OMA-URI path, platform, Windows SKUs, OS versions, parent/child settings, and which Microsoft security baselines and OpenIntuneBaseline (OIB) policies configure it and to what value. Pass the setting id (from search_settings) or its exact display name.',
+    description: 'Full details for one Intune Settings Catalog setting: description, default value/option, all options, value constraints, CSP/OMA-URI path, platform, Windows SKUs, OS versions, parent/child and nearby CSP settings, documentation links, and baseline recommendations. Nearby settings are leads, not confirmed dependencies. Pass the setting id (from search_settings) or its exact display name.',
     inputSchema: {
       id: z.string().trim().optional().describe('Setting definition id'),
       name: z.string().trim().optional().describe('Exact display name, if the id is unknown'),
@@ -218,6 +246,11 @@ export async function selfCheck(): Promise<void> {
   }
   const maps = await searchSettings({ query: 'EnableOfflineMapsAutoUpdate' });
   assert.match(await searchMarkdown(maps.items), /Default: Not configured\. User's choice\. \(65535\)/, 'search lists the numeric default');
+  const child = 'user_vendor_msft_policy_config_access16v2~policy~l_microsoftofficeaccess~l_applicationsettings~l_security~l_cryptography_l_setcngpasswordspincount_l_setcngpasswordspincountspinid';
+  assert.match((await getSettingDetail({ id: child })).markdown, /Available under: Enabled \(`/);
+  const refresh = (await getSettingDetail({ id: 'device_vendor_msft_dmclient_provider_{providerid}_configrefresh_cadence' })).markdown;
+  assert.match(refresh, /## Nearby CSP settings/);
+  assert.match(refresh, /Config refresh.*configrefresh_enabled.*periodic settings refresh/);
   assert.equal((await getSettingDetail({ name: 'Value' })).kind, 'ambiguous');
   assert.ok((await listCategories({})).length > 5);
 }

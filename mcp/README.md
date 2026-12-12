@@ -9,6 +9,7 @@ Claude Desktop, VS Code, Codex, Cursor, …) answer questions about the data beh
 - *"What changed between Windows security baseline 24H2 and 25H2?"*
 - *"Is this setting Enterprise-only? Does it work on AVD multi-session?"*
 - *"Which settings conflict if I combine the Windows 25H2 baseline pack with the Windows 365 pack?"*
+- *"Create an Intune Management policy JSON to enable Config Refresh every 60 minutes."*
 
 It reads the data files straight from this repo on GitHub (settings, changelog, baselines and baseline packs refresh daily at 06:00 UTC; OIB, compliance data and community packs when the site updates them; the community pack list comes from one GitHub API call) and
 keeps them in memory for the session. No credentials, no tenant access, nothing written to disk.
@@ -75,6 +76,9 @@ seconds; after that answers are instant.
 | `list_policy_packs` | Microsoft baseline packs and community packs, with versions and pack ids |
 | `get_policy_pack` | One pack: policies, exceptions, download link, settings and configured values |
 | `combine_policy_packs` | Which settings conflict or repeat when you deploy several packs together |
+| `create_settings_policy` | Generate an unassigned Intune Management policy JSON from explicit setting values; repeat for a custom pack |
+
+The assistant searches the catalog, checks related settings and descriptions, and can consult linked Microsoft documentation where its client supports it. Nearby settings are leads, not confirmed dependencies; the assistant should suggest what the requested outcome needs and ask about missing choices. When a child requires a parent choice, the MCP includes it if exactly one option supports the requested children, and reports the choice; if several options work, the assistant must ask which to use. It can save the returned JSON if the client supports file creation; the MCP itself never writes files or creates a ZIP. Supports single-value choice, text and integer settings, including nested groups; collections, secrets, tenant references and template policies are not supported. Review and pilot policies before deployment.
 
 ## Configuration
 

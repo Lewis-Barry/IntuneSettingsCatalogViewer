@@ -23,6 +23,7 @@ const EXAMPLES = [
   'What changed between the Windows security baseline 24H2 and 25H2?',
   'Is this setting Enterprise-only, and does it work on AVD multi-session?',
   'Which settings conflict if I combine the Windows 25H2 baseline pack with the Windows 365 pack?',
+  'Create a custom Intune policy pack that enables Config Refresh every 60 minutes.',
 ];
 
 const code = 'px-1 py-0.5 rounded bg-fluent-bg-alt dark:bg-[#2c2c2e] font-mono text-fluent-sm text-fluent-text';
@@ -235,6 +236,14 @@ export default function McpInstallGuide() {
         <Panel title="What it covers">
           <p className="text-fluent-sm text-fluent-text-secondary">
             Setting details and defaults, CSP paths, Windows edition support, the changelog and its summaries, Microsoft security baselines and version comparisons, OpenIntuneBaseline policies, classic compliance settings, and policy packs (Microsoft and community, including conflicts when you combine them). Settings, the changelog and baselines refresh daily.
+          </p>
+        </Panel>
+        <Panel title="Create a custom policy pack">
+          <p className="text-fluent-sm text-fluent-text-secondary">
+            Describe the settings and values you want. Your assistant can check related catalog settings and Microsoft documentation for what your request needs, then generate an unassigned Intune Management policy as JSON. It asks about missing choices. Required parent choices are included when the catalog identifies exactly one compatible option. Repeat for each policy in your pack.
+          </p>
+          <p className="mt-2 text-fluent-sm text-fluent-text-secondary">
+            Save each JSON response with your assistant if it supports file creation; the MCP does not write files or create ZIPs. Single-value choices, text and integers are supported, but collections, secrets, tenant references and template policies are not. Review and pilot before deployment.
           </p>
         </Panel>
         <Panel step={3} title="Try asking">
