@@ -28,6 +28,50 @@ test('download the selected baseline pack version', async ({ page }) => {
   expect(Object.keys(contents).every((name) => !name.includes('/'))).toBe(true);
 });
 
+test('community pack discussion opens the existing pack-wide issue', async ({ page }) => {
+  await page.route('https://api.github.com/search/issues?*', async (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get('q')).toContain('"Community pack: administrator-protection"');
+    await route.fulfill({ json: { incomplete_results: false, total_count: 2, items: [
+      { title: 'Community pack: administrator-protection', number: 12, state: 'closed' },
+      { title: 'Community pack: administrator-protection', number: 13, state: 'open' },
+    ] } });
+  });
+  await page.route('https://github.com/Lewis-Barry/IntuneSettingsCatalogViewer/issues/13', (route) => route.fulfill({ body: 'Discussion' }));
+  await page.goto('/policy-packs/community/administrator-protection/1.0/');
+  await page.getByRole('button', { name: 'Discuss this' }).click();
+  await expect(page).toHaveURL('https://github.com/Lewis-Barry/IntuneSettingsCatalogViewer/issues/13');
+});
+
+test('community pack discussion prefills a new issue when none exists', async ({ page }) => {
+  await page.route('https://api.github.com/search/issues?*', (route) => route.fulfill({ json: { incomplete_results: false, total_count: 0, items: [] } }));
+  await page.route('https://github.com/Lewis-Barry/IntuneSettingsCatalogViewer/issues/new?*', (route) => route.fulfill({ body: 'New issue' }));
+  await page.goto('/policy-packs/community/administrator-protection/1.0/');
+  await page.getByRole('button', { name: 'Discuss this' }).click();
+  await expect(page).toHaveURL(/github\.com\/Lewis-Barry\/IntuneSettingsCatalogViewer\/issues\/new\?/);
+  const url = new URL(page.url());
+  expect(url.searchParams.get('title')).toBe('Community pack: administrator-protection');
+  expect(url.searchParams.get('body')).toContain('Pack version: 1.0');
+  expect(url.searchParams.get('body')).toContain('https://intunesettings.app/policy-packs/community/administrator-protection/1.0/');
+  expect(url.searchParams.get('body')).toContain('What would you like to discuss?');
+});
+
+test('community pack discussion reports GitHub lookup failures and allows retry', async ({ page }) => {
+  let attempts = 0;
+  await page.route('https://api.github.com/search/issues?*', (route) => {
+    attempts++;
+    return route.fulfill(attempts === 1
+      ? { status: 403, body: 'Rate limited' }
+      : { json: { incomplete_results: true, total_count: 0, items: [] } });
+  });
+  await page.goto('/policy-packs/community/administrator-protection/1.0/');
+  await page.getByRole('button', { name: 'Discuss this' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not check GitHub' })).toBeVisible();
+  await page.getByRole('button', { name: 'Discuss this' }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Could not check GitHub' })).toBeVisible();
+  expect(attempts).toBe(2);
+});
+
 test('community pack drafts require explicit license acceptance', async ({ page }) => {
   await page.goto('/policy-packs/community/');
   await page.getByRole('link', { name: 'Add community baseline' }).first().click();

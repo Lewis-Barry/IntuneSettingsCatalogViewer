@@ -10,6 +10,7 @@ import { loadCommunityPacks } from '@/lib/community-data';
 import { COMMUNITY_PLATFORMS, communityDirectory, editorHref, validatePack } from '@/lib/community-pack';
 import { WINDOWS_UPDATE_POLICY_TYPES } from '@/lib/windows-update-policy';
 import { AuthorLine } from '@/components/CommunityPackGrid';
+import CommunityPackDiscussion from '@/components/CommunityPackDiscussion';
 import PackVersionSelect from '@/components/PackVersionSelect';
 import PolicySettingTree from '@/components/PolicySettingTree';
 
@@ -96,6 +97,7 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
           <span className="inline-flex min-h-10 items-center text-sm text-fluent-text-secondary">Only the latest version can be edited.</span>
         )}
         <Link href={editorHref('from', pack.id, manifest.version)} className="inline-flex min-h-10 items-center rounded-md border border-fluent-border px-4 py-2 text-sm font-semibold text-fluent-text hover:bg-fluent-bg-alt">Create new version from this</Link>
+        <CommunityPackDiscussion id={pack.id} title={manifest.title} version={manifest.version} />
       </div>
       {drift.length > 0 && (
         <div className="mt-6 rounded-lg border border-amber-500/50 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
