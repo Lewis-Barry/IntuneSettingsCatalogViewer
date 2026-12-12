@@ -1,0 +1,91 @@
+{
+  "id": "cyber-essentials-windows",
+  "version": "16.4",
+  "title": "Cyber Essentials - Windows",
+  "edition": "Danzell",
+  "description": "This is an interpretation of what's required to pass CE on Windows. It assumes you want to use Intune for Windows Update Management and that MDE is your primary AV solution.",
+  "references": [
+    "https://iasme.co.uk/cyber-essentials/preview-the-self-assessment-questions-for-cyber-essentials/"
+  ],
+  "notes": "This assumes your environment is using Business Premium since that gets you Intune and MS Defender for Business. This does not cover the entire M365 tenant. Only Intune for Windows.",
+  "schemaVersion": 1,
+  "license": "GPL-3.0-only",
+  "authors": [
+    {
+      "login": "Lewis-Barry",
+      "id": 41471929
+    }
+  ],
+  "contributors": [],
+  "createdAt": "2026-12-12T14:22:10.383Z",
+  "updatedAt": "2026-12-12T14:22:10.383Z",
+  "platforms": [
+    "windows10"
+  ],
+  "policies": [
+    {
+      "file": "01-ce-win-d-02-secure-configuration.json",
+      "name": "CE - Win - D - 02 - Secure Configuration",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 5
+    },
+    {
+      "file": "02-ce-win-d-04-user-access-control.json",
+      "name": "CE - Win - D - 04 - User Access Control",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 9
+    },
+    {
+      "file": "03-ce-win-d-05-malware-protection.json",
+      "name": "CE - Win - D - 05 - Malware Protection",
+      "platforms": "windows10",
+      "technologies": "mdm,microsoftSense,configManager",
+      "settingCount": 31
+    },
+    {
+      "file": "04-ce-win-d-01-firewall.json",
+      "name": "CE - Win - D - 01 - Firewall",
+      "platforms": "windows10",
+      "technologies": "mdm,microsoftSense,configManager",
+      "settingCount": 31
+    },
+    {
+      "file": "05-ce-win-d-06-mde-onboarding.json",
+      "name": "CE - Win - D - 06 - MDE Onboarding",
+      "platforms": "windows10",
+      "technologies": "mdm,microsoftSense,configManager",
+      "settingCount": 3
+    },
+    {
+      "file": "06-ce-win-d-07-microsoft-edge-updates.json",
+      "name": "CE - Win - D - 07 - Microsoft Edge Updates",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 20
+    },
+    {
+      "file": "07-ce-win-d-08-microsoft-store-updates.json",
+      "name": "CE - Win - D - 08 - Microsoft Store Updates",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 1
+    },
+    {
+      "file": "08-ce-win-d-03-windows-update-for-business.json",
+      "name": "CE - Win - D - 03 - Windows Update for Business",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 0,
+      "kind": "windowsUpdate"
+    },
+    {
+      "file": "09-ce-win-d-03a-windows-update-intune-source.json",
+      "name": "CE - Win - D - 03A- Windows Update - Intune Source",
+      "platforms": "windows10",
+      "technologies": "mdm",
+      "settingCount": 1
+    }
+  ]
+}
