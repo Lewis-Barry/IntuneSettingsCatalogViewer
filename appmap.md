@@ -238,7 +238,7 @@ Data boundaries:
 - `public/pro-exclusive.json`, `public/avd-multisession.json`, `public/windows-server.json`: compatibility reports
 - `public/baselines/*`: Microsoft baseline index/shards
 - `baseline-packs/`: generated importable baseline policy folders, markdown manifests and machine-readable reports
-- `data/baseline-pack-groups.json`: stable setting-to-topic mappings used when regenerating baseline packs
+- `data/baseline-pack-groups.json`: stable setting-to-topic mappings used when regenerating baseline packs and suggesting MCP policy groups
 - `public/oib-data.json`, `public/oib-versions/*`: OIB current and versioned snapshots
 - `public/changelog-days/*.json`: per-day Settings Catalog changelog shards
 
@@ -290,7 +290,7 @@ The standalone server is under `mcp/` and must not be treated as a Next.js route
 - `mcp/data.ts` — loaders and in-memory indexes
 - `data/endpoint-security-templates.json` — committed Endpoint Security profile metadata and setting templates, refreshed from Graph for MCP policy generation
 - `mcp/format.ts` — shared MCP output formatting
-- `mcp/tools/*.ts` — read-only MCP tools (`packs.ts`: list/get/combine policy packs; `create-policy.ts`: generate unassigned Intune Management policy JSON from explicit catalog values for custom packs)
+- `mcp/tools/*.ts` — read-only MCP tools (`packs.ts`: list/get/combine policy packs; `policy-groups.ts`: baseline topic and compatibility hints for grouping custom policies; `create-policy.ts`: generate unassigned Intune Management policy JSON from explicit catalog values)
 - `scripts/mcp-coverage-check.ts` — maps every site page to its MCP tools or a reason it has none; `npm run check-mcp-coverage`
 - `mcp/check.ts` — MCP self-check
 - `mcp/dist/server.js` — bundled npm entry

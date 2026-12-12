@@ -7,6 +7,7 @@ import type { BaselineIndex, BaselineShard } from '../src/lib/baseline-types.ts'
 import type { OIBOutput } from '../src/lib/oib-types.ts';
 import type { OIBVersionIndex, OIBVersionShard } from '../src/lib/oib-changelog-types.ts';
 import type { ComplianceTemplatesFile } from '../src/lib/compliance-types.ts';
+import { z } from 'zod';
 import { ManifestSchema, PolicyFileSchema, type CommunityManifest, type CommunityPolicy } from '../src/lib/community-pack.ts';
 import type { endpointSnapshot } from '../scripts/generate-endpoint-templates.ts';
 
@@ -44,6 +45,23 @@ export async function categoryById() {
   return memoOn(cats, 'byId', () => new Map(cats.map((c) => [c.id, c])));
 }
 export const lastUpdated = () => source.json<{ date: string }>('data/last-updated.json');
+export async function baselineGroupTopics() {
+  const raw = await source.json<object>('data/baseline-pack-groups.json');
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid baseline policy grouping data.');
+  return memoOn(raw, 'topics', () => {
+    const groups = z.record(z.string(), z.record(z.string(), z.string().min(1))).parse(raw);
+    const topics = new Map<string, Set<string>>();
+    for (const assignments of Object.values(groups)) {
+      for (const [id, topic] of Object.entries(assignments)) {
+        const existing = topics.get(id) ?? new Set<string>();
+        existing.add(topic);
+        topics.set(id, existing);
+      }
+    }
+    if (!topics.size) throw new Error('Baseline policy grouping data is empty.');
+    return topics;
+  });
+}
 export async function endpointTemplates(): Promise<ReturnType<typeof endpointSnapshot>['templates']> {
   const data = await source.json<ReturnType<typeof endpointSnapshot>>('data/endpoint-security-templates.json');
   if (!Array.isArray(data.templates) || !data.templates.length) throw new Error('Endpoint Security template metadata is empty or invalid.');

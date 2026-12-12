@@ -240,7 +240,7 @@ export default function McpInstallGuide() {
         </Panel>
         <Panel title="Create a custom policy pack">
           <p className="text-fluent-sm text-fluent-text-secondary">
-            Describe the settings and values you want. Your assistant can check related catalog settings and Microsoft documentation for what your request needs, then generate an unassigned Intune Management policy as JSON. It asks about missing choices. Required parent choices are included when the catalog identifies exactly one compatible option. Compatible Endpoint Security templates are preferred; settings requiring different templates or policy types need separate policies.
+            Describe the settings and values you want. Your assistant can check related catalog settings and Microsoft documentation for what your request needs, then generate unassigned Intune Management policies as JSON. For larger requests, it can use Microsoft baseline pack topic hints to group related settings into policies and report controls it cannot map. It asks about missing choices. Required parent choices are included when the catalog identifies exactly one compatible option. Compatible Endpoint Security templates are preferred; settings requiring different templates or policy types need separate policies.
           </p>
           <p className="mt-2 text-fluent-sm text-fluent-text-secondary">
             Save each JSON response with your assistant if it supports file creation; the MCP does not write files or create ZIPs. Single-value choices, text and integers are supported, but collections, secrets and tenant references are not. Review and pilot before deployment.
