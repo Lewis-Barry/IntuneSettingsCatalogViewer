@@ -1,21 +1,23 @@
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { settingIndex } from '../data.ts';
+import { endpointTemplates, settingIndex } from '../data.ts';
 import { errorReply, fmtDefault, label, oneLine, readOnly } from '../format.ts';
 import { relatedSettings } from './settings.ts';
 import {
-  INSTANCE, createInstanceWithRequiredChild, deploymentKind, instanceChildren, isCompatible, isIntegerDefinition, optionChildIds, parseImportedPolicy,
+  INSTANCE, createInstanceWithRequiredChild, instanceChildren, isCompatible, isIntegerDefinition, isKnownTechnologies, optionChildIds, parseImportedPolicy,
   requiredIds, validatePolicy,
 } from '../../src/lib/community-pack.ts';
 import { COMMUNITY_PLATFORM_IDS, COMMUNITY_TECHNOLOGIES, type CommunityPlatform } from '../../src/lib/community-constants.ts';
 import { SettingInstanceSchema, type SettingInstance } from '../../src/lib/export-schemas.ts';
 import { hasUsage, type SettingDefinition } from '../../src/lib/types.ts';
+import { endpointInstance } from '../../src/lib/endpoint-template.ts';
 
 type Selection = { id: string; value: string | number };
 type Input = { name: string; description?: string; platform: CommunityPlatform; settings: Selection[] };
+type EndpointTemplates = Awaited<ReturnType<typeof endpointTemplates>>;
 
-export function createPolicy(input: Input, byId: Map<string, SettingDefinition>) {
+export function createPolicy(input: Input, byId: Map<string, SettingDefinition>, templates: EndpointTemplates) {
   const lookup = (id: string) => byId.get(id);
   const selected = new Map<string, string | number>();
   for (const { id, value } of input.settings) {
@@ -24,10 +26,6 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>)
     if (!definition) throw new Error(`Setting ${id} was not found in the catalog.`);
     if (!hasUsage(definition.settingUsage, 'configuration')) throw new Error(`${id} is not a configuration setting.`);
     if (!isCompatible(definition, input.platform)) throw new Error(`${id} is not available for ${input.platform}.`);
-    if (deploymentKind(definition) !== 'Device configuration') throw new Error(`${id} requires a different policy type, which is not supported.`);
-    if (definition.visibility && !definition.visibility.split(',').map((flag) => flag.trim()).includes('settingsCatalog')) {
-      throw new Error(`${id} is not available in the Settings Catalog.`);
-    }
     if (definition['@odata.type'] !== '#microsoft.graph.deviceManagementConfigurationChoiceSettingDefinition' &&
         definition['@odata.type'] !== '#microsoft.graph.deviceManagementConfigurationSimpleSettingDefinition') {
       throw new Error(`${id} is not a supported single-value choice or simple setting.`);
@@ -154,7 +152,7 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>)
   const supported = definitions.map((definition) => (definition.applicability?.technologies ?? '').split(',').map((flag) => flag.trim()));
   const technology = COMMUNITY_TECHNOLOGIES.find((item) => supported.every((flags) => flags.includes(item)));
   if (!technology) throw new Error('These settings do not share a supported deployment technology; use separate policies.');
-  const policy = {
+  const policy: { name: string; description: string; platforms: CommunityPlatform; technologies: string; settings: Array<{ settingInstance: SettingInstance }> } = {
     name: input.name.trim(), description: input.description?.trim() ?? '', platforms: input.platform,
     technologies: technology, settings: [...roots.values()].map((settingInstance) => ({ settingInstance })),
   };
@@ -163,6 +161,70 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>)
   const issues = validatePolicy(policy, lookup);
   const errors = issues.filter((issue) => issue.level === 'error');
   if (errors.length) throw new Error(errors.map((issue) => `${issue.settingId ?? 'Policy'}: ${issue.message}`).join('\n'));
+
+  const platformTemplates = templates.filter(({ template }) => template.platforms.split(',').map((flag) => flag.trim()).includes(input.platform));
+  const matches = policy.settings.map(({ settingInstance }) => platformTemplates.filter(({ settingTemplates }) =>
+    settingTemplates.some((target) => target.settingInstanceTemplate.settingDefinitionId === settingInstance.settingDefinitionId)));
+  for (const id of selected.keys()) {
+    const rootId = lookup(id)?.rootDefinitionId || id;
+    if (rootId === id) continue;
+    const rootIndex = policy.settings.findIndex(({ settingInstance }) => settingInstance.settingDefinitionId === rootId);
+    if (rootIndex >= 0 && !matches[rootIndex].length && platformTemplates.some(({ settingTemplates }) =>
+      settingTemplates.some((target) => target.settingInstanceTemplate.settingDefinitionId === id))) {
+      throw new Error(`${id} is available in Endpoint Security, but its catalog parent cannot be converted to that template safely.`);
+    }
+  }
+  const isUsable = ({ template, settingTemplates }: EndpointTemplates[number]) =>
+    template.allowUnmanagedSettings === false && !/preview/i.test(template.displayName) &&
+    isKnownTechnologies(template.technologies) &&
+    template.technologies.split(',').some((technology) => supported.every((flags) => flags.includes(technology.trim()))) &&
+    settingTemplates.every(({ settingInstanceTemplate }) => settingInstanceTemplate.isRequired !== true);
+  const eligible = matches.map((profiles, index) => profiles.filter((profile) => {
+    if (!isUsable(profile)) return false;
+    const target = profile.settingTemplates.find((item) => item.settingInstanceTemplate.settingDefinitionId === policy.settings[index].settingInstance.settingDefinitionId)!;
+    return !!endpointInstance(policy.settings[index].settingInstance, target);
+  }));
+  for (const [index, profiles] of matches.entries()) {
+    if (profiles.length && !eligible[index].length) {
+      throw new Error(`${policy.settings[index].settingInstance.settingDefinitionId} exists in Endpoint Security, but no available template safely supports the requested value. Cannot generate this policy.`);
+    }
+  }
+  if (eligible.some((profiles) => profiles.length) && eligible.some((profiles) => !profiles.length)) {
+    const types = eligible.map((profiles, index) => `${policy.settings[index].settingInstance.settingDefinitionId}: ${profiles.length ? profiles.map(({ template }) => template.displayName).join(', ') : 'Settings Catalog'}`);
+    throw new Error(`Endpoint Security and Settings Catalog settings need separate policies. Generate one policy for each type:\n${types.join('\n')}`);
+  }
+  let output: typeof policy & { templateReference?: { templateId: string; templateFamily: string; templateDisplayName: string; templateDisplayVersion: string | null } } = policy;
+  if (eligible[0].length) {
+    const common = eligible[0].filter((profile) => eligible.every((profiles) => profiles.some(({ template }) => template.id === profile.template.id)));
+    if (!common.length) {
+      const options = eligible.map((profiles, index) => `${policy.settings[index].settingInstance.settingDefinitionId}: ${profiles.map(({ template }) => template.displayName).join(', ')}`);
+      throw new Error(`These settings require separate Endpoint Security templates. Generate separate policies:\n${options.join('\n')}`);
+    }
+    const profile = common.sort((a, b) =>
+      Number(b.template.technologies.split(',').includes('mdm')) - Number(a.template.technologies.split(',').includes('mdm')) ||
+      a.template.id.localeCompare(b.template.id))[0];
+    output = {
+      ...policy,
+      technologies: profile.template.technologies,
+      templateReference: {
+        templateId: profile.template.id, templateFamily: profile.template.templateFamily,
+        templateDisplayName: profile.template.displayName, templateDisplayVersion: profile.template.displayVersion,
+      },
+      settings: policy.settings.map(({ settingInstance }) => {
+        const target = profile.settingTemplates.find((item) => item.settingInstanceTemplate.settingDefinitionId === settingInstance.settingDefinitionId)!;
+        const converted = endpointInstance(settingInstance, target);
+        if (!converted) throw new Error(`Endpoint Security conversion failed for ${settingInstance.settingDefinitionId}.`);
+        return { settingInstance: SettingInstanceSchema.parse(converted) };
+      }),
+    };
+  } else {
+    for (const { settingInstance } of policy.settings) {
+      const definition = lookup(settingInstance.settingDefinitionId)!;
+      if (definition.visibility && !definition.visibility.split(',').map((flag) => flag.trim()).includes('settingsCatalog')) {
+        throw new Error(`${definition.id} is not available in the Settings Catalog and no compatible Endpoint Security template was found.`);
+      }
+    }
+  }
   const nearby = new Map<string, SettingDefinition>();
   for (const id of selected.keys()) {
     for (const setting of relatedSettings(lookup(id)!, byId.values())) {
@@ -172,7 +234,7 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>)
     }
   }
   return {
-    policy,
+    policy: output,
     nearby: [...nearby.values()],
     warnings: [
       ...[...inferred].map(([id, value]) => `Required parent ${lookup(id)?.displayName || id}: ${lookup(id)?.options?.find((option) => option.itemId === value)?.displayName || value} (\`${value}\`).`),
@@ -184,7 +246,7 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>)
 export function register(server: McpServer): void {
   server.registerTool('create_settings_policy', {
     title: 'Create a Settings Catalog policy JSON',
-    description: 'Generate one unassigned Intune Management import policy as JSON for a custom policy pack. Before calling, search for settings, inspect their descriptions, defaults, nearby CSP settings and parent options via get_setting, and consult linked Microsoft documentation when needed and available. Identify and suggest additional settings needed for the requested outcome, including related settings that are not formal catalog dependencies; distinguish evidence from uncertainty and ask the user about unspecified choices. Do not guess or silently include unrelated settings. Automatically includes a formal parent choice only when exactly one catalog option supports the requested children; reports it. After calling, review any nearby settings returned as possible leads and revise the policy if needed before saving it. Use exact setting and option ids. Call once per policy and save each returned JSON using the client. Supports single-value choice, text and integer settings, including group or choice ancestors; collections, secrets, tenant references and template policies are not supported. Review and pilot before deployment.',
+    description: 'Generate one unassigned Intune Management import policy as JSON for a custom policy pack. Prefers a compatible Endpoint Security template and rejects incompatible policy types or templates: call again separately for each policy when instructed. Before calling, search for settings, inspect descriptions, defaults, nearby CSP settings and parent options via get_setting, and consult linked Microsoft documentation when needed and available. Suggest additional settings needed for the requested outcome; distinguish evidence from uncertainty and ask about unspecified choices. Automatically includes a formal parent choice only when exactly one catalog option supports the requested children; reports it. Review nearby settings returned as possible leads and revise if needed. Use exact setting and option ids; save each returned JSON using the client. Supports single-value choice, text and integer settings, including group or choice ancestors; collections, secrets and tenant references are not supported. Review and pilot before deployment.',
     inputSchema: {
       name: z.string().trim().min(1).max(200).describe('Policy name'),
       description: z.string().max(2000).optional(),
@@ -197,12 +259,12 @@ export function register(server: McpServer): void {
     annotations: readOnly,
   }, async (args) => {
     try {
-      const { byId } = await settingIndex();
-      const { policy, warnings, nearby } = createPolicy(args, byId);
+      const [{ byId }, templates] = await Promise.all([settingIndex(), endpointTemplates()]);
+      const { policy, warnings, nearby } = createPolicy(args, byId, templates);
       const leads = nearby.slice(0, 15).map((setting) =>
         `- ${label(setting)} — \`${setting.id}\`${setting.description ? ` — ${oneLine(setting.description, 400)}` : ''}${fmtDefault(setting) ? ` · Default: ${oneLine(fmtDefault(setting), 120)}` : ''}`);
       return { content: [
-        { type: 'text' as const, text: `The following JSON is an unassigned Intune Management policy; review and pilot before deployment.${warnings.length ? `\nWarnings:\n${warnings.join('\n')}` : ''}${leads.length ? `\n\nNearby CSP settings to investigate before saving: these are possible leads, not confirmed prerequisites. Use get_setting and Microsoft documentation to determine whether the requested outcome needs any of them, suggest necessary additions, and regenerate if appropriate.\n${leads.join('\n')}${nearby.length > leads.length ? `\n...and ${nearby.length - leads.length} more nearby settings.` : ''}` : ''}` },
+        { type: 'text' as const, text: `The following JSON is an unassigned ${policy.templateReference ? `Endpoint Security ${policy.templateReference.templateDisplayName}` : 'Settings Catalog'} Intune Management policy; review and pilot before deployment.${warnings.length ? `\nWarnings:\n${warnings.join('\n')}` : ''}${leads.length ? `\n\nNearby CSP settings to investigate before saving: these are possible leads, not confirmed prerequisites. Use get_setting and Microsoft documentation to determine whether the requested outcome needs any of them, suggest necessary additions, and regenerate if appropriate.\n${leads.join('\n')}${nearby.length > leads.length ? `\n...and ${nearby.length - leads.length} more nearby settings.` : ''}` : ''}` },
         { type: 'text' as const, text: JSON.stringify(policy, null, 2) },
       ] };
     } catch (error) {
@@ -213,13 +275,14 @@ export function register(server: McpServer): void {
 
 export async function selfCheck(): Promise<void> {
   const { byId } = await settingIndex();
+  const templates: EndpointTemplates = [];
   const prefix = 'device_vendor_msft_dmclient_provider_{providerid}_configrefresh_';
   const enabled = `${prefix}enabled`;
   const cadence = `${prefix}cadence`;
   const input: Input = { name: 'Config refresh', platform: 'windows10', settings: [
     { id: enabled, value: `${enabled}_true` }, { id: cadence, value: 60 },
   ] };
-  const { policy } = createPolicy(input, byId);
+  const { policy } = createPolicy(input, byId, templates);
   assert.equal(parseImportedPolicy(policy, 'fallback').name, input.name);
   const root = policy.settings[0].settingInstance;
   assert.equal(root['@odata.type'], INSTANCE.groupCollection);
@@ -229,26 +292,26 @@ export async function selfCheck(): Promise<void> {
   const [choice, interval] = root.groupSettingCollectionValue[0].children;
   assert.ok(choice['@odata.type'] === INSTANCE.choice && choice.choiceSettingValue.value === `${enabled}_true`);
   assert.ok(interval['@odata.type'] === INSTANCE.simple && interval.simpleSettingValue.value === 60);
-  assert.throws(() => createPolicy({ ...input, settings: [{ id: cadence, value: 29 }] }, byId), /at least 30/);
-  const cadenceOnly = createPolicy({ ...input, settings: [{ id: cadence, value: 60 }] }, byId);
+  assert.throws(() => createPolicy({ ...input, settings: [{ id: cadence, value: 29 }] }, byId, templates), /at least 30/);
+  const cadenceOnly = createPolicy({ ...input, settings: [{ id: cadence, value: 60 }] }, byId, templates);
   assert.ok(cadenceOnly.nearby.some((setting) => setting.id === enabled), 'cadence suggests investigating the enablement setting');
-  assert.ok(!createPolicy(input, byId).nearby.some((setting) => setting.id === enabled), 'already included settings are not suggested');
-  assert.throws(() => createPolicy({ ...input, settings: [{ id: enabled, value: 'invalid' }] }, byId), /Invalid option/);
-  assert.throws(() => createPolicy({ ...input, platform: 'macOS' }, byId), /not available/);
-  assert.throws(() => createPolicy({ ...input, settings: [input.settings[0], input.settings[0]] }, byId), /more than once/);
-  assert.throws(() => createPolicy({ ...input, settings: [{ id: 'missing', value: 'x' }] }, byId), /not found/);
+  assert.ok(!createPolicy(input, byId, templates).nearby.some((setting) => setting.id === enabled), 'already included settings are not suggested');
+  assert.throws(() => createPolicy({ ...input, settings: [{ id: enabled, value: 'invalid' }] }, byId, templates), /Invalid option/);
+  assert.throws(() => createPolicy({ ...input, platform: 'macOS' }, byId, templates), /not available/);
+  assert.throws(() => createPolicy({ ...input, settings: [input.settings[0], input.settings[0]] }, byId, templates), /more than once/);
+  assert.throws(() => createPolicy({ ...input, settings: [{ id: 'missing', value: 'x' }] }, byId, templates), /not found/);
 
   const parent = 'user_vendor_msft_policy_config_access16v2~policy~l_microsoftofficeaccess~l_applicationsettings~l_security~l_cryptography_l_setcngpasswordspincount';
   const child = `${parent}_l_setcngpasswordspincountspinid`;
   const childInput: Input = { name: 'Password spin count', platform: 'windows10', settings: [{ id: child, value: 1000 }] };
-  const inferred = createPolicy(childInput, byId);
+  const inferred = createPolicy(childInput, byId, templates);
   const instance = inferred.policy.settings[0].settingInstance;
   assert.ok(instance['@odata.type'] === INSTANCE.choice && instance.choiceSettingValue.value === `${parent}_1`);
   assert.ok(instance['@odata.type'] === INSTANCE.choice && instance.choiceSettingValue.children[0].settingDefinitionId === child);
   assert.match(inferred.warnings.join('\n'), /Required parent.*Enabled/);
   const explicit = { id: parent, value: `${parent}_1` };
-  assert.deepEqual(createPolicy({ ...childInput, settings: [explicit, ...childInput.settings] }, byId).policy, inferred.policy);
-  assert.throws(() => createPolicy({ ...childInput, settings: [{ id: parent, value: `${parent}_0` }, ...childInput.settings] }, byId), /does not support/);
+  assert.deepEqual(createPolicy({ ...childInput, settings: [explicit, ...childInput.settings] }, byId, templates).policy, inferred.policy);
+  assert.throws(() => createPolicy({ ...childInput, settings: [{ id: parent, value: `${parent}_0` }, ...childInput.settings] }, byId, templates), /does not support/);
 
   const ambiguous = new Map(byId);
   const parentDef = byId.get(parent)!;
@@ -256,6 +319,6 @@ export async function selfCheck(): Promise<void> {
   const enabledOption = parentDef.options!.find((option) => option.itemId === `${parent}_1`)!;
   ambiguous.set(parent, { ...parentDef, options: [...parentDef.options!, { ...enabledOption, itemId: `${parent}_other`, displayName: 'Other' }] });
   ambiguous.set(child, { ...childDef, dependentOn: [...childDef.dependentOn!, { parentSettingId: parent, dependentOn: `${parent}_other` }] });
-  assert.throws(() => createPolicy(childInput, ambiguous), /Choose a parent option/);
-  assert.doesNotThrow(() => createPolicy({ ...childInput, settings: [explicit, ...childInput.settings] }, ambiguous));
+  assert.throws(() => createPolicy(childInput, ambiguous, templates), /Choose a parent option/);
+  assert.doesNotThrow(() => createPolicy({ ...childInput, settings: [explicit, ...childInput.settings] }, ambiguous, templates));
 }

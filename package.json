@@ -19,6 +19,7 @@
     "build-policy-pack-downloads": "tsx scripts/build-policy-pack-downloads.ts",
     "check-baseline-pack-sources": "tsx scripts/baseline-pack-sources-check.ts",
     "check-baseline-pack-convert": "tsx scripts/baseline-pack-convert-check.ts",
+    "check-endpoint-policy": "tsx mcp/endpoint-policy-check.ts",
     "check-baseline-pack-groups": "tsx scripts/baseline-pack-groups-check.ts",
     "check-baseline-pack": "tsx scripts/baseline-pack-check.ts",
     "check-policy-pack-combine": "tsx scripts/policy-pack-combine-check.ts",

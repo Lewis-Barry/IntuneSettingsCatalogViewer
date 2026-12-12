@@ -7,7 +7,7 @@ import ts from 'typescript';
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const scripts = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')).scripts;
 const checks = Object.fromEntries(Object.entries(scripts).flatMap(([name, command]) => {
-  const match = /^tsx ((?:scripts\/[^ ]+-check\.tsx?|community-submit\/worker-check\.ts))/.exec(command);
+  const match = /^tsx ((?:scripts\/[^ ]+-check\.tsx?|community-submit\/worker-check\.ts|mcp\/endpoint-policy-check\.ts))/.exec(command);
   return name.startsWith('check-') && match ? [[name, match[1]]] : [];
 }));
 const buildConfig = /^(next|postcss|tailwind)\.config\.|^(package(-lock)?\.json|tsconfig\.json)$/;

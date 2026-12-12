@@ -8,6 +8,7 @@ import type { OIBOutput } from '../src/lib/oib-types.ts';
 import type { OIBVersionIndex, OIBVersionShard } from '../src/lib/oib-changelog-types.ts';
 import type { ComplianceTemplatesFile } from '../src/lib/compliance-types.ts';
 import { ManifestSchema, PolicyFileSchema, type CommunityManifest, type CommunityPolicy } from '../src/lib/community-pack.ts';
+import type { endpointSnapshot } from '../scripts/generate-endpoint-templates.ts';
 
 const derived = new WeakMap<object, Map<string, unknown>>();
 function memoOn<T>(obj: object, key: string, build: () => T): T {
@@ -43,6 +44,11 @@ export async function categoryById() {
   return memoOn(cats, 'byId', () => new Map(cats.map((c) => [c.id, c])));
 }
 export const lastUpdated = () => source.json<{ date: string }>('data/last-updated.json');
+export async function endpointTemplates(): Promise<ReturnType<typeof endpointSnapshot>['templates']> {
+  const data = await source.json<ReturnType<typeof endpointSnapshot>>('data/endpoint-security-templates.json');
+  if (!Array.isArray(data.templates) || !data.templates.length) throw new Error('Endpoint Security template metadata is empty or invalid.');
+  return data.templates;
+}
 export const changelog = () => source.json<ChangelogEntry[]>('data/changelog.json');
 export const changelogSummaries = () => source.json<Record<string, ChangelogSummary>>('data/changelog-summaries.json');
 export const complianceTemplates = () => source.json<ComplianceTemplatesFile>('data/compliance-templates.json');

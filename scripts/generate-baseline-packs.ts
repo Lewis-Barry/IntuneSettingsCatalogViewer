@@ -5,7 +5,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { BaselineIndex } from '../src/lib/baseline-types';
-import { convertTemplate, endpointSetting } from './baseline-pack-convert';
+import { convertTemplate, endpointInstance } from './baseline-pack-convert';
 import './graph'; // Loads the same local environment file as the Graph fetchers.
 
 type Raw = Record<string, unknown>;
@@ -127,27 +127,6 @@ export function prepareCatalogInstance(source: unknown, family: string, definiti
     return { instance, omittedChild: idleReturn };
   }
   return { instance };
-}
-
-function choicesCovered(instance: Raw, definitions: Map<string, Definition>): boolean {
-  const def = definitions.get(String(instance.settingDefinitionId));
-  if (!def) return false;
-  const values = [instance.choiceSettingValue, ...((instance.choiceSettingCollectionValue as unknown[] | undefined) ?? [])];
-  for (const value of values) {
-    if (!value || typeof value !== 'object') continue;
-    const choice = value as Raw;
-    if (!def.options?.some((o) => o.itemId === choice.value)) return false;
-    if (!((choice.children as Raw[] | undefined) ?? []).every((child) => choicesCovered(child, definitions))) return false;
-  }
-  return ((instance.groupSettingCollectionValue as Raw[] | undefined) ?? [])
-    .every((group) => ((group.children as Raw[] | undefined) ?? []).every((child) => choicesCovered(child, definitions)));
-}
-
-function endpointInstance(instance: Raw, target: Raw): Raw | null {
-  if (!Array.isArray(target.settingDefinitions)) return null;
-  const definitions = new Map((target.settingDefinitions as Definition[]).map((d) => [d.id, d]));
-  if (!choicesCovered(instance, definitions)) return null;
-  return endpointSetting(instance, target.settingInstanceTemplate);
 }
 
 function familyLabel(name: string): string {

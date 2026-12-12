@@ -254,7 +254,10 @@ Data boundaries:
 | `scripts/fetch-oib-data.ts` | Fetch OIB current snapshot and version shards |
 | `scripts/fetch-baselines.ts` | Fetch Microsoft baseline templates into baseline index/shards |
 | `scripts/capture-baseline-pack-sources.ts` | Capture raw baseline and Endpoint Security Graph templates for granular pack development |
+| `scripts/generate-endpoint-templates.ts` | Save compact Endpoint Security template metadata from the captured Graph templates for MCP policy generation |
+| `mcp/endpoint-policy-check.ts` | Check Endpoint Security preference, template references and policy separation (`npm run check-endpoint-policy`) |
 | `scripts/baseline-pack-convert.ts` | Convert typed Graph baseline defaults into policy setting instances |
+| `src/lib/endpoint-template.ts` | Validate Endpoint Security profile compatibility and attach the target template references; shared by baseline pack and MCP generation |
 | `scripts/generate-baseline-packs.ts` | Generate policy packs grouped by category hierarchy and product, plus exception manifests; classify new settings with DeepSeek |
 | `scripts/build-policy-pack-downloads.ts` | Build policy-pack ZIPs, community pack shards/index, and the community editor definition catalog before dev/build |
 | `scripts/community-pack-check.ts` | Validate community pack manifests/policies against the Settings Catalog; `npm run check-community-packs`. With `BASE_SHA` set (pull requests) only the pack versions the PR touches must match the catalog; others only warn |
@@ -285,6 +288,7 @@ The standalone server is under `mcp/` and must not be treated as a Next.js route
 
 - `mcp/source.ts` — GitHub raw data fetching, ETag revalidation, stale fallback
 - `mcp/data.ts` — loaders and in-memory indexes
+- `data/endpoint-security-templates.json` — committed Endpoint Security profile metadata and setting templates, refreshed from Graph for MCP policy generation
 - `mcp/format.ts` — shared MCP output formatting
 - `mcp/tools/*.ts` — read-only MCP tools (`packs.ts`: list/get/combine policy packs; `create-policy.ts`: generate unassigned Intune Management policy JSON from explicit catalog values for custom packs)
 - `scripts/mcp-coverage-check.ts` — maps every site page to its MCP tools or a reason it has none; `npm run check-mcp-coverage`

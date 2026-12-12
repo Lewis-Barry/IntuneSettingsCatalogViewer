@@ -76,6 +76,9 @@ jobs:
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
         run: npm run capture-baseline-pack-sources -- "$RUNNER_TEMP/baseline-pack-sources.json"
 
+      - name: Generate Endpoint Security template metadata
+        run: npx tsx scripts/generate-endpoint-templates.ts "$RUNNER_TEMP/baseline-pack-sources.json"
+
       - name: Generate granular baseline packs
         env:
           DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
@@ -117,6 +120,7 @@ jobs:
           npm run check-baseline-diff
           npm run check-baseline-pack-sources
           npm run check-baseline-pack-convert
+          npm run check-endpoint-policy
           npm run check-baseline-pack-groups
           npm run check-baseline-pack -- "$RUNNER_TEMP/baseline-pack-sources.json"
           npm run check-usage-filter
@@ -142,6 +146,7 @@ jobs:
             data/last-updated.json \
             data/changelog.json \
             data/compliance-templates.json \
+            data/endpoint-security-templates.json \
             data/settings-previous.json \
             data/categories-previous.json \
             public/search-index.json \

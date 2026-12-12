@@ -15,12 +15,15 @@ test('recognizes the worker loaded as text and directly changed checks', () => {
   assert.ok(selectChecks(['src/lib/search.worker.ts']).checks.includes('check-search-worker'));
   assert.ok(selectChecks(['src/lib/policy-pack-combine.ts']).checks.includes('check-policy-pack-combine'));
   assert.deepEqual(selectChecks(['scripts/custom-baseline-check.ts']).checks, ['check-custom-baseline']);
+  assert.ok(selectChecks(['mcp/endpoint-policy-check.ts']).checks.includes('check-endpoint-policy'));
+  assert.ok(selectChecks(['mcp/tools/create-policy.ts']).checks.includes('check-endpoint-policy'));
+  assert.ok(selectChecks(['src/lib/endpoint-template.ts']).checks.includes('check-endpoint-policy'));
 });
 
 test('selects conservatively for data and build configuration', () => {
-  assert.equal(selectChecks(['data/settings.json']).checks.length, 20);
-  assert.equal(selectChecks(['package-lock.json']).checks.length, 20);
-  assert.equal(selectChecks(['tailwind.config.js']).checks.length, 20);
+  assert.equal(selectChecks(['data/settings.json']).checks.length, 21);
+  assert.equal(selectChecks(['package-lock.json']).checks.length, 21);
+  assert.equal(selectChecks(['tailwind.config.js']).checks.length, 21);
   assert.ok(selectChecks(['baseline-packs/index.json']).checks.includes('check-baseline-pack'));
   assert.equal(selectChecks(['baseline-packs/index.json']).site, true);
   assert.equal(selectChecks(['postcss.config.js']).site, true);
