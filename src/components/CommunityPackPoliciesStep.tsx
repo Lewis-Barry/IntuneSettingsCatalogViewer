@@ -174,7 +174,7 @@ export default function CommunityPackPoliciesStep({ draft, update, loadDefinitio
                   </span>
                 </h3>
                 <div className="overflow-hidden rounded-lg border border-fluent-border-strong">
-                  {policies.map(({ policy, index }) => (
+                  {[...policies].sort(({ policy: a }, { policy: b }) => (a.name || 'Untitled policy').localeCompare(b.name || 'Untitled policy', undefined, { sensitivity: 'base' })).map(({ policy, index }) => (
                     <details key={policy.key} className="group border-b border-fluent-border-strong last:border-b-0">
                       <summary className="flex min-h-11 cursor-pointer list-none items-start gap-3 bg-fluent-bg-alt px-4 py-2.5 text-fluent-text hover:bg-fluent-bg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fluent-blue [&::-webkit-details-marker]:hidden">
                         {chevron}
