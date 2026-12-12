@@ -34,6 +34,7 @@ import { effectiveId, emptyDraft, parseDraft } from '../src/lib/community-draft'
 import { loadSettings } from '../src/lib/data';
 import type { SettingInstance } from '../src/lib/export-schemas';
 import { sanitizeWindowsUpdatePolicy, WINDOWS_UPDATE_POLICY_TYPES } from '../src/lib/windows-update-policy';
+import { windowsUpdateSettings } from '../src/lib/windows-update-display';
 
 const root = path.resolve(__dirname, '..');
 const definitions = new Map(loadSettings().map((definition) => [definition.id, definition]));
@@ -92,6 +93,35 @@ check('wrapper groups are relabelled, repeatable ones are not', () => {
   assert.equal(relabelWrapper({ displayName: 'Top Level Setting Group Collection' } as never).displayName, 'Settings group');
 });
 check('valid submission parses', () => assert.ok(SubmissionSchema.safeParse(submission()).success));
+check('Windows update display preserves nested settings and readable values', () => {
+  const tree = windowsUpdateSettings({
+    resourceType: '#microsoft.graph.windowsUpdateForBusinessConfiguration',
+    graphPolicy: {
+      '@odata.type': '#microsoft.graph.windowsUpdateForBusinessConfiguration',
+      displayName: 'Test',
+      description: 'Description',
+      qualityUpdatesDeferralPeriodInDays: 0,
+      driversExcluded: false,
+      automaticUpdateMode: 'autoInstallAndRebootAtScheduledTime',
+      installationSchedule: {
+        '@odata.type': '#microsoft.graph.windowsUpdateScheduledInstall',
+        scheduledInstallDay: 'everyday',
+        scheduledInstallTime: '03:00:00',
+      },
+      otherEntries: [{ someValue: 'DoNotChange' }, false],
+    },
+  }, 'Test', 'Description');
+  assert.deepEqual(tree.map((row) => row.displayName), [
+    'Automatic update mode', 'Drivers excluded', 'Installation schedule', 'Other entries', 'Quality updates deferral period in days',
+  ]);
+  assert.equal(tree[0].value, 'Auto install and reboot at scheduled time');
+  assert.equal(tree[1].value, 'No');
+  assert.equal(tree[4].value, '0');
+  assert.equal(tree[2].children?.find((row) => row.displayName === 'Scheduled install day')?.value, 'Everyday');
+  assert.equal(tree[2].children?.find((row) => row.displayName === 'Scheduled install time')?.value, '03:00:00');
+  assert.equal(tree[3].children?.[0].children?.[0].value, 'DoNotChange');
+  assert.equal(tree[3].children?.[1].value, 'No');
+});
 check('Windows update imports are sanitized and remain standalone Graph policies', () => {
   const imported = parseImportedPolicy({
     '@odata.type': '#microsoft.graph.windowsUpdateForBusinessConfiguration',

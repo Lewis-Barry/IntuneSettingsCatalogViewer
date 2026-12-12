@@ -9,6 +9,7 @@ import { SettingInstanceSchema } from '@/lib/export-schemas';
 import { loadCommunityPacks } from '@/lib/community-data';
 import { COMMUNITY_PLATFORMS, communityDirectory, editorHref, validatePack } from '@/lib/community-pack';
 import { WINDOWS_UPDATE_POLICY_TYPES } from '@/lib/windows-update-policy';
+import { windowsUpdateSettings } from '@/lib/windows-update-display';
 import { AuthorLine } from '@/components/CommunityPackGrid';
 import CommunityPackDiscussion from '@/components/CommunityPackDiscussion';
 import PackVersionSelect from '@/components/PackVersionSelect';
@@ -64,8 +65,11 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
   const lookup = { baselines: definitions, settings: new Map() };
   const policies = entry.policies.map((policy) => {
     const instances = policy.settings.map(({ settingInstance }) => SettingInstanceSchema.parse(settingInstance));
-    return { ...policy, tree: buildChildren(lookup, instances).children ?? [] };
-  });
+    const tree = policy.windowsUpdatePolicy
+      ? windowsUpdateSettings(policy.windowsUpdatePolicy, policy.name, policy.description)
+      : buildChildren(lookup, instances).children ?? [];
+    return { ...policy, tree };
+  }).sort((a, b) => a.name.localeCompare(b.name));
   const totalSettings = manifest.policies.reduce((sum, policy) => sum + policy.settingCount, 0);
   const windowsUpdateCount = policies.filter((policy) => policy.windowsUpdatePolicy).length;
   const versions = pack.versions.map(({ manifest: item }) => ({ version: item.version, directory: item.version }));
@@ -102,7 +106,7 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
       {drift.length > 0 && (
         <div className="mt-6 rounded-lg border border-amber-500/50 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
           <p className="font-semibold">The settings catalog has changed since this pack was approved</p>
-          <ul className="mt-2 space-y-1 break-words">{drift.slice(0, 20).map((issue, index) => <li key={index}>{issue.policy !== undefined ? `${policies[issue.policy]?.name}: ` : ''}{issue.message}</li>)}</ul>
+          <ul className="mt-2 space-y-1 break-words">{drift.slice(0, 20).map((issue, index) => <li key={index}>{issue.policy !== undefined ? `${entry.policies[issue.policy]?.name}: ` : ''}{issue.message}</li>)}</ul>
           {drift.length > 20 && <p className="mt-1">…and {drift.length - 20} more.</p>}
         </div>
       )}
@@ -138,18 +142,10 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
             </summary>
             <div className="border-t border-fluent-border-strong bg-fluent-bg px-4 pb-1">
               {policy.description && <p className="pt-3 text-sm text-fluent-text-secondary whitespace-pre-line">{policy.description}</p>}
-              {policy.windowsUpdatePolicy ? (
-                <pre className="mt-3 max-h-[36rem] overflow-auto rounded-md border border-fluent-border bg-fluent-bg-alt p-3 text-xs leading-5 text-fluent-text" aria-label="Sanitized Windows update Graph policy JSON">
-                  {JSON.stringify(policy.windowsUpdatePolicy.graphPolicy, null, 2)}
-                </pre>
-              ) : (
-                <>
-                  <div className="hidden grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 border-b border-fluent-border-strong py-2 text-xs font-semibold uppercase tracking-wide text-[#005a9e] dark:text-fluent-blue sm:grid">
-                    <span>Setting</span><span>Configured value</span>
-                  </div>
-                  <PolicySettingTree settings={policy.tree} />
-                </>
-              )}
+              <div className="hidden grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 border-b border-fluent-border-strong py-2 text-xs font-semibold uppercase tracking-wide text-[#005a9e] dark:text-fluent-blue sm:grid">
+                <span>Setting</span><span>Configured value</span>
+              </div>
+              <PolicySettingTree settings={policy.tree} />
             </div>
           </details>
         ))}

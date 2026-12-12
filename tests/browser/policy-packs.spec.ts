@@ -72,6 +72,22 @@ test('community pack discussion reports GitHub lookup failures and allows retry'
   expect(attempts).toBe(2);
 });
 
+test('community pack policies are alphabetical and Windows update settings are readable', async ({ page }) => {
+  await page.goto('/policy-packs/community/cyber-essentials-windows/16.4/');
+  const policies = page.locator('details.group');
+  const names = await policies.locator('summary > span > span:first-child').allTextContents();
+  expect(names.length).toBeGreaterThan(1);
+  expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b)));
+  const update = policies.filter({ has: page.locator('summary').filter({ hasText: '03 - Windows Update for Business' }) });
+  await update.locator('summary').click();
+  await expect(update.getByText('Automatic update mode', { exact: true })).toBeVisible();
+  await expect(update.getByText('Auto install and reboot at scheduled time', { exact: true })).toBeVisible();
+  await expect(update.getByText('Drivers excluded', { exact: true })).toBeVisible();
+  await expect(update.getByText('No', { exact: true })).toBeVisible();
+  await expect(update.locator('pre')).toHaveCount(0);
+  await expect(update.getByText('Quality updates deferral period in days', { exact: true })).toBeVisible();
+});
+
 test('community pack drafts require explicit license acceptance', async ({ page }) => {
   await page.goto('/policy-packs/community/');
   await page.getByRole('link', { name: 'Add community baseline' }).first().click();
