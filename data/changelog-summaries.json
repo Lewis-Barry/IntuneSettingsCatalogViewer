@@ -1,4 +1,14 @@
 {
+  "2026-12-12": {
+    "headline": "Admins can now define software compliance rules in a new Windows category, and Edge Remix gains domain blocking plus custom-remix and bulk-extraction controls.",
+    "highlights": [
+      "Windows: New Software Compliance category with 8 fields for software name, identifier, detection type and value, intent, and parent policy ID/version; this is the scaffolding for rule-based software compliance checks.",
+      "Windows: Edge Remix settings add allow custom remixes, block Remix on specified domains, and allow bulk extraction in custom remixes; worth reviewing if you care where users can remix or extract content.",
+      "Windows: Proxy server gains 'Allow proxy override rules for unaffiliated users'; a proxy bypass control to leave off unless you have a specific need.",
+      "Windows: Smaller additions include keeping the Edge window open after the last tab closes and profile picker availability; housekeeping, not headline material."
+    ],
+    "watchOut": "No settings were removed and the four changed entries are description-only rewrites, so deployed profiles should not shift; the proxy override setting is a new control, not a changed default."
+  },
   "2026-12-11": {
     "headline": "A quiet day: one Defender setting got a longer description and its option list stayed the same size, no new settings or removals.",
     "highlights": [

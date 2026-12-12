@@ -1,5 +1,258 @@
 [
   {
+    "date": "2026-12-12",
+    "added": [
+      {
+        "id": "device_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~proxy_enableproxyoverriderulesforallusers_enableproxyoverriderulesforallusers",
+        "displayName": "Allow proxy override rules for unaffiliated users:",
+        "categoryId": "fe845e81-5993-4a65-b22a-decfc5928c65",
+        "categoryName": "Proxy server",
+        "platform": "windows10"
+      },
+      {
+        "id": "device_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge_spawnntponlasttabcloseenabled",
+        "displayName": "Keep Microsoft Edge window open when user closes their last tab.",
+        "categoryId": "a25a7a02-4bac-411b-9d02-10cb3297cb17",
+        "categoryName": "Microsoft Edge",
+        "platform": "windows10"
+      },
+      {
+        "id": "user_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~proxy_enableproxyoverriderulesforallusers",
+        "displayName": "Allow proxy override rules for unaffiliated users (User)",
+        "categoryId": "fe845e81-5993-4a65-b22a-decfc5928c65",
+        "categoryName": "Proxy server",
+        "platform": "windows10"
+      },
+      {
+        "id": "user_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~remix_remixcustomremixesallowed",
+        "displayName": "Allow Custom Remixes (User)",
+        "categoryId": "d18eaf40-9d60-4c92-902b-5586a6331f2b",
+        "categoryName": "Remix settings",
+        "platform": "windows10"
+      },
+      {
+        "id": "user_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge_spawnntponlasttabcloseenabled",
+        "displayName": "Keep Microsoft Edge window open when user closes their last tab. (User)",
+        "categoryId": "a25a7a02-4bac-411b-9d02-10cb3297cb17",
+        "categoryName": "Microsoft Edge",
+        "platform": "windows10"
+      },
+      {
+        "id": "device_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~remix_remixdomainblocklist_remixdomainblocklistdesc",
+        "displayName": "Block Remix on specified domains",
+        "categoryId": "d18eaf40-9d60-4c92-902b-5586a6331f2b",
+        "categoryName": "Remix settings",
+        "platform": "windows10"
+      },
+      {
+        "id": "device_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~remix_remixbulkextractionallowed",
+        "displayName": "Allow bulk extraction in Custom Remixes",
+        "categoryId": "d18eaf40-9d60-4c92-902b-5586a6331f2b",
+        "categoryName": "Remix settings",
+        "platform": "windows10"
+      },
+      {
+        "id": "user_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~remix_remixdomainblocklist_remixdomainblocklistdesc",
+        "displayName": "Block Remix on specified domains (User)",
+        "categoryId": "d18eaf40-9d60-4c92-902b-5586a6331f2b",
+        "categoryName": "Remix settings",
+        "platform": "windows10"
+      },
+      {
+        "id": "user_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~remix_remixdomainblocklist",
+        "displayName": "Block Remix on specified domains (User)",
+        "categoryId": "d18eaf40-9d60-4c92-902b-5586a6331f2b",
+        "categoryName": "Remix settings",
+        "platform": "windows10"
+      },
+      {
+        "id": "device_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~remix_remixdomainblocklist",
+        "displayName": "Block Remix on specified domains",
+        "categoryId": "d18eaf40-9d60-4c92-902b-5586a6331f2b",
+        "categoryName": "Remix settings",
+        "platform": "windows10"
+      },
+      {
+        "id": "device_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge_recommended_spawnntponlasttabcloseenabled_recommended",
+        "displayName": "Keep Microsoft Edge window open when user closes their last tab.",
+        "categoryId": "43593f1a-6e4d-44a9-b1d4-99b375a9baa6",
+        "categoryName": "Microsoft Edge - Default Settings (users can override)",
+        "platform": "windows10"
+      },
+      {
+        "id": "user_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~profile_profilepickeravailability",
+        "displayName": "Profile picker availability (User)",
+        "categoryId": "1043e7ed-8651-44b2-b918-7230c0b75a6c",
+        "categoryName": "Profile settings",
+        "platform": "windows10"
+      },
+      {
+        "id": "device_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~proxy_enableproxyoverriderulesforallusers",
+        "displayName": "Allow proxy override rules for unaffiliated users",
+        "categoryId": "fe845e81-5993-4a65-b22a-decfc5928c65",
+        "categoryName": "Proxy server",
+        "platform": "windows10"
+      },
+      {
+        "id": "user_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~proxy_enableproxyoverriderulesforallusers_enableproxyoverriderulesforallusers",
+        "displayName": "Allow proxy override rules for unaffiliated users: (User)",
+        "categoryId": "fe845e81-5993-4a65-b22a-decfc5928c65",
+        "categoryName": "Proxy server",
+        "platform": "windows10"
+      },
+      {
+        "id": "device_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~profile_profilepickeravailability",
+        "displayName": "Profile picker availability",
+        "categoryId": "1043e7ed-8651-44b2-b918-7230c0b75a6c",
+        "categoryName": "Profile settings",
+        "platform": "windows10"
+      },
+      {
+        "id": "user_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge_recommended_spawnntponlasttabcloseenabled_recommended",
+        "displayName": "Keep Microsoft Edge window open when user closes their last tab. (User)",
+        "categoryId": "43593f1a-6e4d-44a9-b1d4-99b375a9baa6",
+        "categoryName": "Microsoft Edge - Default Settings (users can override)",
+        "platform": "windows10"
+      },
+      {
+        "id": "user_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~remix_remixbulkextractionallowed",
+        "displayName": "Allow bulk extraction in Custom Remixes (User)",
+        "categoryId": "d18eaf40-9d60-4c92-902b-5586a6331f2b",
+        "categoryName": "Remix settings",
+        "platform": "windows10"
+      },
+      {
+        "id": "device_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~remix_remixcustomremixesallowed",
+        "displayName": "Allow Custom Remixes",
+        "categoryId": "d18eaf40-9d60-4c92-902b-5586a6331f2b",
+        "categoryName": "Remix settings",
+        "platform": "windows10"
+      },
+      {
+        "id": "windows_softwarecompliance_parentpolicyversion",
+        "displayName": "Parent policy version",
+        "categoryId": "5f1727ee-01f3-444f-87f2-10e237c4cabc",
+        "categoryName": "Software Compliance",
+        "platform": "windows10"
+      },
+      {
+        "id": "windows_softwarecompliance_detections_detectiontype",
+        "displayName": "Detection type",
+        "categoryId": "5f1727ee-01f3-444f-87f2-10e237c4cabc",
+        "categoryName": "Software Compliance",
+        "platform": "windows10"
+      },
+      {
+        "id": "windows_softwarecompliance_detections_intent",
+        "displayName": "Software intent",
+        "categoryId": "5f1727ee-01f3-444f-87f2-10e237c4cabc",
+        "categoryName": "Software Compliance",
+        "platform": "windows10"
+      },
+      {
+        "id": "windows_softwarecompliance_detections_softwarename",
+        "displayName": "Software name",
+        "categoryId": "5f1727ee-01f3-444f-87f2-10e237c4cabc",
+        "categoryName": "Software Compliance",
+        "platform": "windows10"
+      },
+      {
+        "id": "windows_softwarecompliance_detections_detectionvalue",
+        "displayName": "Detection value",
+        "categoryId": "5f1727ee-01f3-444f-87f2-10e237c4cabc",
+        "categoryName": "Software Compliance",
+        "platform": "windows10"
+      },
+      {
+        "id": "windows_softwarecompliance_detections",
+        "displayName": "Software detections",
+        "categoryId": "5f1727ee-01f3-444f-87f2-10e237c4cabc",
+        "categoryName": "Software Compliance",
+        "platform": "windows10"
+      },
+      {
+        "id": "windows_softwarecompliance_parentpolicyid",
+        "displayName": "Parent policy ID",
+        "categoryId": "5f1727ee-01f3-444f-87f2-10e237c4cabc",
+        "categoryName": "Software Compliance",
+        "platform": "windows10"
+      },
+      {
+        "id": "windows_softwarecompliance_detections_softwareid",
+        "displayName": "Software identifier",
+        "categoryId": "5f1727ee-01f3-444f-87f2-10e237c4cabc",
+        "categoryName": "Software Compliance",
+        "platform": "windows10"
+      }
+    ],
+    "removed": [],
+    "changed": [
+      {
+        "id": "user_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~network_httpheaderinjection",
+        "displayName": "Configure HTTP Header Injection for specific URL patterns (User)",
+        "categoryId": "3fbd3b29-bafd-4adf-89e4-3be612dee275",
+        "categoryName": "Network settings",
+        "platform": "windows10",
+        "fields": [
+          {
+            "field": "description",
+            "oldValue": "\"This policy lets you define rules that inject custom HTTP headers into web requests matching specific URL patterns. Headers injected by this policy take precedence over headers already present in the request and over modifications made by users or extensions.\\n\\nA common use case for this policy is enforcing tenant access controls by injecting custom headers (for example, X-Tenant-ID).\\n\\nThe policy accepts a list of Rules. Each Rule contains:\\n\\n* patterns: A list of URL patterns to match. For information about URL pattern format, see https://go.microsoft.com/fwlink/?linkid=2095322.\\n\\n* headers: A list of header objects to inject. Each object contains:\\n\\n* name: The name of the header to inject.\\n\\n* value: The value of the header to inject.\\n\\nIf multiple rules match a request, headers from all matching rules are applied. If multiple matching rules specify the same header name, the header from the most specific URL pattern is applied. If multiple matching patterns are equally specific, the header from the rule that appears last in the list is applied.\\n\\nHeader names must comply with RFC 2616 (https://www.rfc-editor.org/rfc/rfc2616). Header values must not contain NUL, CR, or LF characters. Individual headers can't exceed 8 KB. Invalid headers and URL patterns are ignored.\\n\\nThis policy supports a maximum of 500 URL patterns across all rules. Each rule can contain up to 20 headers. URL patterns and headers that exceed these limits are ignored.\\n\\nExample value:\\n\\n[\\n  {\\n    \\\"patterns\\\": [\\n      \\\"example.com\\\",\\n      \\\".example.org\\\"\\n    ],\\n    \\\"headers\\\": [\\n      {\\n        \\\"name\\\": \\\"X-Tenant-ID\\\",\\n        \\\"value\\\": \\\"123456\\\"\\n      },\\n      {\\n        \\\"name\\\": \\\"X-Custom-Header\\\",\\n        \\\"value\\\": \\\"CustomValue\\\"\\n      }\\n    ]\\n  }\\n]\"",
+            "newValue": "\"This policy lets you define rules that inject custom HTTP headers into web requests matching specific URL patterns. Headers injected by this policy take precedence over headers already present in the request and over modifications made by users or extensions.\\n\\nIf you configure this policy, matching requests use the headers specified in the rules. If you don't configure this policy or configure an empty list, no custom headers are injected by this policy.\\n\\nA common use case for this policy is enforcing tenant access controls by injecting custom headers (for example, X-Tenant-ID).\\n\\nThe policy accepts a list of Rules. Each Rule contains:\\n\\n* patterns: A list of URL patterns to match. For information about URL pattern format, see https://go.microsoft.com/fwlink/?linkid=2095322.\\n\\n* headers: A list of header objects to inject. Each object contains:\\n\\n* name: The name of the header to inject.\\n\\n* value: The value of the header to inject.\\n\\nIf multiple rules match a request, headers from all matching rules are applied. If multiple matching rules specify the same header name, the header from the most specific URL pattern is applied. If multiple matching patterns are equally specific, the header from the rule that appears last in the list is applied.\\n\\nHeader names must comply with RFC 2616 (https://www.rfc-editor.org/rfc/rfc2616). Header values must not contain NUL, CR, or LF characters. Individual headers can't exceed 8 KB. Invalid headers and URL patterns are ignored.\\n\\nThis policy supports a maximum of 500 URL patterns across all rules. Each rule can contain up to 20 headers. URL patterns and headers that exceed these limits are ignored.\\n\\nNote: If a URL pattern matches unencrypted schemes (http://, ws://, or when the scheme is omitted), the configured headers might be transmitted in plain text over an unencrypted channel and may be exposed to network observers. To protect sensitive or identifying header values, restrict URL patterns to encrypted schemes (https:// or wss://).\\n\\nExample value:\\n\\n[\\n  {\\n    \\\"patterns\\\": [\\n      \\\"https://example.com\\\",\\n      \\\"https://.example.org\\\"\\n    ],\\n    \\\"headers\\\": [\\n      {\\n        \\\"name\\\": \\\"X-Tenant-ID\\\",\\n        \\\"value\\\": \\\"123456\\\"\\n      },\\n      {\\n        \\\"name\\\": \\\"X-Custom-Header\\\",\\n        \\\"value\\\": \\\"CustomValue\\\"\\n      }\\n    ]\\n  }\\n]\""
+          }
+        ]
+      },
+      {
+        "id": "device_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~remix_remixavailability",
+        "displayName": "Control Remix availability",
+        "categoryId": "d18eaf40-9d60-4c92-902b-5586a6331f2b",
+        "categoryName": "Remix settings",
+        "platform": "windows10",
+        "fields": [
+          {
+            "field": "description",
+            "oldValue": "\"This policy allows your organization to control whether users can pin and use Remix in Microsoft Edge.\\n\\nIf you set this policy to 'Disabled', Remix is unavailable. The Remix setting is disabled, Remix isn't shown on the toolbar, and users can't launch Remix from another entry point.\\n\\nIf you set this policy to 'Force enabled', Remix is available. The Remix setting is enabled and pinned to the toolbar. Users can't disable or remove it from the toolbar.\\n\\nUnlike availability policies that expose a 'User controlled' value, this policy uses the unconfigured state for user choice.\\n\\nIf you don't configure this policy, users can choose whether Remix is pinned to the toolbar.\\n\\nPolicy options mapping:\\n\\n* Disabled (0) = Disable Remix\\n\\n* ForceEnabled (1) = Force Enable Remix\\n\\nUse the preceding information when configuring this policy.\"",
+            "newValue": "\"This policy allows your organization to control whether users can pin and use Remix in Microsoft Edge.\\n\\nIf you set this policy to 'Disabled', Remix is unavailable. The Remix setting is disabled, Remix isn't shown on the toolbar, and users can't launch Remix from another entry point.\\n\\nIf you set this policy to 'Force enabled', Remix is available. The Remix setting is enabled and pinned to the toolbar. Users can't disable or remove it from the toolbar.\\n\\nUnlike availability policies that expose a 'User controlled' value, this policy uses the unconfigured state for user choice.\\n\\nIf you don't configure this policy, users can choose whether Remix is pinned to the toolbar.\\n\\nWhen Remix is available, RemixDomainBlocklist, RemixCustomRemixesAllowed, and RemixBulkExtractionAllowed can impose additional predefined restrictions. These policies can't enable Remix when this policy disables it or change baseline Remix system safeguards.\\n\\nPolicy options mapping:\\n\\n* Disabled (0) = Disable Remix\\n\\n* ForceEnabled (1) = Force Enable Remix\\n\\nUse the preceding information when configuring this policy.\""
+          }
+        ]
+      },
+      {
+        "id": "device_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~network_httpheaderinjection",
+        "displayName": "Configure HTTP Header Injection for specific URL patterns",
+        "categoryId": "3fbd3b29-bafd-4adf-89e4-3be612dee275",
+        "categoryName": "Network settings",
+        "platform": "windows10",
+        "fields": [
+          {
+            "field": "description",
+            "oldValue": "\"This policy lets you define rules that inject custom HTTP headers into web requests matching specific URL patterns. Headers injected by this policy take precedence over headers already present in the request and over modifications made by users or extensions.\\n\\nA common use case for this policy is enforcing tenant access controls by injecting custom headers (for example, X-Tenant-ID).\\n\\nThe policy accepts a list of Rules. Each Rule contains:\\n\\n* patterns: A list of URL patterns to match. For information about URL pattern format, see https://go.microsoft.com/fwlink/?linkid=2095322.\\n\\n* headers: A list of header objects to inject. Each object contains:\\n\\n* name: The name of the header to inject.\\n\\n* value: The value of the header to inject.\\n\\nIf multiple rules match a request, headers from all matching rules are applied. If multiple matching rules specify the same header name, the header from the most specific URL pattern is applied. If multiple matching patterns are equally specific, the header from the rule that appears last in the list is applied.\\n\\nHeader names must comply with RFC 2616 (https://www.rfc-editor.org/rfc/rfc2616). Header values must not contain NUL, CR, or LF characters. Individual headers can't exceed 8 KB. Invalid headers and URL patterns are ignored.\\n\\nThis policy supports a maximum of 500 URL patterns across all rules. Each rule can contain up to 20 headers. URL patterns and headers that exceed these limits are ignored.\\n\\nExample value:\\n\\n[\\n  {\\n    \\\"patterns\\\": [\\n      \\\"example.com\\\",\\n      \\\".example.org\\\"\\n    ],\\n    \\\"headers\\\": [\\n      {\\n        \\\"name\\\": \\\"X-Tenant-ID\\\",\\n        \\\"value\\\": \\\"123456\\\"\\n      },\\n      {\\n        \\\"name\\\": \\\"X-Custom-Header\\\",\\n        \\\"value\\\": \\\"CustomValue\\\"\\n      }\\n    ]\\n  }\\n]\"",
+            "newValue": "\"This policy lets you define rules that inject custom HTTP headers into web requests matching specific URL patterns. Headers injected by this policy take precedence over headers already present in the request and over modifications made by users or extensions.\\n\\nIf you configure this policy, matching requests use the headers specified in the rules. If you don't configure this policy or configure an empty list, no custom headers are injected by this policy.\\n\\nA common use case for this policy is enforcing tenant access controls by injecting custom headers (for example, X-Tenant-ID).\\n\\nThe policy accepts a list of Rules. Each Rule contains:\\n\\n* patterns: A list of URL patterns to match. For information about URL pattern format, see https://go.microsoft.com/fwlink/?linkid=2095322.\\n\\n* headers: A list of header objects to inject. Each object contains:\\n\\n* name: The name of the header to inject.\\n\\n* value: The value of the header to inject.\\n\\nIf multiple rules match a request, headers from all matching rules are applied. If multiple matching rules specify the same header name, the header from the most specific URL pattern is applied. If multiple matching patterns are equally specific, the header from the rule that appears last in the list is applied.\\n\\nHeader names must comply with RFC 2616 (https://www.rfc-editor.org/rfc/rfc2616). Header values must not contain NUL, CR, or LF characters. Individual headers can't exceed 8 KB. Invalid headers and URL patterns are ignored.\\n\\nThis policy supports a maximum of 500 URL patterns across all rules. Each rule can contain up to 20 headers. URL patterns and headers that exceed these limits are ignored.\\n\\nNote: If a URL pattern matches unencrypted schemes (http://, ws://, or when the scheme is omitted), the configured headers might be transmitted in plain text over an unencrypted channel and may be exposed to network observers. To protect sensitive or identifying header values, restrict URL patterns to encrypted schemes (https:// or wss://).\\n\\nExample value:\\n\\n[\\n  {\\n    \\\"patterns\\\": [\\n      \\\"https://example.com\\\",\\n      \\\"https://.example.org\\\"\\n    ],\\n    \\\"headers\\\": [\\n      {\\n        \\\"name\\\": \\\"X-Tenant-ID\\\",\\n        \\\"value\\\": \\\"123456\\\"\\n      },\\n      {\\n        \\\"name\\\": \\\"X-Custom-Header\\\",\\n        \\\"value\\\": \\\"CustomValue\\\"\\n      }\\n    ]\\n  }\\n]\""
+          }
+        ]
+      },
+      {
+        "id": "user_vendor_msft_policy_config_microsoft_edge~policy~microsoft_edge~remix_remixavailability",
+        "displayName": "Control Remix availability (User)",
+        "categoryId": "d18eaf40-9d60-4c92-902b-5586a6331f2b",
+        "categoryName": "Remix settings",
+        "platform": "windows10",
+        "fields": [
+          {
+            "field": "description",
+            "oldValue": "\"This policy allows your organization to control whether users can pin and use Remix in Microsoft Edge.\\n\\nIf you set this policy to 'Disabled', Remix is unavailable. The Remix setting is disabled, Remix isn't shown on the toolbar, and users can't launch Remix from another entry point.\\n\\nIf you set this policy to 'Force enabled', Remix is available. The Remix setting is enabled and pinned to the toolbar. Users can't disable or remove it from the toolbar.\\n\\nUnlike availability policies that expose a 'User controlled' value, this policy uses the unconfigured state for user choice.\\n\\nIf you don't configure this policy, users can choose whether Remix is pinned to the toolbar.\\n\\nPolicy options mapping:\\n\\n* Disabled (0) = Disable Remix\\n\\n* ForceEnabled (1) = Force Enable Remix\\n\\nUse the preceding information when configuring this policy.\"",
+            "newValue": "\"This policy allows your organization to control whether users can pin and use Remix in Microsoft Edge.\\n\\nIf you set this policy to 'Disabled', Remix is unavailable. The Remix setting is disabled, Remix isn't shown on the toolbar, and users can't launch Remix from another entry point.\\n\\nIf you set this policy to 'Force enabled', Remix is available. The Remix setting is enabled and pinned to the toolbar. Users can't disable or remove it from the toolbar.\\n\\nUnlike availability policies that expose a 'User controlled' value, this policy uses the unconfigured state for user choice.\\n\\nIf you don't configure this policy, users can choose whether Remix is pinned to the toolbar.\\n\\nWhen Remix is available, RemixDomainBlocklist, RemixCustomRemixesAllowed, and RemixBulkExtractionAllowed can impose additional predefined restrictions. These policies can't enable Remix when this policy disables it or change baseline Remix system safeguards.\\n\\nPolicy options mapping:\\n\\n* Disabled (0) = Disable Remix\\n\\n* ForceEnabled (1) = Force Enable Remix\\n\\nUse the preceding information when configuring this policy.\""
+          }
+        ]
+      }
+    ],
+    "categoriesAdded": [
+      {
+        "id": "5f1727ee-01f3-444f-87f2-10e237c4cabc",
+        "displayName": "Software Compliance",
+        "parentCategoryId": "00000000-0000-0000-0000-000000000000"
+      }
+    ]
+  },
+  {
     "date": "2026-12-11",
     "added": [],
     "removed": [],
