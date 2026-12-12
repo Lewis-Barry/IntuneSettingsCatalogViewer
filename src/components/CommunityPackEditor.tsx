@@ -7,14 +7,17 @@ import { strToU8, zipSync } from 'fflate';
 import { basePath } from '@/lib/basePath';
 import {
   communityHref,
+  communityPolicyFile,
   manifestMarkdown,
   normalizeInstance,
   parseImportedPolicy,
   policyFileName,
+  PolicyFileSchema,
   type CommunityPackIndex,
   type CommunityPackVersion,
 } from '@/lib/community-pack';
 import { ensureDefinitions, getDefinition } from '@/lib/community-catalog';
+import { isWufbPolicyType } from '@/lib/windows-update-policy';
 import {
   draftFromVersion,
   draftStorageKey,
@@ -55,12 +58,16 @@ function readFile(file: File): Promise<unknown> {
 
 /** The same ZIP a published pack offers: manifest.md plus one importable JSON file per policy. */
 function downloadZip(draft: Draft) {
-  const { manifest, policies } = toSubmission(draft, getDefinition);
+  if (draft.policies.some((policy) => policy.windowsUpdatePolicy && !isWufbPolicyType(policy.windowsUpdatePolicy.resourceType))) {
+    throw new Error('Remove unsupported legacy Windows Update policies before downloading.');
+  }
+  const { manifest, policies: input } = toSubmission(draft, getDefinition);
+  const policies = input.map((policy) => PolicyFileSchema.parse(policy));
   const files = policies.map((policy, index) => ({ ...policy, file: policyFileName(index, policy.name) }));
   const zip: Record<string, Uint8Array> = {
     'manifest.md': strToU8(manifestMarkdown({ manifest: { ...manifest, title: manifest.title.trim() || 'Untitled pack', references: manifest.references ?? [] }, policies: files })),
   };
-  for (const { file, ...policy } of files) zip[file] = strToU8(`${JSON.stringify(policy, null, 2)}\n`);
+  for (const policy of files) zip[policy.file] = strToU8(`${JSON.stringify(communityPolicyFile(policy), null, 2)}\n`);
   download(`${manifest.id || 'community-pack'}${manifest.version ? `-${manifest.version}` : ''}.zip`, new Blob([zipSync(zip, { level: 6 }) as BlobPart], { type: 'application/zip' }));
 }
 
@@ -190,8 +197,7 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
       <Link href="/policy-packs/community/" className="text-sm text-[#0078d4] hover:underline">← Community packs</Link>
       <h1 className="mt-3 text-3xl sm:text-4xl font-semibold tracking-tight text-fluent-text">Build a community policy pack</h1>
       <p className="mt-3 max-w-3xl text-base leading-7 text-fluent-text-secondary">
-        Describe the pack, add Settings Catalog policies and choose their values, then submit it for review.
-        Your work is saved in this browser as you go. Nothing leaves the browser until you submit.
+        Describe the pack and add Settings Catalog or native Windows Update for Business policies. Your work is saved in this browser; nothing leaves it until you submit.
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm text-fluent-text-secondary">
@@ -285,6 +291,9 @@ function DraftActions({ draft, onReplace, onAddPolicies, onReset, onNotice }: {
           continue;
         }
         const policy = parseImportedPolicy(value, file.name.replace(/\.json$/i, ''));
+        if (policy.windowsUpdatePolicy && !isWufbPolicyType(policy.windowsUpdatePolicy.resourceType)) {
+          throw new Error('This Windows Update policy type is not supported here. Add WUfB client settings or a standard Settings Catalog policy instead.');
+        }
         policies.push({ key: newKey(), ...policy });
       } catch (error) {
         errors.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
@@ -296,9 +305,15 @@ function DraftActions({ draft, onReplace, onAddPolicies, onReset, onNotice }: {
   return (
     <div className="flex flex-wrap gap-2">
       <input ref={input} type="file" accept=".json,application/json" multiple className="hidden" onChange={(event) => { if (event.target.files?.length) importFiles(event.target.files); event.target.value = ''; }} />
-      <button type="button" className={secondaryButton} onClick={() => input.current?.click()} title="Import a saved draft, or Settings Catalog policies exported from Intune, Graph or IntuneManagement">Import…</button>
+      <button type="button" className={secondaryButton} onClick={() => input.current?.click()} title="Import a saved draft or Settings Catalog policy">Import…</button>
       <button type="button" className={secondaryButton} onClick={() => download(`${effectiveId(draft) || 'community-pack'}-draft.json`, draft)} title="One file holding the whole draft. Use Import to open it in this editor again; it cannot be imported into Intune.">Save draft file</button>
-      <button type="button" className={secondaryButton} disabled={!draft.policies.length} onClick={() => downloadZip(draft)} title="A ZIP with manifest.md and one JSON file per policy, each ready to import into Intune as its own policy">Download ZIP</button>
+      <button type="button" className={secondaryButton} disabled={!draft.policies.length || draft.policies.some((policy) => policy.windowsUpdatePolicy && !isWufbPolicyType(policy.windowsUpdatePolicy.resourceType))} onClick={() => {
+        try {
+          downloadZip(draft);
+        } catch (error) {
+          onNotice(error instanceof Error ? error.message : String(error));
+        }
+      }} title="Download Settings Catalog and native WUfB policy files for Intune Management">Download ZIP</button>
       <button type="button" className={secondaryButton} onClick={onReset}>Start over</button>
     </div>
   );

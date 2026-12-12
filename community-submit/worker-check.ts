@@ -310,6 +310,17 @@ function reviewBudgetChecks() {
   assert.equal(markdown.split('\n').filter((line) => line.startsWith('```')).length % 2, 0, 'code fences are balanced');
   assert.ok(!markdown.includes('@someone') && !markdown.includes('<policy>'), 'policy names cannot mention people or inject HTML');
   assert.ok(markdown.split('\n').every((line) => line.length <= 300), 'values are cut short');
+
+  const updateMarkdown = reviewMarkdown([{
+    name: 'Update policy',
+    settings: [],
+    windowsUpdatePolicy: {
+      resourceType: '#microsoft.graph.windowsUpdateForBusinessConfiguration',
+      graphPolicy: { '@odata.type': '#microsoft.graph.windowsUpdateForBusinessConfiguration', 'bad\n```': 'value' },
+    },
+  }], undefined, new Map(), 10_000);
+  assert.ok(updateMarkdown.includes('+ bad ```:'));
+  assert.equal(updateMarkdown.split('\n').filter((line) => line.startsWith('```')).length % 2, 0, 'Graph field names cannot break review code fences');
 }
 
 reviewBudgetChecks();

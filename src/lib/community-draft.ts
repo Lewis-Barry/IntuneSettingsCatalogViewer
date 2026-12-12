@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SettingInstanceSchema, type SettingInstance } from './export-schemas';
+import { WindowsUpdatePolicyPayloadSchema, type WindowsUpdatePolicyType } from './windows-update-policy';
 import {
   COMMUNITY_PLATFORMS,
   COMMUNITY_PLATFORM_IDS,
@@ -24,6 +25,7 @@ export type DraftPolicy = {
   technologies: string;
   settings: Array<{ settingInstance: SettingInstance }>;
   templateReference?: TemplateReference;
+  windowsUpdatePolicy?: { resourceType: WindowsUpdatePolicyType; graphPolicy: Record<string, unknown> };
 };
 export type Draft = {
   kind: 'community-pack-draft';
@@ -99,6 +101,7 @@ export function draftFromVersion({ manifest, policies }: CommunityPackVersion, m
       technologies: policy.technologies,
       settings: policy.settings,
       ...(policy.templateReference ? { templateReference: policy.templateReference } : {}),
+      ...(policy.windowsUpdatePolicy ? { windowsUpdatePolicy: policy.windowsUpdatePolicy } : {}),
     })),
   };
 }
@@ -135,11 +138,12 @@ export function toSubmission(draft: Draft, lookup?: DefinitionLookup): Submissio
       name: policy.name,
       description: policy.description,
       platforms: policy.platforms,
-      technologies: lookup && policy.settings.every(({ settingInstance }) => lookup(settingInstance.settingDefinitionId))
+      technologies: !policy.windowsUpdatePolicy && lookup && policy.settings.every(({ settingInstance }) => lookup(settingInstance.settingDefinitionId))
         ? policyTechnologies(policy.platforms, policy.settings, lookup)
         : policy.technologies,
       settings: policy.settings,
       ...(policy.templateReference ? { templateReference: policy.templateReference } : {}),
+      ...(policy.windowsUpdatePolicy ? { windowsUpdatePolicy: policy.windowsUpdatePolicy } : {}),
     })),
   };
 }
@@ -158,6 +162,7 @@ const DraftSchema = z.object({
     technologies: text,
     settings: z.array(z.object({ settingInstance: SettingInstanceSchema })),
     templateReference: TemplateReferenceSchema.optional().catch(undefined),
+    windowsUpdatePolicy: WindowsUpdatePolicyPayloadSchema.optional(),
   })),
   savedAt: z.string().optional().catch(undefined),
   pullRequestUrl: z.string().startsWith('https://github.com/').optional().catch(undefined),

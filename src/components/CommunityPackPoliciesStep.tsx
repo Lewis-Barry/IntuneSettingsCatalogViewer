@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   COMMUNITY_PLATFORMS,
   COMMUNITY_PLATFORM_IDS,
@@ -19,14 +19,19 @@ import {
   type CommunityPlatform,
 } from '@/lib/community-pack';
 import { getDefinition, loadEditorCatalog, type EditorCatalog } from '@/lib/community-catalog';
+import { humanise } from '@/lib/compliance-types';
 import { newPolicy, type Draft, type DraftPolicy } from '@/lib/community-draft';
 import { buildChildren } from '@/lib/custom-baseline-settings';
 import type { BrowseProps } from '@/lib/data';
 import type { SettingInstance } from '@/lib/export-schemas';
 import { groupBy } from '@/lib/group-by';
 import { pillClass } from '@/lib/pill';
-import type { BrowseTreeNode, SettingDefinition } from '@/lib/types';
+import { getScopeBadgeClass, type BrowseTreeNode, type SettingDefinition } from '@/lib/types';
+import { createWufbPolicyGraph, getWindowsUpdateTemplate } from '@/lib/windows-update-catalog';
+import { isWufbPolicyType, WUFB_POLICY_TYPE } from '@/lib/windows-update-policy';
 import { inputClass, primaryButton, secondaryButton, type DraftUpdate } from './CommunityPackDetailsStep';
+import { BrowserSearchBar } from './BrowserParts';
+import HighlightText from './HighlightText';
 import { settingName } from './CommunityPackReviewStep';
 import CommunitySettingEditor from './CommunitySettingEditor';
 import { PLATFORM_ICONS } from './PlatformIcons';
@@ -37,11 +42,15 @@ import SettingsCatalogBrowser from './SettingsCatalogBrowser';
 const smallPrimary = 'inline-flex min-h-8 items-center justify-center rounded-md bg-[#0078d4] px-3 text-xs font-semibold text-white hover:bg-[#106ebe] disabled:cursor-not-allowed disabled:opacity-50';
 const smallSecondary = 'inline-flex min-h-8 items-center justify-center rounded-md border border-fluent-border px-3 text-xs font-semibold text-fluent-text hover:bg-fluent-bg-alt disabled:cursor-not-allowed disabled:opacity-50';
 const smallEdit = 'inline-flex min-h-8 items-center justify-center rounded-md bg-amber-500 px-3 text-xs font-semibold text-black hover:bg-amber-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue';
+const choiceButtonClass = (selected: boolean) => `block w-full rounded-md border px-4 py-3 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-fluent-blue ${selected ? 'border-fluent-blue bg-[#0078d4]/15 font-semibold text-fluent-text' : 'border-fluent-border-strong text-fluent-text hover:border-fluent-blue hover:bg-fluent-bg-alt'}`;
 const chevron = <svg aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-fluent-text-secondary transition-transform group-open:rotate-90 motion-reduce:transition-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m9 18 6-6-6-6" /></svg>;
 // The catalog browser's platform filter names Android Enterprise "android"; the others match.
 const BROWSER_PLATFORM: Record<CommunityPlatform, string> = { windows10: 'windows10', macOS: 'macOS', iOS: 'iOS', androidEnterprise: 'android', aosp: 'aosp', linux: 'linux', tvOS: 'tvOS', visionOS: 'visionOS' };
 
-export type PolicyScreen = { kind: 'list' } | { kind: 'basics'; index: number; policy: DraftPolicy } | { kind: 'settings'; index: number };
+export type PolicyScreen =
+  | { kind: 'list' }
+  | { kind: 'basics'; index: number; policy: DraftPolicy }
+  | { kind: 'settings'; index: number };
 
 function instanceSettingIds(instance: DraftPolicy['settings'][number]['settingInstance'], ids = new Set<string>()): Set<string> {
   ids.add(instance.settingDefinitionId);
@@ -86,10 +95,402 @@ function policySettingCount(policy: DraftPolicy) {
   return policy.settings.reduce((sum, { settingInstance }) => sum + countInstances(settingInstance), 0);
 }
 
+function wufbPolicySettingCount(policy: DraftPolicy) {
+  const graphPolicy = policy.windowsUpdatePolicy?.graphPolicy;
+  return getWindowsUpdateTemplate(WUFB_POLICY_TYPE)?.fields.filter((field) => !field.readOnly && graphPolicy?.[field.name] != null).length ?? 0;
+}
+
 function policyMeta(policy: DraftPolicy) {
+  if (policy.windowsUpdatePolicy) {
+    if (!isWufbPolicyType(policy.windowsUpdatePolicy.resourceType)) return 'Legacy Windows Update policy';
+    const count = wufbPolicySettingCount(policy);
+    return `Windows Update for Business · ${count} ${count === 1 ? 'setting' : 'settings'}`;
+  }
   const count = policySettingCount(policy);
   const template = policy.templateReference?.templateDisplayName;
   return `${template ? `${template} template · ` : ''}${count} ${count === 1 ? 'setting' : 'settings'}`;
+}
+
+function formatWufbValue(fieldName: string, value: unknown): string {
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'string') return humanise(value);
+  if (fieldName === 'installationSchedule' && value && typeof value === 'object') {
+    const schedule = value as Record<string, unknown>;
+    const day = typeof schedule.scheduledInstallDay === 'string' ? humanise(schedule.scheduledInstallDay) : '';
+    const time = typeof schedule.scheduledInstallTime === 'string' ? schedule.scheduledInstallTime.slice(0, 5) : '';
+    return [day, time].filter(Boolean).join(' · ');
+  }
+  return String(value);
+}
+
+function WufbPolicySummary({ policy }: { policy: DraftPolicy }) {
+  const template = getWindowsUpdateTemplate(WUFB_POLICY_TYPE);
+  const graphPolicy = policy.windowsUpdatePolicy?.graphPolicy ?? {};
+  const fields = template?.fields.filter((field) => !field.readOnly && graphPolicy[field.name] != null) ?? [];
+  return fields.length ? (
+    <dl className="mt-3 divide-y divide-fluent-border rounded-md border border-fluent-border">
+      {fields.map((field) => (
+        <div key={field.name} className="grid gap-1 px-3 py-2 text-sm sm:grid-cols-[minmax(12rem,1fr)_minmax(0,2fr)] sm:gap-4">
+          <dt className="font-medium text-fluent-text">{humanise(field.name)}</dt>
+          <dd className="text-fluent-text-secondary">{formatWufbValue(field.name, graphPolicy[field.name])}</dd>
+        </div>
+      ))}
+    </dl>
+  ) : <p className="mt-3 text-sm text-fluent-text-secondary">No client settings configured.</p>;
+}
+
+function WufbPolicyBuilder({ initial, browse, navigation, onBack, onSave }: {
+  initial: DraftPolicy;
+  browse: BrowseProps;
+  navigation: ReactNode;
+  onBack: () => void;
+  onSave: (policy: DraftPolicy) => void;
+}) {
+  const template = getWindowsUpdateTemplate(WUFB_POLICY_TYPE);
+  const fields = useMemo(() => template?.fields.filter((field) => !field.readOnly) ?? [], [template]);
+  const initialGraphPolicy = initial.windowsUpdatePolicy?.graphPolicy ?? {};
+  const [settings, setSettings] = useState<Record<string, unknown>>(() => Object.fromEntries(
+    fields.flatMap((field) => {
+      const value = initialGraphPolicy[field.name];
+      return value === null || value === undefined ? [] : [[field.name, value]];
+    }),
+  ));
+  const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredValue(query);
+  const visibleFields = useMemo(() => {
+    const terms = deferredQuery.toLowerCase().split(/[,\s]+/).filter(Boolean);
+    return fields.filter((field) => {
+      const property = `${template?.resourceType.replace('#microsoft.graph.', '') ?? ''}.${field.name}`;
+      const searchable = `${humanise(field.name)} ${field.name} ${field.type} ${field.description} ${property} ${field.options?.join(' ') ?? ''}`.toLowerCase();
+      return terms.every((term) => searchable.includes(term));
+    });
+  }, [fields, deferredQuery, template?.resourceType]);
+  const configuredCount = fields.filter((field) => settings[field.name] != null).length;
+  const setSetting = (key: string, value: unknown) => setSettings((current) => ({ ...current, [key]: value }));
+
+  const save = () => {
+    try {
+      const graphPolicy = createWufbPolicyGraph(initial.name, initial.description, settings);
+      onSave({
+        key: initial.key,
+        name: initial.name,
+        description: initial.description,
+        platforms: 'windows10',
+        technologies: 'mdm',
+        settings: [],
+        windowsUpdatePolicy: { resourceType: WUFB_POLICY_TYPE, graphPolicy },
+      });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+  };
+
+  const heading = (
+    <>
+      <div className="flex items-start justify-between gap-4 mb-3">
+        <div className="min-w-0 flex-1">
+          <h1 className="text-fluent-2xl font-semibold text-fluent-text break-words">{initial.name}</h1>
+          <p className="text-fluent-sm text-fluent-text-secondary mt-1">
+            {COMMUNITY_PLATFORMS.windows10.label} · {configuredCount} selected
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" className={secondaryButton} onClick={onBack}>Back: Basics</button>
+          <button type="button" className={primaryButton} onClick={save}>Done</button>
+        </div>
+      </div>
+      {navigation}
+    </>
+  );
+  const customPicker = {
+    search: (
+      <>
+        <BrowserSearchBar
+          hint="Search by setting name, description, possible values, or Graph property"
+          value={query}
+          onChange={setQuery}
+          pending={query !== deferredQuery}
+          ariaLabel="Search settings"
+          placeholder="Search for a setting"
+        />
+        {error && <p role="alert" className="mt-2 text-sm text-fluent-error">{error}</p>}
+      </>
+    ),
+    sidebar: (
+      <div className="fluent-scroll overflow-y-auto">
+        <h3 className="px-2 py-2 text-fluent-sm font-semibold text-fluent-text-secondary uppercase tracking-wide">
+          Browse by category
+        </h3>
+        <button
+          type="button"
+          className="category-item category-item-active"
+          style={{ paddingLeft: '8px' }}
+          role="treeitem"
+          aria-selected="true"
+        >
+          <span className="category-chevron-spacer w-4 h-4 flex-shrink-0" />
+          <span className="flex-1 truncate text-fluent-base">Windows Update for Business</span>
+          <span className="text-fluent-xs text-fluent-text-secondary ml-1 flex-shrink-0">{fields.length}</span>
+        </button>
+      </div>
+    ),
+    content: (
+      <div aria-busy={query !== deferredQuery} className="flex-1 overflow-y-auto fluent-scroll bg-white dark:bg-[#1c1c1e]">
+        {visibleFields.length ? (
+          <section>
+            <div className="flex items-center gap-2 px-4 py-2.5 border-b border-fluent-border bg-fluent-bg-alt sticky top-0 z-10">
+              <span className="text-fluent-base font-semibold text-fluent-text">{template?.name}</span>
+              <span className="text-fluent-sm text-fluent-text-secondary ml-1">
+                ({visibleFields.length} {visibleFields.length === 1 ? 'setting' : 'settings'})
+              </span>
+            </div>
+            <div role="table" aria-label="Windows Update for Business settings">
+              <div className="flex items-center gap-3 px-4 py-2 border-b border-fluent-border bg-fluent-bg-alt text-fluent-sm font-semibold text-fluent-text-secondary">
+                <span className="w-5" />
+                <span className="flex-1">Setting name</span>
+                <div className="hidden md:flex items-center gap-1.5 flex-shrink-0">
+                  <span className="w-[4.5rem] text-center">Scope</span>
+                  <span className="w-[6rem] text-center">Type</span>
+                  <span className="w-[3.5rem] text-center">Status</span>
+                  <span className="w-5" />
+                </div>
+              </div>
+              {visibleFields.map((field) => (
+                <WufbSettingRow
+                  key={field.name}
+                  field={field}
+                  resourceType={template?.resourceType ?? WUFB_POLICY_TYPE}
+                  query={deferredQuery}
+                  value={settings[field.name]}
+                  onChange={(value) => setSetting(field.name, value)}
+                />
+              ))}
+            </div>
+          </section>
+        ) : (
+          <div role="status" className="p-6 text-fluent-base text-fluent-text-secondary">
+            No Windows Update settings match this search.
+          </div>
+        )}
+      </div>
+    ),
+  };
+
+  return (
+    <div className="flex h-[calc(100dvh-120px)] min-h-[480px] flex-col">
+      <SettingsCatalogBrowser
+        {...browse}
+        lastUpdated={null}
+        picker={{
+          platform: 'windows10',
+          heading,
+          availableCount: fields.length,
+          custom: customPicker,
+        }}
+      />
+    </div>
+  );
+}
+
+function WufbSettingRow({ field, resourceType, query, value, onChange }: {
+  field: NonNullable<ReturnType<typeof getWindowsUpdateTemplate>>['fields'][number];
+  resourceType: string;
+  query: string;
+  value: unknown;
+  onChange: (value: unknown) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const configured = value !== undefined && value !== null;
+  const property = `${resourceType.replace('#microsoft.graph.', '')}.${field.name}`;
+  const schedule = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+  const dayField = field.children?.find((child) => child.name === 'scheduledInstallDay');
+  const timeField = field.children?.find((child) => child.name === 'scheduledInstallTime');
+
+  return (
+    <div>
+      <div
+        className={`setting-row ${expanded ? 'setting-row-expanded' : ''}`}
+        onClick={() => setExpanded((current) => !current)}
+        role="row"
+        aria-expanded={expanded}
+      >
+        <button
+          type="button"
+          className="setting-expand-btn w-5 h-5 flex items-center justify-center flex-shrink-0 text-fluent-text-secondary hover:text-fluent-text"
+          aria-label={expanded ? 'Collapse setting' : 'Expand setting'}
+          aria-expanded={expanded}
+          onClick={(event) => {
+            event.stopPropagation();
+            setExpanded((current) => !current);
+          }}
+        >
+          <svg className={`w-3.5 h-3.5 transition-transform duration-150 ${expanded ? 'rotate-90' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+        <div className="flex-1 min-w-0">
+          <span className="text-fluent-base md:truncate"><HighlightText text={humanise(field.name)} query={query} /></span>
+          <div className="flex md:hidden items-center gap-1.5 mt-1 flex-wrap">
+            <span className={`scope-badge whitespace-nowrap ${getScopeBadgeClass('device')}`}>Device</span>
+            <span className="scope-badge max-w-[12rem] truncate whitespace-nowrap bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">{field.type}</span>
+            <span className={`scope-badge whitespace-nowrap ${configured ? 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300' : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300'}`}>
+              {configured ? 'Configured' : 'Not configured'}
+            </span>
+          </div>
+        </div>
+        <div className="hidden md:flex items-center gap-1.5 flex-shrink-0">
+          <div className="w-[4.5rem] flex justify-center">
+            <span className={`scope-badge whitespace-nowrap ${getScopeBadgeClass('device')}`}>Device</span>
+          </div>
+          <div className="w-[6rem] min-w-0 flex justify-center overflow-hidden">
+            <span className="scope-badge max-w-full truncate whitespace-nowrap bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300" title={field.type}>{field.type}</span>
+          </div>
+          <div className="w-[3.5rem] flex justify-center">
+            <span className={`scope-badge whitespace-nowrap ${configured ? 'bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300' : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300'}`}>
+              {configured ? 'Set' : '—'}
+            </span>
+          </div>
+          <a
+            href={getWindowsUpdateTemplate(resourceType)?.docsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="info-icon flex-shrink-0"
+            title="View this policy type on Microsoft Learn"
+            onClick={(event) => event.stopPropagation()}
+          >
+            i
+          </a>
+        </div>
+      </div>
+      {expanded && (
+        <div className="border-b border-fluent-border bg-fluent-bg">
+          <div className="space-y-4 p-4 sm:px-6">
+            {field.options?.length ? (
+              <div>
+                <h3 className="mb-2 text-xs font-semibold text-fluent-text-secondary">Possible values ({field.options.length})</h3>
+                <div role="group" aria-label={`Options for ${humanise(field.name)}`} className="space-y-2">
+                  <button type="button" aria-pressed={!configured} className={choiceButtonClass(!configured)} onClick={() => onChange(undefined)}>
+                    Not configured
+                  </button>
+                  {field.options.map((option) => {
+                    const optionValue = field.type === 'Int32' ? Number(option) : option;
+                    return (
+                      <button
+                        key={option}
+                        type="button"
+                        aria-pressed={Object.is(value, optionValue)}
+                        className={choiceButtonClass(Object.is(value, optionValue))}
+                        onClick={() => onChange(optionValue)}
+                      >
+                        {humanise(option)}
+                        {humanise(option) !== option && <code className="ml-2 text-xs font-normal text-fluent-text-secondary">{option}</code>}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+            {field.type === 'Boolean' ? (
+              <div>
+                <h3 className="mb-2 text-xs font-semibold text-fluent-text-secondary">Configured value</h3>
+                <div role="group" aria-label={`Options for ${humanise(field.name)}`} className="space-y-2">
+                  <button type="button" aria-pressed={!configured} className={choiceButtonClass(!configured)} onClick={() => onChange(undefined)}>
+                    Not configured
+                  </button>
+                  <button type="button" aria-pressed={value === true} className={choiceButtonClass(value === true)} onClick={() => onChange(true)}>Yes</button>
+                  <button type="button" aria-pressed={value === false} className={choiceButtonClass(value === false)} onClick={() => onChange(false)}>No</button>
+                </div>
+              </div>
+            ) : null}
+            {field.name === 'installationSchedule' ? (
+              <div>
+                <h3 className="mb-2 text-xs font-semibold text-fluent-text-secondary">Configured value</h3>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <select
+                    aria-label="Installation schedule"
+                    className={inputClass}
+                    value={schedule ? 'configured' : ''}
+                    onChange={(event) => onChange(event.target.value ? {
+                      '@odata.type': field.itemOdataType,
+                      scheduledInstallDay: dayField?.options?.[1] ?? 'everyday',
+                      scheduledInstallTime: '03:00:00.0000000',
+                    } : undefined)}
+                  >
+                    <option value="">Not configured</option>
+                    <option value="configured">Set schedule</option>
+                  </select>
+                  {schedule && (
+                    <>
+                      <select
+                        aria-label={dayField?.label ?? 'Scheduled install day'}
+                        className={inputClass}
+                        value={typeof schedule.scheduledInstallDay === 'string' ? schedule.scheduledInstallDay : dayField?.options?.[1] ?? 'everyday'}
+                        onChange={(event) => onChange({ ...schedule, scheduledInstallDay: event.target.value })}
+                      >
+                        {(dayField?.options ?? []).map((option) => <option key={option} value={option}>{humanise(option)}</option>)}
+                      </select>
+                      <input
+                        aria-label={timeField?.label ?? 'Scheduled install time'}
+                        className={inputClass}
+                        type="time"
+                        value={typeof schedule.scheduledInstallTime === 'string' ? schedule.scheduledInstallTime.slice(0, 5) : '03:00'}
+                        onChange={(event) => onChange({ ...schedule, scheduledInstallTime: `${event.target.value}:00.0000000` })}
+                      />
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : null}
+            {!field.options?.length && field.type !== 'Boolean' && field.name !== 'installationSchedule' ? (
+              <div>
+                <h3 className="mb-2 text-xs font-semibold text-fluent-text-secondary">Configured value</h3>
+                <input
+                  aria-label={humanise(field.name)}
+                  className={`${inputClass} dark:[color-scheme:dark]`}
+                  type="number"
+                  step={1}
+                  min={field.minimum}
+                  max={field.maximum}
+                  value={value === undefined ? '' : String(value)}
+                  onChange={(event) => onChange(event.target.value === '' ? undefined : Number(event.target.value))}
+                />
+              </div>
+            ) : null}
+            {field.description && (
+              <div>
+                <h3 className="text-xs font-semibold text-fluent-text-secondary">Description</h3>
+                <p className="mt-1 whitespace-pre-line text-sm leading-6 text-fluent-text">{field.description}</p>
+              </div>
+            )}
+            {field.children?.length ? (
+              <div>
+                <h3 className="text-xs font-semibold text-fluent-text-secondary">Schedule fields</h3>
+                <div className="mt-1 space-y-2 text-sm text-fluent-text">
+                  {field.children.map((child) => (
+                    <p key={child.name}>
+                      <span className="font-medium">{child.label ?? humanise(child.name)}</span>
+                      <code className="ml-2 text-xs text-fluent-text-secondary">{child.name}</code>
+                      {child.description && <span className="ml-2 text-fluent-text-secondary">{child.description}</span>}
+                      {child.options?.length ? <span className="ml-2 text-xs text-fluent-text-secondary">Possible values: {child.options.map(humanise).join(', ')}</span> : null}
+                    </p>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            {field.minimum !== undefined || field.maximum !== undefined ? (
+              <div className="text-xs text-fluent-text-secondary">
+                Range: {field.minimum ?? 'No minimum'} – {field.maximum ?? 'No maximum'}
+              </div>
+            ) : null}
+            <div className="text-xs text-fluent-text-secondary">
+              Graph property: <code className="font-mono text-fluent-text">{property}</code>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** The read-only name/value summary the pack page shows, built from the loaded definitions. */
@@ -150,14 +551,16 @@ export default function CommunityPackPoliciesStep({ draft, update, loadDefinitio
           <h2 className="text-lg font-semibold text-fluent-text">Policy Configurations in {draft.manifest.title.trim() || 'Untitled pack'}</h2>
           <p className="mt-0.5 text-sm text-fluent-text-secondary">Expand a policy to review its selected settings and configured values.</p>
         </div>
-        <button
-          type="button"
-          className={primaryButton}
-          disabled={draft.policies.length >= LIMITS.policies}
-          onClick={() => setScreen({ kind: 'basics', index: draft.policies.length, policy: newPolicy(draft.policies.at(-1)?.platforms, '') })}
-        >
-          + New policy
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={primaryButton}
+            disabled={draft.policies.length >= LIMITS.policies}
+            onClick={() => setScreen({ kind: 'basics', index: draft.policies.length, policy: newPolicy(draft.policies.at(-1)?.platforms, '') })}
+          >
+            + New policy
+          </button>
+        </div>
       </div>
       {draft.policies.length === 0 ? (
         <p className="mt-3 rounded-lg border border-dashed border-fluent-border px-4 py-8 text-center text-sm text-fluent-text-secondary">No policies yet. Create one to start adding settings.</p>
@@ -187,7 +590,15 @@ export default function CommunityPackPoliciesStep({ draft, update, loadDefinitio
                         <div className="flex flex-wrap items-start justify-between gap-3 pt-3">
                           <p className="min-w-0 flex-1 whitespace-pre-line text-sm text-fluent-text-secondary">{policy.description || 'No description.'}</p>
                           <div className="flex gap-2">
-                            <button type="button" className={smallSecondary} onClick={() => setScreen({ kind: 'basics', index, policy })}>Edit policy</button>
+                            {(!policy.windowsUpdatePolicy || isWufbPolicyType(policy.windowsUpdatePolicy.resourceType)) && <button
+                              type="button"
+                              className={smallSecondary}
+                              onClick={() => setScreen(policy.windowsUpdatePolicy
+                                ? { kind: 'settings', index }
+                                : { kind: 'basics', index, policy })}
+                            >
+                              Edit policy
+                            </button>}
                             <button
                               type="button"
                               className={smallSecondary}
@@ -199,7 +610,13 @@ export default function CommunityPackPoliciesStep({ draft, update, loadDefinitio
                             </button>
                           </div>
                         </div>
-                        {policy.settings.length === 0 ? (
+                        {policy.windowsUpdatePolicy && isWufbPolicyType(policy.windowsUpdatePolicy.resourceType) ? (
+                          <WufbPolicySummary policy={policy} />
+                        ) : policy.windowsUpdatePolicy ? (
+                          <p className="mt-3 rounded-md border border-fluent-border px-3 py-2 text-sm text-fluent-text-secondary">
+                            This saved Windows Update policy type cannot be authored here. Create a WUfB policy or a standard Settings Catalog policy, then remove this one.
+                          </p>
+                        ) : policy.settings.length === 0 ? (
                           <p className="mt-3 text-sm text-fluent-text-secondary">No settings yet.</p>
                         ) : (
                           <>
@@ -233,6 +650,7 @@ export default function CommunityPackPoliciesStep({ draft, update, loadDefinitio
 
 function PolicyBasics({ initial, isNew, onCancel, onNext }: { initial: DraftPolicy; isNew: boolean; onCancel: () => void; onNext: (policy: DraftPolicy) => void }) {
   const [policy, setPolicy] = useState(initial);
+  const isWufbPolicy = isWufbPolicyType(initial.windowsUpdatePolicy?.resourceType ?? '');
   return (
     <form
       className="max-w-2xl space-y-4"
@@ -259,6 +677,7 @@ function PolicyBasics({ initial, isNew, onCancel, onNext }: { initial: DraftPoli
           id="policy-platform"
           className={`${inputClass} mt-1.5`}
           value={policy.platforms}
+          disabled={isWufbPolicy}
           onChange={(event) => {
             const platforms = event.target.value as CommunityPlatform;
             if (policy.settings.length && !window.confirm('Settings that do not exist for the new platform will be flagged on the Review step. Continue?')) return;
@@ -267,6 +686,7 @@ function PolicyBasics({ initial, isNew, onCancel, onNext }: { initial: DraftPoli
         >
           {COMMUNITY_PLATFORM_IDS.map((id) => <option key={id} value={id}>{COMMUNITY_PLATFORMS[id].label}</option>)}
         </select>
+        {isWufbPolicy && <p className="mt-1 text-xs text-fluent-text-secondary">Native Windows Update for Business policies target Windows devices.</p>}
       </div>
       <div className="flex justify-between gap-3 pt-2">
         <button type="button" className={secondaryButton} onClick={onCancel}>Cancel</button>
@@ -288,8 +708,16 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
   const [catalog, setCatalog] = useState<EditorCatalog | null>(null);
   const [candidates, setCandidates] = useState<Record<string, SettingInstance>>({});
   const [error, setError] = useState('');
+  const isWufbPolicy = isWufbPolicyType(policy.windowsUpdatePolicy?.resourceType ?? '');
   const showEndpointSecurity = policy.platforms === 'windows10' || policy.platforms === 'macOS';
-  const [sourceTab, setSourceTab] = useState<'endpointSecurity' | 'settingsCatalog' | 'selectedSettings'>(showEndpointSecurity ? 'endpointSecurity' : 'settingsCatalog');
+  const showWindowsUpdate = policy.platforms === 'windows10' || isWufbPolicy;
+  const canUseWindowsUpdate = isWufbPolicy || (
+    policy.platforms === 'windows10' && !policy.settings.length && !policy.templateReference && !policy.windowsUpdatePolicy
+  );
+  const [sourceTab, setSourceTab] = useState<'endpointSecurity' | 'settingsCatalog' | 'windowsUpdate' | 'selectedSettings'>(
+    isWufbPolicy ? 'windowsUpdate' : showEndpointSecurity ? 'endpointSecurity' : 'settingsCatalog'
+  );
+  const windowsUpdateMode = isWufbPolicy || sourceTab === 'windowsUpdate';
   const roots = useMemo(() => new Set(catalog?.roots.map(([id]) => id)), [catalog]);
   const present = useMemo(() => policy.settings.reduce((ids, { settingInstance }) => instanceSettingIds(settingInstance, ids), new Set<string>()), [policy.settings]);
   const endpointRoots = useMemo(() => catalog?.roots.filter(([, , , platforms, technologies]) =>
@@ -378,6 +806,12 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
   };
 
   const target = COMMUNITY_PLATFORMS[policy.platforms].label;
+  const tabs: ReadonlyArray<readonly ['endpointSecurity' | 'settingsCatalog' | 'windowsUpdate' | 'selectedSettings', string]> = [
+    ...(showEndpointSecurity ? [['endpointSecurity', 'Endpoint Security'] as const] : []),
+    ['settingsCatalog', 'Settings Catalog'],
+    ...(showWindowsUpdate ? [['windowsUpdate', 'Windows Update'] as const] : []),
+    ...(!windowsUpdateMode ? [['selectedSettings', 'Selected Settings'] as const] : []),
+  ];
   const selectedGroups = [...groupBy(policy.settings, ({ settingInstance }) => {
     let categoryId = getDefinition(settingInstance.settingDefinitionId)?.categoryId ?? '';
     const seen = new Set<string>();
@@ -387,6 +821,68 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
     }
     return browse.categoryMap[categoryId] ?? 'Other';
   })].sort(([a], [b]) => a.localeCompare(b));
+  const navigation = (
+    <>
+      <div role="tablist" aria-label="Settings and policy types" className="mt-3 flex gap-3 overflow-x-auto border-b border-fluent-border sm:gap-5">
+        {tabs.map(([id, label]) => {
+          const disabled = id === 'windowsUpdate' ? !canUseWindowsUpdate : windowsUpdateMode;
+          return (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={sourceTab === id}
+              disabled={disabled}
+              onClick={() => { setSourceTab(id); setError(''); }}
+              className={`-mb-px min-h-10 shrink-0 border-b-2 px-1 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue disabled:cursor-not-allowed disabled:opacity-50 ${id === 'selectedSettings' ? 'ml-auto' : ''} ${id === 'selectedSettings' && policy.settings.length ? 'border-amber-500 text-fluent-text' : sourceTab === id ? 'border-fluent-blue text-fluent-text' : 'border-transparent text-fluent-text-secondary hover:text-fluent-text'}`}
+            >
+              {label}{id === 'selectedSettings' && policy.settings.length > 0 ? ` (${policy.settings.length})` : ''}
+            </button>
+          );
+        })}
+      </div>
+      {showWindowsUpdate && !canUseWindowsUpdate && !windowsUpdateMode && (
+        <p className="mt-2 text-sm text-fluent-text-secondary">
+          Native Windows Update settings are a separate policy type and cannot be mixed with Endpoint Security or Settings Catalog settings.
+        </p>
+      )}
+    </>
+  );
+  const heading = (
+    <div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-fluent-2xl font-semibold text-fluent-text break-words">{policy.name}</h1>
+          <p className="text-fluent-sm text-fluent-text-secondary mt-1">
+            {target} · {isWufbPolicy ? wufbPolicySettingCount(policy) : policy.settings.length} selected
+          </p>
+        </div>
+        {!windowsUpdateMode && (
+          <div className="flex gap-2">
+            <button type="button" className={secondaryButton} onClick={onBack}>Back: Basics</button>
+            <button type="button" className={primaryButton} onClick={onDone}>Done</button>
+          </div>
+        )}
+      </div>
+      {navigation}
+    </div>
+  );
+
+  if (sourceTab === 'windowsUpdate') {
+    return (
+      <WufbPolicyBuilder
+        initial={policy}
+        browse={browse}
+        navigation={navigation}
+        onBack={onBack}
+        onSave={(next) => {
+          setPolicy(() => next);
+          onDone();
+        }}
+      />
+    );
+  }
+
   const selectedContent = (
     <div className="space-y-5 px-4 py-4 sm:px-6">
       {policy.settings.length === 0 ? (
@@ -410,7 +906,6 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
       )}
     </div>
   );
-
   return (
     <div className="flex h-[calc(100dvh-120px)] min-h-[480px] flex-col" data-definitions={definitionsVersion}>
       {error && <p className="border border-red-500 p-3 text-sm text-red-600" role="alert">{error}</p>}
@@ -424,38 +919,7 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
             selectedSettings: sourceTab === 'selectedSettings',
             selectedContent,
             availableCount: catalog ? endpointRoots.length : browse.totalSettings,
-            heading: (
-              <div>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <h1 className="text-fluent-2xl font-semibold text-fluent-text break-words">{policy.name}</h1>
-                    <p className="text-fluent-sm text-fluent-text-secondary mt-1">{target} · {policy.settings.length} selected</p>
-                  </div>
-                  <div className="flex gap-2">
-                    <button type="button" className={secondaryButton} onClick={onBack}>Back: Basics</button>
-                    <button type="button" className={primaryButton} onClick={onDone}>Done</button>
-                  </div>
-                </div>
-                <div role="tablist" aria-label="Settings source" className="mt-3 flex gap-3 border-b border-fluent-border sm:gap-5">
-                  {([
-                    ['endpointSecurity', 'Endpoint Security'],
-                    ['settingsCatalog', 'Settings Catalog'],
-                    ['selectedSettings', 'Selected Settings'],
-                  ] as const).filter(([id]) => id !== 'endpointSecurity' || showEndpointSecurity).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="tab"
-                      aria-selected={sourceTab === id}
-                      onClick={() => { setSourceTab(id); setError(''); }}
-                      className={`-mb-px min-h-10 border-b-2 px-1 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue ${id === 'selectedSettings' ? 'ml-auto' : ''} ${id === 'selectedSettings' && policy.settings.length ? 'border-amber-500 text-fluent-text' : sourceTab === id ? 'border-fluent-blue text-fluent-text' : 'border-transparent text-fluent-text-secondary hover:text-fluent-text'}`}
-                    >
-                      {label}{id === 'selectedSettings' && policy.settings.length > 0 ? ` (${policy.settings.length})` : ''}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ),
+            heading,
           }}
         />
       </SettingPickerContext.Provider>

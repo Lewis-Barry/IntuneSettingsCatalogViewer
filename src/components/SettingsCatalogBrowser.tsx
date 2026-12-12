@@ -28,7 +28,15 @@ interface SettingsCatalogBrowserProps {
   totalSettings: number;
   lastUpdated: string | null;
   /** Picker mode (community pack editor): fixed platform, no URL state, custom heading, fills its container. */
-  picker?: { platform: string; heading: ReactNode; selectedSettings?: boolean; selectedContent?: ReactNode; endpointSecurity?: boolean; availableCount?: number };
+  picker?: {
+    platform: string;
+    heading: ReactNode;
+    selectedSettings?: boolean;
+    selectedContent?: ReactNode;
+    endpointSecurity?: boolean;
+    availableCount?: number;
+    custom?: { search: ReactNode; sidebar: ReactNode; content: ReactNode };
+  };
 }
 
 /** A group of settings from a single category, used when displaying search results */
@@ -218,7 +226,6 @@ export default function SettingsCatalogBrowser({
   const filterDataLoaded = windowsCompatibility ? !!compatibilityReports[windowsCompatibility] : !!filterCounts;
   const compatibilityLoading = !!windowsCompatibility && !filterDataLoaded && !compatibilityError;
   const compatibilityLabel = windowsCompatibility === 'enterprise-only' ? 'Enterprise-only settings' : windowsCompatibility === 'windows-server' ? 'Windows Server settings' : 'AVD multi-session settings';
-  const endpointSecurityMode = picker?.endpointSecurity ?? false;
   const pickerAvailableCount = picker?.availableCount;
 
   const mergeSettingsByCategory = useCallback((byCat: Record<string, SettingDefinition[]>) => {
@@ -312,7 +319,7 @@ export default function SettingsCatalogBrowser({
   }, [selectedCategoryId, searchQuery, windowsCompatibility, categoryTree, loadSettingsForCategories]);
 
   useEffect(() => {
-    if (!windowsCompatibility && (selectedPlatforms.length > 0 || deprecatedOnly) && !filterCounts) {
+    if (!picker?.custom && !windowsCompatibility && (selectedPlatforms.length > 0 || deprecatedOnly) && !filterCounts) {
       loadBrowserJson<FilterCounts>('filter-counts.json')
         .then(setFilterCounts)
         .catch((err) => {
@@ -320,7 +327,7 @@ export default function SettingsCatalogBrowser({
           setSettingsLoadError(true);
         });
     }
-  }, [deprecatedOnly, filterCounts, selectedPlatforms.length, windowsCompatibility]);
+  }, [picker?.custom, deprecatedOnly, filterCounts, selectedPlatforms.length, windowsCompatibility]);
 
   const settingsById = useMemo(() => {
     const byId = new Map<string, SettingDefinition>();
@@ -479,14 +486,16 @@ export default function SettingsCatalogBrowser({
   }, [searchGroups]);
 
   // Compute the displayed settings count based on active platform filter
-  const displayedSettingsCount = useMemo(() => {
-    if (endpointSecurityMode && pickerAvailableCount !== undefined) return pickerAvailableCount;
-    if (windowsCompatibility) return filteredCategoryTree.reduce((count, category) => count + category.settingCount, 0);
-    if (selectedPlatforms.length === 0 && !deprecatedOnly) return totalSettings;
-    if (!filterCounts) return totalSettings;
-    return Object.values(filterCounts).reduce(
-      (count, byKey) => count + countMatching(byKey, selectedPlatforms, deprecatedOnly)[1], 0);
-  }, [endpointSecurityMode, pickerAvailableCount, selectedPlatforms, deprecatedOnly, filterCounts, totalSettings, windowsCompatibility, filteredCategoryTree]);
+  const displayedSettingsCount = pickerAvailableCount ?? (
+    windowsCompatibility
+      ? filteredCategoryTree.reduce((count, category) => count + category.settingCount, 0)
+      : selectedPlatforms.length === 0 && !deprecatedOnly
+        ? totalSettings
+        : !filterCounts
+          ? totalSettings
+          : Object.values(filterCounts).reduce(
+            (count, byKey) => count + countMatching(byKey, selectedPlatforms, deprecatedOnly)[1], 0)
+  );
 
   const isSearching = !windowsCompatibility && !!searchQuery.trim() && !!searchResults?.length;
   const searchCategoryIds = useMemo(
@@ -529,7 +538,7 @@ export default function SettingsCatalogBrowser({
               </h1>
             )}
             {!picker?.selectedSettings && <p className="text-fluent-sm text-fluent-text-secondary mt-1">
-              {compatibilityLoading || (!windowsCompatibility && (selectedPlatforms.length > 0 || deprecatedOnly) && !filterCounts && !settingsLoadError) || (!windowsCompatibility && settingsLoading && isSearching)
+              {!picker?.custom && (compatibilityLoading || (!windowsCompatibility && (selectedPlatforms.length > 0 || deprecatedOnly) && !filterCounts && !settingsLoadError) || (!windowsCompatibility && settingsLoading && isSearching))
                 ? <span className="inline-flex items-center gap-1.5">
                     <span className="w-3 h-3 border-2 border-fluent-blue border-t-transparent rounded-full animate-spin" />
                     Loading settings…
@@ -550,12 +559,14 @@ export default function SettingsCatalogBrowser({
 
         {/* Search bar */}
         {!picker?.selectedSettings && <div>
-          <SearchBar
-            onSearchResults={handleSearchResults}
-            onQueryChange={setSearchQuery}
-            localSearch={!!windowsCompatibility}
-            categoryIds={searchCategoryIds}
-          />
+          {picker?.custom ? picker.custom.search : (
+            <SearchBar
+              onSearchResults={handleSearchResults}
+              onQueryChange={setSearchQuery}
+              localSearch={!!windowsCompatibility}
+              categoryIds={searchCategoryIds}
+            />
+          )}
         </div>}
 
         {/* Platform filters */}
@@ -610,16 +621,18 @@ export default function SettingsCatalogBrowser({
         sidebarHydrated={sidebarHydrated}
         handleResizeStart={handleResizeStart}
         sidebarBody={
-          <CategoryTree
-            categories={filteredCategoryTree}
-            selectedCategoryId={selectedCategoryId}
-            loadingCategoryId={loadingCategoryId}
-            onSelectCategory={handleSelectCategoryMobile}
-          />
+          picker?.custom ? picker.custom.sidebar : (
+            <CategoryTree
+              categories={filteredCategoryTree}
+              selectedCategoryId={selectedCategoryId}
+              loadingCategoryId={loadingCategoryId}
+              onSelectCategory={handleSelectCategoryMobile}
+            />
+          )
         }
       >
         {/* Settings list */}
-        <div ref={settingsScrollRef} aria-busy={searchQuery !== deferredSearchQuery} className="flex-1 overflow-y-auto fluent-scroll bg-white dark:bg-[#1c1c1e]">
+        {picker?.custom ? picker.custom.content : <div ref={settingsScrollRef} aria-busy={searchQuery !== deferredSearchQuery} className="flex-1 overflow-y-auto fluent-scroll bg-white dark:bg-[#1c1c1e]">
           {settingsLoadError && !windowsCompatibility && (
             <div role="alert" className="px-4 py-3 border-b border-fluent-border text-fluent-sm text-fluent-error">
               Could not load some settings. Check your connection, then select the category or search again.
@@ -690,7 +703,7 @@ export default function SettingsCatalogBrowser({
               </p>
             </div>
           )}
-        </div>
+        </div>}
       </BrowserSidebar>}
     </div>
   );

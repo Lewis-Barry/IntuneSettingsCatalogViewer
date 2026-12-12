@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { LIMITS, SubmissionSchema, validatePack, type Issue } from '@/lib/community-pack';
 import { getDefinition } from '@/lib/community-catalog';
 import { toSubmission, type Draft, type DraftPolicy } from '@/lib/community-draft';
+import { isWufbPolicyType } from '@/lib/windows-update-policy';
 import { COMMUNITY_API, captureSession, currentUser, getSession, signIn, signOut, submitPack, type CommunityUser } from '@/lib/community-submit-client';
 import { primaryButton } from './CommunityPackDetailsStep';
 
@@ -43,6 +44,15 @@ export default function CommunityPackReviewStep({ draft, definitionsVersion, idT
     }
     if (idTaken) list.push({ level: 'error', message: 'A community pack with this id already exists.' });
     if (titleTaken) list.push({ level: 'error', message: 'Another community pack already uses this name.' });
+    draft.policies.forEach((policy, index) => {
+      if (policy.windowsUpdatePolicy && !isWufbPolicyType(policy.windowsUpdatePolicy.resourceType)) {
+        list.push({
+          level: 'error',
+          policy: index,
+          message: 'This saved Windows Update policy type cannot be authored here. Remove it and recreate it as a WUfB client policy or Settings Catalog policy.',
+        });
+      }
+    });
     const bytes = new TextEncoder().encode(JSON.stringify(submission)).length;
     if (bytes > LIMITS.submissionBytes) list.push({ level: 'error', message: `The pack is too large (${Math.round(bytes / 1000)} KB, limit ${LIMITS.submissionBytes / 1000} KB).` });
     list.push(...validatePack(submission.policies as DraftPolicy[], getDefinition));

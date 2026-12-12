@@ -246,7 +246,7 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>,
 export function register(server: McpServer): void {
   server.registerTool('create_settings_policy', {
     title: 'Create a Settings Catalog policy JSON',
-    description: 'Generate one unassigned Intune Management import policy as JSON for a custom policy pack. For a large request, first use suggest_policy_groups to plan logically related policies, like the Microsoft baseline packs, and call this tool once per group. Track every source control and report unresolved, conflicting or unsupported requirements. Prefers a compatible Endpoint Security template and rejects incompatible policy types or templates: call again separately for each policy when instructed. Before calling, search for settings, inspect descriptions, defaults, nearby CSP settings and parent options via get_setting, and consult linked Microsoft documentation when needed and available. Suggest additional settings needed for the requested outcome; distinguish evidence from uncertainty and ask about unspecified choices. Automatically includes a formal parent choice only when exactly one catalog option supports the requested children; reports it. Review nearby settings returned as possible leads and revise if needed. Use exact setting and option ids; save each returned JSON using the client. Supports single-value choice, text and integer settings, including group or choice ancestors; collections, secrets and tenant references are not supported. Review and pilot before deployment.',
+    description: 'Generate one unassigned Intune Settings Catalog or Endpoint Security import policy as JSON for a custom policy pack, including Windows Update client settings represented in the Settings Catalog. For a native WUfB profile in the Intune Windows Update section, use create_wufb_policy instead. For a large request, first use suggest_policy_groups to plan logically related policies, like the Microsoft baseline packs, and call this tool once per group. Track every source control and report unresolved, conflicting or unsupported requirements. Prefers a compatible Endpoint Security template and rejects incompatible policy types or templates: call again separately for each policy when instructed. Before calling, search for settings, inspect descriptions, defaults, nearby CSP settings and parent options via get_setting, and consult linked Microsoft documentation when needed and available. Suggest additional settings needed for the requested outcome; distinguish evidence from uncertainty and ask about unspecified choices. Automatically includes a formal parent choice only when exactly one catalog option supports the requested children; reports it. Review nearby settings returned as possible leads and revise if needed. Use exact setting and option ids; save each returned JSON using the client. Supports single-value choice, text and integer settings, including group or choice ancestors; collections, secrets and tenant references are not supported. Review and pilot before deployment.',
     inputSchema: {
       name: z.string().trim().min(1).max(200).describe('Policy name'),
       description: z.string().max(2000).optional(),
@@ -276,6 +276,16 @@ export function register(server: McpServer): void {
 export async function selfCheck(): Promise<void> {
   const { byId } = await settingIndex();
   const templates: EndpointTemplates = [];
+  const wufbClientId = 'device_vendor_msft_policy_config_update_allowmuupdateservice';
+  const wufbClientOption = `${wufbClientId}_1`;
+  const wufbClientPolicy = createPolicy({
+    name: 'WUfB client setting',
+    platform: 'windows10',
+    settings: [{ id: wufbClientId, value: wufbClientOption }],
+  }, byId, templates).policy.settings[0].settingInstance;
+  assert.ok(wufbClientPolicy['@odata.type'] === INSTANCE.choice);
+  assert.equal(wufbClientPolicy.choiceSettingValue.value, wufbClientOption);
+
   const prefix = 'device_vendor_msft_dmclient_provider_{providerid}_configrefresh_';
   const enabled = `${prefix}enabled`;
   const cadence = `${prefix}cadence`;

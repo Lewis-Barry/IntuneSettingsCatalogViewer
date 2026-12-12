@@ -32,7 +32,7 @@ export default function PlatformFilter({
     }
   };
 
-  const allSelected = selectedPlatforms.length === 0; // empty = all
+  const allSelected = selectedPlatforms.length === 0;
 
   return (
     <div className="flex items-center gap-2 flex-wrap">

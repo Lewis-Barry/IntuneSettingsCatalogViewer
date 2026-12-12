@@ -8,6 +8,7 @@ import {
   COMMUNITY_LICENSE,
   buildManifest,
   cleanText,
+  communityPolicyFile,
   createInstance,
   createInstanceWithRequiredChild,
   deploymentKind,
@@ -32,6 +33,7 @@ import { buildCommunityIndex, loadCommunityPacks } from '../src/lib/community-da
 import { effectiveId, emptyDraft, parseDraft } from '../src/lib/community-draft';
 import { loadSettings } from '../src/lib/data';
 import type { SettingInstance } from '../src/lib/export-schemas';
+import { sanitizeWindowsUpdatePolicy, WINDOWS_UPDATE_POLICY_TYPES } from '../src/lib/windows-update-policy';
 
 const root = path.resolve(__dirname, '..');
 const definitions = new Map(loadSettings().map((definition) => [definition.id, definition]));
@@ -90,6 +92,61 @@ check('wrapper groups are relabelled, repeatable ones are not', () => {
   assert.equal(relabelWrapper({ displayName: 'Top Level Setting Group Collection' } as never).displayName, 'Settings group');
 });
 check('valid submission parses', () => assert.ok(SubmissionSchema.safeParse(submission()).success));
+check('Windows update imports are sanitized and remain standalone Graph policies', () => {
+  const imported = parseImportedPolicy({
+    '@odata.type': '#microsoft.graph.windowsUpdateForBusinessConfiguration',
+    '@odata.context': 'https://graph.microsoft.com/beta/$metadata#deviceManagement/deviceConfigurations/$entity',
+    id: 'tenant-policy-id',
+    displayName: 'Pilot ring',
+    description: 'Staged update deployment',
+    qualityUpdatesDeferralPeriodInDays: 0,
+    createdDateTime: '2025-01-01T00:00:00Z',
+    roleScopeTagIds: ['tenant-scope'],
+    assignments: [{ target: { groupId: 'tenant-group' } }],
+  }, 'fallback');
+  const graphPolicy = {
+    '@odata.type': '#microsoft.graph.windowsUpdateForBusinessConfiguration',
+    displayName: 'Pilot ring',
+    description: 'Staged update deployment',
+    qualityUpdatesDeferralPeriodInDays: 0,
+  };
+  assert.deepEqual(imported.windowsUpdatePolicy?.graphPolicy, graphPolicy);
+  assert.deepEqual(imported.settings, []);
+  const parsed = SubmissionSchema.parse(submission({}, { policies: [imported] }));
+  const built = buildManifest(parsed, {
+    authors: [{ login: 'octocat', id: 1 }],
+    contributors: [],
+    createdAt: '2025-01-01T00:00:00.000Z',
+    updatedAt: '2025-01-01T00:00:00.000Z',
+  });
+  assert.equal(built.manifest.policies[0].kind, 'windowsUpdate');
+  assert.equal(built.manifest.policies[0].settingCount, 0);
+  assert.deepEqual(communityPolicyFile(built.files[0].policy), graphPolicy);
+  for (const resourceType of Object.keys(WINDOWS_UPDATE_POLICY_TYPES)) {
+    const policy = parseImportedPolicy({ '@odata.type': resourceType, displayName: 'Update test', id: 'tenant-id' }, 'fallback');
+    assert.equal(policy.windowsUpdatePolicy?.resourceType, resourceType);
+    assert.ok(!('id' in policy.windowsUpdatePolicy!.graphPolicy));
+  }
+  const autopatch = sanitizeWindowsUpdatePolicy({
+    '@odata.type': '#microsoft.graph.windowsUpdates.qualityUpdateRing',
+    displayName: 'Hotpatch pilot',
+    isHotpatchEnabled: true,
+    isPaused: false,
+    audience: { id: 'tenant-audience' },
+    includedGroupAssignment: { groupIds: ['tenant-group'] },
+    id: 'tenant-ring',
+  });
+  assert.deepEqual(autopatch.graphPolicy, {
+    '@odata.type': '#microsoft.graph.windowsUpdates.qualityUpdateRing',
+    displayName: 'Hotpatch pilot',
+    isHotpatchEnabled: true,
+    isPaused: false,
+  });
+  assert.ok(!SubmissionSchema.safeParse(submission({}, {
+    policies: [{ ...imported, windowsUpdatePolicy: { ...imported.windowsUpdatePolicy!, graphPolicy: { ...graphPolicy, id: 'must-not-publish' } } }],
+  })).success);
+  assert.throws(() => parseImportedPolicy({ '@odata.type': '#microsoft.graph.otherPolicy', displayName: 'Unknown' }, 'fallback'), /Unsupported Windows update policy type/);
+});
 check('license agreement is required and fixed on the manifest', () => {
   assert.ok(!SubmissionSchema.safeParse({ ...submission(), licenseAccepted: false }).success);
   const parsed = SubmissionSchema.parse(submission());

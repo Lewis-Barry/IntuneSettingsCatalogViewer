@@ -1,6 +1,6 @@
 'use client';
 
-// Chrome shared by the OIB and MS Security Baseline browsers.
+// Shared chrome for the OIB, MS Security Baseline and Windows Update browsers.
 
 import { memo, useCallback, useRef, useState } from 'react';
 
@@ -45,9 +45,18 @@ interface BrowserSearchBarProps {
   value: string;
   onChange: (value: string) => void;
   pending: boolean;
+  ariaLabel?: string;
+  placeholder?: string;
 }
 
-export function BrowserSearchBar({ hint, value, onChange, pending }: BrowserSearchBarProps) {
+export function BrowserSearchBar({
+  hint,
+  value,
+  onChange,
+  pending,
+  ariaLabel = 'Search baseline settings',
+  placeholder = 'Search for a setting',
+}: BrowserSearchBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   return (
     <div>
@@ -68,11 +77,11 @@ export function BrowserSearchBar({ hint, value, onChange, pending }: BrowserSear
             type="text"
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            placeholder="Search for a setting"
+            placeholder={placeholder}
             className="w-full pl-10 pr-8 py-2 text-fluent-base bg-white dark:bg-[#2c2c2e] border border-fluent-border-strong rounded
                        focus:outline-none focus:border-fluent-blue focus:ring-1 focus:ring-fluent-blue
                        placeholder:text-fluent-text-disabled"
-            aria-label="Search baseline settings"
+            aria-label={ariaLabel}
           />
           {value && (
             <button

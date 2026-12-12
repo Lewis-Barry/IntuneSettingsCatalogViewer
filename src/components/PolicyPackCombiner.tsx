@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import ExportMenu, { downloadTextFile, type ExportFormat } from '@/components/ExportMenu';
 import { basePath } from '@/lib/basePath';
+import { WINDOWS_UPDATE_POLICY_TYPES } from '@/lib/windows-update-policy';
 import { generateCombinedPackCsv, generateCombinedPackHtml } from '@/lib/policy-pack-export';
 import {
   buildCombinedPolicies,
@@ -43,6 +44,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function parsePolicy(value: unknown, file: string): CombinePolicy {
+  if (isRecord(value) && typeof value['@odata.type'] === 'string' && Object.hasOwn(WINDOWS_UPDATE_POLICY_TYPES, value['@odata.type'])) {
+    throw new Error(`${file} is a Windows update Graph policy. Keep it separate; the Settings Catalog overlap combiner cannot merge these resource types.`);
+  }
   if (!isRecord(value) || typeof value.name !== 'string' || !Array.isArray(value.settings) ||
       !value.settings.every((entry) => isRecord(entry) && isRecord(entry.settingInstance))) {
     throw new Error(`Unexpected policy format in ${file}`);

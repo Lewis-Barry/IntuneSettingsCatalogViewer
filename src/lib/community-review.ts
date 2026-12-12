@@ -7,7 +7,11 @@ import type { SettingDefinition } from './types';
 // The settings section of a community pack pull request: friendly names, and on an edit only what changed.
 // Used by the submission Worker (community-submit/); keep it free of browser, Node and React imports.
 
-export type ReviewPolicy = { name: string; settings: Array<{ settingInstance: SettingInstance }> };
+export type ReviewPolicy = {
+  name: string;
+  settings: Array<{ settingInstance: SettingInstance }>;
+  windowsUpdatePolicy?: { resourceType: string; graphPolicy: Record<string, unknown> };
+};
 
 /** GitHub refuses a pull request body over 65,536 characters. */
 export const PR_BODY_LIMIT = 65_536;
@@ -24,6 +28,15 @@ const escapeHtml = (value: string) => escapeMarkup(value).replace(/@/g, '&#64;')
 /** Each configured value as `Name › Child: value`, keyed by definition ids so two versions compare like with like. */
 export function settingLines(policy: ReviewPolicy, definitions: Map<string, SettingDefinition>): Map<string, string> {
   const lines = new Map<string, string>();
+  if (policy.windowsUpdatePolicy) {
+    lines.set('@odata.type', policy.windowsUpdatePolicy.resourceType);
+    for (const [name, value] of Object.entries(policy.windowsUpdatePolicy.graphPolicy)) {
+      if (name === '@odata.type') continue;
+      const serialized = JSON.stringify(value);
+      lines.set(name, `${escapeHtml(oneLine(name))}: ${escapeHtml(oneLine(serialized ?? ''))}`);
+    }
+    return lines;
+  }
   const walk = (nodes: BaselineSetting[] = [], keys: string[], names: string[]) => {
     for (const node of nodes) {
       const key = [...keys, node.settingDefinitionId];

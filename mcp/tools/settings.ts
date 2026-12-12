@@ -182,7 +182,7 @@ export function register(server: McpServer): void {
 
   server.registerTool('search_settings', {
     title: 'Search Intune settings',
-    description: 'Search the Microsoft Intune Settings Catalog (all ~18k configuration and compliance settings, every platform) by keyword. Matches display name, name, keywords, CSP path and description; every word must match. Use this to find a setting id, then call get_setting for its default value, options and recommendations.',
+    description: 'Search the Microsoft Intune Settings Catalog (all ~18k configuration and compliance settings, every platform), including Windows Update for Business client settings. Matches display name, name, keywords, CSP path and description; every word must match. Use this to find a setting id, call get_setting for details, or create_settings_policy to build an importable policy.',
     inputSchema: {
       query: z.string().trim().min(1).describe('Keywords, e.g. "bitlocker startup pin"'),
       platform: z.string().optional().describe('Platform filter, e.g. windows10, macOS, iOS, android, linux'),
@@ -229,6 +229,9 @@ export async function selfCheck(): Promise<void> {
   const id = 'device_vendor_msft_policy_config_devicelock_preventenablinglockscreencamera';
   const hits = await searchSettings({ query: 'lock screen camera' });
   assert.ok(hits.items.some((s) => s.id === id), 'search finds lock screen camera');
+  const wufbClientId = 'device_vendor_msft_policy_config_update_allowmuupdateservice';
+  const wufbClientSettings = await searchSettings({ query: 'Allow MU Update Service', platform: 'windows10' });
+  assert.ok(wufbClientSettings.items.some((s) => s.id === wufbClientId), 'search finds a WUfB client setting');
   const d = await getSettingDetail({ id });
   assert.equal(d.kind, 'found');
   assert.match(d.markdown, /## Default\n\S/);

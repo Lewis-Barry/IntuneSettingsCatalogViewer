@@ -12,6 +12,7 @@ export const COVERAGE: Record<string, Decision> = {
   '/setting/[id]': ['get_setting'],
   '/changelog': ['list_changes', 'changelog_summary'],
   '/compliance': ['compliance_settings'],
+  '/windows-update': ['windows_update_settings', 'create_wufb_policy', 'search_settings'],
   '/baseline': ['oib_lookup'],
   '/baseline/changelog': ['oib_lookup'],
   '/baselines': ['list_baselines', 'get_baseline'],

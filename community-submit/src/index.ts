@@ -485,6 +485,7 @@ async function submit(request: Request, env: Env, user: User): Promise<Response>
       technologies: policy.technologies,
       settings: policy.settings,
       ...(policy.templateReference ? { templateReference: policy.templateReference } : {}),
+      ...(policy.windowsUpdatePolicy ? { windowsUpdatePolicy: policy.windowsUpdatePolicy } : {}),
     })),
     ...oldPolicyFiles
       .filter(({ type, name }) => type === 'file' && name.endsWith('.json') && !built.files.some((item) => item.file === name))

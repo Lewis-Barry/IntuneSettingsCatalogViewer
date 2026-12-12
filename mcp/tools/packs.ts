@@ -14,6 +14,7 @@ import { SettingInstanceSchema } from '../../src/lib/export-schemas.ts';
 import { isWrapperGroup, relabelWrapper } from '../../src/lib/community-catalog.ts';
 import { COMMUNITY_PLATFORMS, communityDirectory, communityHref } from '../../src/lib/community-constants.ts';
 import type { CommunityManifest } from '../../src/lib/community-pack.ts';
+import { WINDOWS_UPDATE_POLICY_TYPES } from '../../src/lib/windows-update-policy.ts';
 import {
   collectSettingIds, findSettingGroups, settingConflictRows, settingDisplayName, settingValueText,
   type CombinePolicyFile, type SettingDisplayInfo,
@@ -30,6 +31,7 @@ export type PackRef = {
   version: string;
   key: string;
   settings: number;
+  windowsUpdatePolicies: number;
   exceptions: number;
   manifest?: CommunityManifest;
 };
@@ -41,18 +43,25 @@ const pageUrl = (r: PackRef) => SITE + (r.manifest ? communityHref(r.manifest.id
 const quote = (text: string) => text.split('\n').map((line) => `> ${line}`);
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const nPolicies = (n: number) => `${n} ${n === 1 ? 'policy' : 'policies'}`;
+const windowsUpdateLabel = (type: string) => Object.hasOwn(WINDOWS_UPDATE_POLICY_TYPES, type)
+  ? WINDOWS_UPDATE_POLICY_TYPES[type as keyof typeof WINDOWS_UPDATE_POLICY_TYPES]
+  : 'Windows update policy';
 
 /** Every pack version, Microsoft first (newest version first per baseline), then community. A failing community
  *  listing (GitHub API rate limit, missing folder on a fork) is reported, not fatal. */
 async function packRefs(loadCommunity = communityPacks): Promise<{ refs: PackRef[]; communityError?: string }> {
   const refs: PackRef[] = (await msPackIndex()).map((e) => ({
-    kind: 'microsoft', name: e.baseline, version: e.version, key: e.directory, settings: e.included, exceptions: e.exceptions,
+    kind: 'microsoft', name: e.baseline, version: e.version, key: e.directory, settings: e.included, windowsUpdatePolicies: 0, exceptions: e.exceptions,
   }));
   try {
     const { packs, skipped } = await loadCommunity();
     for (const { id, versions } of packs) {
       for (const m of versions) {
-        refs.push({ kind: 'community', name: m.title, version: m.version, key: communityDirectory(id, m.version), settings: settingsTotal(m), exceptions: 0, manifest: m });
+        refs.push({
+          kind: 'community', name: m.title, version: m.version, key: communityDirectory(id, m.version),
+          settings: settingsTotal(m), windowsUpdatePolicies: m.policies.filter((policy) => policy.kind === 'windowsUpdate').length,
+          exceptions: 0, manifest: m,
+        });
       }
     }
     return { refs, communityError: skipped ? `${skipped} community pack version(s) could not be read by this MCP version; update it` : undefined };
@@ -109,7 +118,7 @@ export async function listPolicyPacks(args: { query?: string; source?: 'microsof
       const m = versions[0].manifest;
       out.push('', `### ${versions[0].name}${m ? ` — by ${m.authors.map((a) => a.login).join(', ')}` : ''}`);
       if (m) out.push(...quote(oneLine(m.description, 200)));
-      out.push(...versions.map((r) => `- ${r.version} — ${r.manifest ? `${nPolicies(r.manifest.policies.length)}, ${plural(r.settings, 'setting')}, ${platformLabels(r.manifest)}` : plural(r.settings, 'top-level setting')}${r.exceptions ? ` · ⚠ ${plural(r.exceptions, 'exception')} (pack incomplete)` : ''} · \`${r.key}\``));
+      out.push(...versions.map((r) => `- ${r.version} — ${r.manifest ? `${nPolicies(r.manifest.policies.length)}, ${plural(r.settings, 'setting')}${r.windowsUpdatePolicies ? `, ${plural(r.windowsUpdatePolicies, 'Windows update policy')}` : ''}, ${platformLabels(r.manifest)}` : plural(r.settings, 'top-level setting')}${r.exceptions ? ` · ⚠ ${plural(r.exceptions, 'exception')} (pack incomplete)` : ''} · \`${r.key}\``));
     }
   }
   return out.join('\n') + communityNote(args.source === 'microsoft' ? undefined : communityError);
@@ -126,9 +135,15 @@ async function loadPack(r: PackRef): Promise<{ policies: LoadedPolicy[]; excepti
     return { policies, exceptions: report.exceptions };
   }
   const m = r.manifest!;
-  const policies = await Promise.all(m.policies.map(async (p) => ({
-    file: p.file, policy: (await communityPolicy(m.id, m.version, p.file)) as PackPolicy, label: `${COMMUNITY_PLATFORMS[p.platforms].label} · ${p.technologies}`,
-  })));
+  const policies = await Promise.all(m.policies.map(async (p) => {
+    const policy = await communityPolicy(m.id, m.version, p.file) as PackPolicy;
+    return {
+      file: p.file, policy,
+      label: policy.windowsUpdatePolicy
+        ? `${COMMUNITY_PLATFORMS[p.platforms].label} · ${windowsUpdateLabel(policy.windowsUpdatePolicy.resourceType)}`
+        : `${COMMUNITY_PLATFORMS[p.platforms].label} · ${p.technologies}`,
+    };
+  }));
   return { policies, exceptions: [] };
 }
 
@@ -151,7 +166,7 @@ export function packHeader(r: PackRef, policyCount: number, exceptions: PackExce
   const m = r.manifest;
   const out = [
     `# ${r.name} — ${r.version} (${m ? 'community pack' : 'Microsoft baseline pack'})`,
-    `${nPolicies(policyCount)} · ${plural(r.settings, m ? 'setting' : 'top-level setting')}${m ? ` · ${platformLabels(m)}` : ''}`,
+    `${nPolicies(policyCount)} · ${plural(r.settings, m ? 'setting' : 'top-level setting')}${r.windowsUpdatePolicies ? ` · ${plural(r.windowsUpdatePolicies, 'Windows update policy')}` : ''}${m ? ` · ${platformLabels(m)}` : ''}`,
     `Page: ${pageUrl(r)} · Download: ${SITE}/policy-pack-downloads/${r.key}.zip`,
   ];
   if (m) {
@@ -180,8 +195,8 @@ export async function getPolicyPack(args: { pack: string; version?: string; poli
   const q = args.query?.trim().toLowerCase();
   if (!pq && !q) {
     out.push('', '## Policies', ...policies.map(({ policy, label, note }) =>
-      `- **${policy.name}** — ${label} · ${plural(policy.settings.length, 'top-level setting')}${note ? `\n  _${oneLine(note, 300)}_` : ''}`));
-    out.push('', '_Pass `policy` (part of a policy name) or `query` (a setting name) to see settings and their configured values._');
+      `- **${policy.name}** — ${label} · ${policy.windowsUpdatePolicy ? 'sanitized Graph policy JSON' : plural(policy.settings.length, 'top-level setting')}${note ? `\n  _${oneLine(note, 300)}_` : ''}`));
+    out.push('', '_Pass `policy` (part of a policy name) or `query` (a setting name or Windows update policy field) to see configured values._');
     return { ok: true, value: out.join('\n') };
   }
 
@@ -194,17 +209,26 @@ export async function getPolicyPack(args: { pack: string; version?: string; poli
       return { policy, label, settings: q ? tree.filter((s) => matches(s, q)) : tree };
     })
     .filter((s) => s.settings.length);
+  const updatePolicies = policies.filter(({ policy }) =>
+    !!policy.windowsUpdatePolicy &&
+    (!pq || policy.name.toLowerCase().includes(pq)) &&
+    (!q || JSON.stringify(policy.windowsUpdatePolicy.graphPolicy).toLowerCase().includes(q)));
   const hits = sections.flatMap((s) => s.settings.map((setting) => ({ section: s, setting })));
-  if (!hits.length) {
-    out.push('', `No settings match${pq ? ` policy "${args.policy}"` : ''}${q ? ` query "${args.query}"` : ''}. Policies: ${policies.map((p) => p.policy.name).join('; ')}`);
+  if (!hits.length && !updatePolicies.length) {
+    out.push('', `No policy content matches${pq ? ` policy "${args.policy}"` : ''}${q ? ` query "${args.query}"` : ''}. Policies: ${policies.map((p) => p.policy.name).join('; ')}`);
     return { ok: true, value: out.join('\n') };
   }
   const { shown, more } = capped(hits, args.limit);
-  out.push('', `${plural(hits.length, 'top-level setting')} match`);
+  if (hits.length) out.push('', `${plural(hits.length, 'top-level setting')} match`);
   let current: unknown;
   for (const { section, setting } of shown) {
     if (section !== current) { out.push('', `## ${section.policy.name}`, `_${section.label}_`); current = section; }
     out.push(...row(setting));
+  }
+  for (const { policy, label } of updatePolicies) {
+    const json = JSON.stringify(policy.windowsUpdatePolicy!.graphPolicy, null, 2).split('\n').slice(0, 200);
+    out.push('', `## ${policy.name}`, `_${label}_`, ...quote(json.join('\n')));
+    if (json.length === 200) out.push('…payload preview limited to 200 lines; use the download link for the full file.');
   }
   return { ok: true, value: out.join('\n') + moreNote(more) };
 }
@@ -221,6 +245,9 @@ export async function combinePolicyPacks(args: { packs: string[]; limit?: number
     refs.push(found.value);
   }
   const loaded = await Promise.all(refs.map(loadPack));
+  if (loaded.some(({ policies }) => policies.some(({ policy }) => policy.windowsUpdatePolicy))) {
+    return { ok: false, error: 'Windows update Graph policies cannot be combined with the Settings Catalog overlap combiner. Download and manage those policy files separately.' };
+  }
   const sources: CombinePolicyFile[] = refs.flatMap((r, i) => loaded[i].policies.map(({ file, policy }) => ({
     baseline: r.kind === 'community' ? `${r.name} (community)` : r.name, version: r.version, directory: r.key, file, policy,
   })));
@@ -292,7 +319,7 @@ export function register(server: McpServer): void {
 
   server.registerTool('get_policy_pack', {
     title: 'Get a policy pack',
-    description: 'Show one policy pack: its policies (type, scope, platform), exceptions, download link and, for community packs, author, description, notes and references. Add policy (part of a policy name) or query (a setting name) to see the settings and configured values inside. Defaults to the newest version of the pack.',
+    description: 'Show one policy pack: its policies (type, scope, platform), exceptions, download link and, for community packs, author, description, notes and references. Add policy (part of a policy name) or query (a setting name or Windows update policy field) to see configured values or sanitized Graph policy JSON. Defaults to the newest version of the pack.',
     inputSchema: {
       pack,
       version: z.string().optional().describe('Version, e.g. "25H2", "Version 25H2" or "1.0" (default: newest)'),
@@ -305,7 +332,7 @@ export function register(server: McpServer): void {
 
   server.registerTool('combine_policy_packs', {
     title: 'Combine policy packs',
-    description: 'Check what happens when you deploy several policy packs together (Microsoft and/or community): which settings appear in more than one pack with different values and need a choice, which repeat with identical values, and how many are unique. Use for "do these packs conflict" or "can I combine the Windows baseline with pack X". Pass pack ids from list_policy_packs (one version per pack); a name picks its newest version.',
+    description: 'Check what happens when you deploy several Settings Catalog policy packs together (Microsoft and/or community): which settings appear in more than one pack with different values and need a choice, which repeat with identical values, and how many are unique. Windows update Graph policies cannot be merged and are rejected. Pass pack ids from list_policy_packs (one version per pack); a name picks its newest version.',
     inputSchema: {
       packs: z.array(z.string().trim().min(1)).min(2).max(9).describe('2–9 pack ids or names'),
       limit: z.number().int().min(1).max(100).optional().describe('Max rows per section (default 20)'),

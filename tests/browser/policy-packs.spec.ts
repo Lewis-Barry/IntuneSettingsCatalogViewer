@@ -66,6 +66,123 @@ test('a community draft downloads as a ZIP with one importable JSON file per pol
   expect(policy.settings).toHaveLength(1);
 });
 
+test('community editor keeps Windows Update settings available in the standard Settings Catalog', async ({ page }) => {
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  const windowsUpdateTab = page.getByRole('tab', { name: 'Windows Update', exact: true });
+  await page.getByRole('button', { name: '+ New policy', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('WUfB client settings');
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await expect(windowsUpdateTab).toBeVisible();
+  await expect(windowsUpdateTab).toBeEnabled();
+  await page.getByRole('tab', { name: 'Settings Catalog', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('Allow MU Update Service');
+  const row = page.locator('[role="row"]').filter({ has: page.getByText('Allow MU Update Service', { exact: true }) });
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: 'Expand setting', exact: true }).click();
+  const options = page.getByRole('group', { name: 'Options for Allow MU Update Service', exact: true });
+  await options.getByRole('button', { name: /^Allowed\. Accepts updates received through Microsoft Update/ }).click();
+  await row.getByRole('button', { name: 'Add Allow MU Update Service', exact: true }).click();
+  await expect(windowsUpdateTab).toBeDisabled();
+  const selectedTab = page.getByRole('tab', { name: 'Selected Settings (1)', exact: true });
+  await selectedTab.click();
+  const selected = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'Allow MU Update Service' }) });
+  await expect(selected).toContainText('Allowed. Accepts updates received through Microsoft Update.');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  const policy = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'WUfB client settings' }) });
+  await policy.locator('summary').click();
+  await expect(policy).toContainText('Allow MU Update Service');
+  await expect(policy).not.toContainText('Graph');
+});
+
+test('community editor builds a native WUfB update policy for Intune', async ({ page }) => {
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  await page.getByRole('button', { name: '+ New policy', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('WUfB Ring 1 Pilot');
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Windows Update', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'WUfB Ring 1 Pilot', exact: true })).toBeVisible();
+  await expect(page.getByText('Loading settings…', { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/^\d+ settings available$/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Done', exact: true })).toBeVisible();
+  await expect(page.getByRole('treeitem', { name: /Windows Update for Business/ })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Endpoint Security', exact: true })).toBeDisabled();
+  await expect(page.getByRole('tab', { name: 'Settings Catalog', exact: true })).toBeDisabled();
+  await page.getByRole('row').filter({ hasText: /quality updates deferral period in days/i }).getByRole('button', { name: 'Expand setting', exact: true }).click();
+  await expect(page.getByLabel('Quality updates deferral period in days')).toHaveCSS('color-scheme', 'dark');
+  await page.getByLabel('Quality updates deferral period in days').fill('0');
+  await page.getByRole('row').filter({ hasText: /drivers excluded/i }).getByRole('button', { name: 'Expand setting', exact: true }).click();
+  await page.getByRole('group', { name: 'Options for Drivers excluded' }).getByRole('button', { name: 'No', exact: true }).click();
+  await page.getByRole('row').filter({ hasText: /installation schedule/i }).getByRole('button', { name: 'Expand setting', exact: true }).click();
+  await page.getByLabel('Installation schedule').selectOption('configured');
+  await page.getByLabel('Scheduled install day').selectOption('everyday');
+  await page.getByLabel('Scheduled install time').fill('03:00');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  const policy = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'WUfB Ring 1 Pilot' }) });
+  await policy.locator('summary').click();
+  await expect(policy).toContainText('Quality updates deferral period in days');
+  await expect(policy).toContainText('Installation schedule');
+  await policy.getByRole('button', { name: 'Edit policy', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Windows Update', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: 'Settings Catalog', exact: true })).toBeDisabled();
+  await page.getByRole('row').filter({ hasText: /quality updates deferral period in days/i }).getByRole('button', { name: 'Expand setting', exact: true }).click();
+  await expect(page.getByLabel('Quality updates deferral period in days')).toHaveValue('0');
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  const downloadPromise = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download ZIP', exact: true }).click();
+  const download = await downloadPromise;
+  const contents = unzipSync(readFileSync(await download.path()));
+  const policyFile = Object.keys(contents).find((name) => name.endsWith('.json'));
+  expect(policyFile).toBeTruthy();
+  const imported = JSON.parse(new TextDecoder().decode(contents[policyFile!]));
+  expect(imported['@odata.type']).toBe('#microsoft.graph.windowsUpdateForBusinessConfiguration');
+  expect(imported.displayName).toBe('WUfB Ring 1 Pilot');
+  expect(imported.qualityUpdatesDeferralPeriodInDays).toBe(0);
+  expect(imported.driversExcluded).toBe(false);
+  expect(imported.installationSchedule).toEqual({
+    '@odata.type': 'microsoft.graph.windowsUpdateScheduledInstall',
+    scheduledInstallDay: 'everyday',
+    scheduledInstallTime: '03:00:00.0000000',
+  });
+  expect(imported).not.toHaveProperty('assignments');
+  expect(imported).not.toHaveProperty('id');
+});
+
+test('unsupported legacy Windows Update policies stay recoverable but cannot be edited or submitted', async ({ page }) => {
+  const resourceType = '#microsoft.graph.windowsUpdates.qualityUpdatePolicy';
+  await page.addInitScript((type) => {
+    localStorage.setItem('community-pack-draft:new', JSON.stringify({
+      kind: 'community-pack-draft',
+      schema: 1,
+      mode: 'new',
+      manifest: {},
+      policies: [{
+        key: 'legacy-autopatch',
+        name: 'Legacy Autopatch policy',
+        description: '',
+        platforms: 'windows10',
+        technologies: 'mdm',
+        settings: [],
+        windowsUpdatePolicy: {
+          resourceType: type,
+          graphPolicy: { '@odata.type': type, displayName: 'Legacy Autopatch policy', approvalSettings: [] },
+        },
+      }],
+    }));
+  }, resourceType);
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  const policy = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'Legacy Autopatch policy' }) });
+  await expect(policy).toContainText('Legacy Windows Update policy');
+  await policy.locator('summary').click();
+  await expect(policy.locator('pre')).toHaveCount(0);
+  await expect(policy.getByRole('button', { name: 'Edit policy', exact: true })).toHaveCount(0);
+  await expect(policy).toContainText('This saved Windows Update policy type cannot be authored here');
+  await page.getByRole('button', { name: '3. Review and submit', exact: true }).click();
+  await expect(page.getByText(/cannot be authored here\. Remove it and recreate it as a WUfB client policy or Settings Catalog policy/)).toBeVisible();
+});
+
 test('community policy list groups platforms without changing the edited policy', async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('community-pack-draft:new', JSON.stringify({

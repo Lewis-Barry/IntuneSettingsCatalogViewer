@@ -16,9 +16,10 @@ Use this file to locate code quickly. Paths are relative to the repository root.
 
 | Route | Page file | Main component(s) | Purpose |
 |---|---|---|---|
-| `/` | `src/app/page.tsx` | `src/components/SettingsCatalogBrowser.tsx` | Full Settings Catalog browse/search |
+| `/` | `src/app/page.tsx` | `src/components/SettingsCatalogBrowser.tsx` | Full Settings Catalog browse/search and platform/compatibility filters |
 | `/setting/[id]/` | `src/pages/setting/[id].tsx` | `src/components/SettingDetail.tsx`, `src/components/SettingRow.tsx` | Generated page for one catalog setting |
 | `/compliance/` | `src/app/compliance/page.tsx` | `src/components/ComplianceBrowser.tsx` | Classic/typed compliance policy settings, build-time loaded |
+| `/windows-update/` | `src/app/windows-update/page.tsx` | `src/components/WindowsUpdateSettingsBrowser.tsx` | WUfB, Autopatch, Hotpatch, and Windows Update client-policy browser |
 | `/changelog/` | `src/app/changelog/page.tsx` | `src/components/ChangelogViewer.tsx` | Settings Catalog snapshot changelog |
 | `/baseline/` | `src/app/baseline/page.tsx` | `src/components/OIBBrowser.tsx` | OpenIntuneBaseline policy browser |
 | `/baseline/changelog/` | `src/app/baseline/changelog/page.tsx` | `src/components/OIBChangelogViewer.tsx` | Compare two OIB releases |
@@ -26,8 +27,8 @@ Use this file to locate code quickly. Paths are relative to the repository root.
 | `/baselines/changelog/` | `src/app/baselines/changelog/page.tsx` | `src/components/BaselineChangelogViewer.tsx` | Compare Microsoft baseline versions or imports |
 | `/policy-packs/` | `src/app/policy-packs/page.tsx` | `src/components/PolicyPackGrid.tsx` | Download generated Microsoft baseline policy packs by version |
 | `/policy-packs/community/` | `src/app/policy-packs/community/page.tsx` | `src/components/CommunityPackGrid.tsx` | Browse approved community packs and their versions |
-| `/policy-packs/community/[id]/[version]/` | `src/app/policy-packs/community/[id]/[version]/page.tsx` | `src/components/PolicySettingTree.tsx`, `src/components/PackVersionSelect.tsx` | Browse a community pack version, description, authors and configured settings |
-| `/policy-packs/community/editor/` | `src/app/policy-packs/community/editor/page.tsx` | `src/components/CommunityPackEditor.tsx`, `CommunityPackDetailsStep.tsx`, `CommunityPackPoliciesStep.tsx`, `CommunityPackReviewStep.tsx`, `CommunitySettingEditor.tsx`, `SettingPickerContext.tsx` | Create, edit or version a community pack; add settings from Endpoint Security or the Settings Catalog tabs; drafts stay in localStorage until explicit submission |
+| `/policy-packs/community/[id]/[version]/` | `src/app/policy-packs/community/[id]/[version]/page.tsx` | `src/components/PolicySettingTree.tsx`, `src/components/PackVersionSelect.tsx` | Browse a community pack version, description, authors, configured settings and sanitized Windows update Graph policies |
+| `/policy-packs/community/editor/` | `src/app/policy-packs/community/editor/page.tsx` | `src/components/CommunityPackEditor.tsx`, `CommunityPackDetailsStep.tsx`, `CommunityPackPoliciesStep.tsx`, `CommunityPackReviewStep.tsx`, `CommunitySettingEditor.tsx`, `SettingPickerContext.tsx` | Create, edit or version a community pack; add Settings Catalog settings or native Windows Update for Business policies; drafts stay in localStorage until explicit submission |
 | `/policy-packs/combine/` | `src/app/policy-packs/combine/page.tsx` | `src/components/PolicyPackCombiner.tsx` | Resolve overlapping settings, review neutral output policies and download a combined ZIP |
 | `/policy-packs/[directory]/` | `src/app/policy-packs/[directory]/page.tsx` | `src/components/PackVersionSelect.tsx` | Browse a pack version's generated policies, nested settings and configured values |
 | `/mcp/` | `src/app/mcp/page.tsx` | `src/components/McpInstallGuide.tsx` | MCP installation and usage guide |
@@ -56,13 +57,13 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
   - Mobile hamburger/menu behavior
 - `src/components/PolicyPackGrid.tsx`
   - Version-selectable policy pack cards, detail links and downloads
-- `src/components/CommunityPackGrid.tsx`, `CommunityPackDetail.tsx`
-  - Community pack list and version detail UI; loads static data built from `community-packs/`
+- `src/components/CommunityPackGrid.tsx`, `src/app/policy-packs/community/[id]/[version]/page.tsx`
+  - Community pack list and version detail UI; loads static data built from `community-packs/`. Typed Windows update policies are shown as sanitized Graph JSON, separate from Settings Catalog setting trees.
 - `src/components/CommunityPackEditor.tsx`, `CommunityPackDetailsStep.tsx`, `CommunityPackPoliciesStep.tsx`, `CommunityPackReviewStep.tsx`, `CommunitySettingEditor.tsx`
-  - LocalStorage-backed pack editor with a read-only expandable policy list and separate create/edit screens (pack steps are hidden while building a policy). New pack IDs are suggested from the pack name only (the ID is shared by every version); an explicit custom ID remains available. Policies can be deleted from the list. The draft is kept after submitting and records the pull request, so submitting again updates it; a damaged saved draft is refused with an option to discard it. Endpoint Security shows only for Windows and macOS; other platforms (including Linux, Android AOSP, tvOS and visionOS) start on Settings Catalog. Every catalog root for the policy's platform is selectable regardless of technology or usage, except template-only redirect definitions (labelled "Template only"); the policy's `technologies` are derived from its settings (`policyTechnologies` in `src/lib/community-pack.ts`). A policy holds one Intune deployment kind (`deploymentKind`: device configuration, compliance, Exchange Online, enrollment, app management, EPM, Linux MDM, etc.); once it has settings, catalog rows of another kind show "Separate policy" and `validatePolicy` rejects mixes. Expanded catalog rows stage clickable options or inputs before Add confirms them, without platform/technology chips or CSP paths; descriptions sit below values. The amber Edit action expands an already selected catalog row; changes save immediately to the draft, with validation errors shown. The Selected Settings tab has an amber underline once settings are added, groups settings under alphabetically sorted top-level catalog category headings, and provides the same option cards with Confirm changes/Cancel. Review shows name, version and edition alongside theme-aware validation checks and submission.
+  - LocalStorage-backed pack editor with a read-only expandable policy list and separate create/edit screens (pack steps are hidden while building a policy). New pack IDs are suggested from the pack name only (the ID is shared by every version); an explicit custom ID remains available. Policies can be deleted from the list. The draft is kept after submitting and records the pull request, so submitting again updates it; a damaged saved draft is refused with an option to discard it. Endpoint Security shows only for Windows and macOS; other platforms (including Linux, Android AOSP, tvOS and visionOS) start on Settings Catalog. Windows Update client settings remain available in the standard Settings Catalog picker (97 roots), and a dedicated WUfB builder creates native `windowsUpdateForBusinessConfiguration` policies with typed controls for configurable fields. Imported WUfB policies can be edited; other saved Graph policy types remain recoverable as read-only entries and block submission until removed. WUfB exports contain the native policy body without assignments or read-only Graph metadata. Every catalog root for the policy's platform is selectable regardless of technology or usage, except template-only redirect definitions (labelled "Template only"); the policy's `technologies` are derived from its settings (`policyTechnologies` in `src/lib/community-pack.ts`). A policy holds one Intune deployment kind (`deploymentKind`: device configuration, compliance, Exchange Online, enrollment, app management, EPM, Linux MDM, etc.); once it has settings, catalog rows of another kind show "Separate policy" and `validatePolicy` rejects mixes. Expanded catalog rows stage clickable options or inputs before Add confirms them, without platform/technology chips or CSP paths; descriptions sit below values. The amber Edit action expands an already selected catalog row; changes save immediately to the draft, with validation errors shown. The Selected Settings tab has an amber underline once settings are added, groups settings under alphabetically sorted top-level catalog category headings, and provides the same option cards with Confirm changes/Cancel. Review shows name, version and edition alongside theme-aware validation checks and submission.
   - The policy list groups policies under platform headings styled with the browser's OS pills; editing keeps the original draft policy order. Nested value forms use aligned label/input rows, inline description controls and shared collection entry regions instead of recursively indented cards. Single-entry wrappers are flattened visually; Clear configuration and Add entry preserve their editing controls.
-- `src/lib/community-pack.ts`, `community-data.ts`, `community-draft.ts`, `community-catalog.ts`, `community-submit-client.ts`, `community-review.ts` (pull request settings summary: friendly names, `diff` of changes on an edit, cut to GitHub's description limit; used by the Worker)
-  - Shared schema and catalog validation, build-time pack loader, editor draft/catalog helpers, and optional submission Worker client
+- `src/lib/community-pack.ts`, `windows-update-policy.ts`, `community-data.ts`, `community-draft.ts`, `community-catalog.ts`, `community-submit-client.ts`, `community-review.ts` (pull request settings summary: friendly names, `diff` of changes on an edit, cut to GitHub's description limit; used by the Worker)
+  - Shared schema and catalog validation, Windows update Graph JSON sanitization, build-time pack loader, editor draft/catalog helpers, and optional submission Worker client
   - Catalog validation (editor and `check-community-packs`; the Worker checks the schema only) also rejects missing required children, plain text on secret settings and technologies no setting supports. Policies may carry a `templateReference` (and settings their template ids) so Endpoint Security exports round-trip. Pack titles are unique; ids and versions exclude Windows device names.
   - The editor catalog labels wrapper top-level groups with their catalog category name and omits the wrapper's description; stored setting IDs are unchanged. A wrapper (`isWrapperGroup`) is a synthetic group (AirPlay) or a single-instance group named after a CSP path placeholder or payload key (" Provider ID" → Config Refresh, `com.apple.font` → Font).
 - `community-submit/`
@@ -84,7 +85,7 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
   - Theme types and localStorage application
 
 For navbar changes:
-- Desktop navbar hierarchy: `src/components/SiteChrome.tsx` — Browse contains Settings Catalog and Compliance; OIB and MS Baselines link directly to Lookup, with Changelog as the right-side hover option
+- Desktop navbar hierarchy: `src/components/SiteChrome.tsx` — Browse contains Settings Catalog, Windows Update, and Compliance; OIB and MS Baselines link directly to Lookup, with Changelog as the right-side hover option
 - Mobile navbar hierarchy: `src/components/MobileNav.tsx` — mirrors the Browse and nested Baselines dropdown structure
 - Theme control: `src/components/ThemeToggle.tsx`
 
@@ -95,15 +96,17 @@ The main browse/search feature spans these files:
 | File | Responsibility |
 |---|---|
 | `src/app/page.tsx` | Build-time loads shared slim-tree/category-map props via `loadBrowseProps()` |
-| `src/lib/data.ts` | Build-time JSON loaders, including `loadBrowseProps()` shared by home and community editor |
-| `src/components/SettingsCatalogBrowser.tsx` | Catalog state machine: category selection, search, platform/deprecated/compatibility filters, lazy shards, exports; optional fixed-platform picker and Endpoint Security filter modes |
+| `src/lib/data.ts` | Build-time JSON loaders, including `loadBrowseProps()` shared by the home page, Windows Update page, and community editor |
+| `src/components/SettingsCatalogBrowser.tsx` | Catalog state machine: category selection, search, platform/deprecated/compatibility filters, lazy shards, exports; picker mode supports fixed-platform, Endpoint Security, and custom native WUfB content in the shared settings-picker shell |
+| `src/components/WindowsUpdateSettingsBrowser.tsx` | Dedicated Windows Update page with shared browser header/sidebar, search and family filters, expandable Graph policy rows, and Settings Catalog client-policy settings |
+| `src/components/BrowserParts.tsx` | Shared browser header and search bar used by baseline and Windows Update pages |
 | `src/components/SearchBar.tsx` | Debounced search input and loading state |
 | `src/components/CategoryTree.tsx` | Hierarchical desktop/mobile category tree |
 | `src/components/BrowserSidebar.tsx` | Shared sidebar shell, mobile drawer, resize state |
 | `src/components/SettingsList.tsx` | Virtualized browse/search result list and setting grouping |
 | `src/components/SettingRow.tsx` | Expandable setting row shared by catalog and baseline-style browsers; supports optional picker actions and editable detail panels through `SettingPickerContext` without changing the read-only catalog |
 | `src/components/SettingDetail.tsx` | Expanded setting fields, options, descriptions, CSP information |
-| `src/components/PlatformFilter.tsx` | Platform filter UI |
+| `src/components/PlatformFilter.tsx` | Platform and deprecated-setting filter UI |
 | `src/components/PlatformIcons.tsx` | Platform icon and label mappings |
 | `src/components/HighlightText.tsx` | Search-query highlighting |
 | `src/components/ExportMenu.tsx` | Shared export dropdown/format primitives |
@@ -142,6 +145,17 @@ Generated URLs use `settingSlug(setting.id)`. Setting links from App Router page
 - Source catalog: `data/compliance-templates.json`
 
 The compliance page is intentionally server-rendered at build time. Do not move the templates catalog into `public/` unless the loading behavior is deliberately changed.
+
+## Windows Update browser
+
+- Route: `src/app/windows-update/page.tsx`
+- Browser: `src/components/WindowsUpdateSettingsBrowser.tsx`
+- Build-time browse props: `src/lib/data.ts` (`loadBrowseProps`)
+- Graph policy reference schema (read-only): `src/lib/windows-update-catalog.ts`
+- Existing client-policy settings load from the Windows Update category shards
+- MCP coverage: `windows_update_settings`, `create_wufb_policy` and `search_settings` in `scripts/mcp-coverage-check.ts`
+
+The page is linked under Browse in both desktop and mobile navigation; it is separate from the main Settings Catalog platform filters.
 
 ## Changelog
 
@@ -202,6 +216,7 @@ Start in these files when a change crosses multiple screens:
 | `src/lib/settings-grouping.ts` | `getCspPath`, `groupSettings`, `countVisibleSettings` |
 | `src/lib/sku-labels.ts` | `WindowsCompatibility`, `matchesWindowsCompatibility`, SKU display labels |
 | `src/lib/compliance-types.ts` | `ComplianceTemplate`, `ComplianceProperty`, `ComplianceRow`, `matchesQuery`, `humanise`, `typeLabel` |
+| `src/lib/windows-update-catalog.ts` | WUfB, Autopatch, and Hotpatch Graph resource/property reference catalog shared by the Windows Update page and MCP |
 | `src/lib/baseline-types.ts` | `BaselineIndex`, `BaselineFamily`, `BaselineVersionMeta`, `BaselineShard`, `BaselineSetting` |
 | `src/lib/oib-types.ts` | `OIBPolicy`, `OIBSetting`, `OIBVersion`, `OIBFolderNode`, `buildSidebarTree`, policy flatten/parse helpers |
 | `src/lib/oib-changelog-types.ts` | `VersionDiff`, `PolicyDiff`, `SettingChange`, version shard types |
@@ -280,7 +295,7 @@ Use `package.json` for the exact refresh/check/build commands.
 
 The push deploy filters exclude repository documentation, agent instructions, `.github/**`, `mcp/**`, test-only files, generated data, and data-refresh-only public assets. Keep application source, generators, `package.json`, and site-facing files under `public/` outside the exclusion list; MCP-only and test-only changes must not trigger a Pages deployment.
 
-`tests/browser/catalog.spec.ts` exercises search, filtering, expansion and category-load failure/retry against the static export. `tests/browser/policy-packs.spec.ts` covers baseline downloads and the community editor's license gate. `scripts/check-selection.test.mjs` verifies the PR selection rules.
+`tests/browser/catalog.spec.ts` exercises catalog search, filtering, expansion, the Windows Update browser, and category-load failure/retry against the static export. `tests/browser/policy-packs.spec.ts` covers baseline downloads, community editor licensing, standard-catalog Windows Update authoring, native WUfB policy creation, and unsupported legacy policy recovery.
 
 ## MCP server
 
@@ -290,7 +305,7 @@ The standalone server is under `mcp/` and must not be treated as a Next.js route
 - `mcp/data.ts` — loaders and in-memory indexes
 - `data/endpoint-security-templates.json` — committed Endpoint Security profile metadata and setting templates, refreshed from Graph for MCP policy generation
 - `mcp/format.ts` — shared MCP output formatting
-- `mcp/tools/*.ts` — read-only MCP tools (`packs.ts`: list/get/combine policy packs; `policy-groups.ts`: baseline topic and compatibility hints for grouping custom policies; `create-policy.ts`: generate unassigned Intune Management policy JSON from explicit catalog values)
+- `mcp/tools/*.ts` — non-mutating MCP tools (`windows-updates.ts`: search the Windows Update page's WUfB/Autopatch/Hotpatch schema reference and generate native WUfB policy JSON; `settings.ts`: search the Settings Catalog; `packs.ts`: list/get/combine policy packs and inspect previously published Windows update Graph policy files; `policy-groups.ts`: baseline topic and compatibility hints for grouping custom policies; `create-policy.ts`: generate unassigned Intune Management policy JSON from explicit catalog values)
 - `scripts/mcp-coverage-check.ts` — maps every site page to its MCP tools or a reason it has none; `npm run check-mcp-coverage`
 - `mcp/check.ts` — MCP self-check
 - `mcp/dist/server.js` — bundled npm entry

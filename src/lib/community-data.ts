@@ -60,7 +60,9 @@ export function readCommunityVersion(directory: string, id: string, version: str
     }
     const policy = result.data;
     const settingCount = policy.settings.reduce((sum, { settingInstance }) => sum + countInstances(settingInstance), 0);
-    if (policy.name !== summary.name || policy.platforms !== summary.platforms || policy.technologies !== summary.technologies || settingCount !== summary.settingCount) {
+    const kind = policy.windowsUpdatePolicy ? 'windowsUpdate' : undefined;
+    if (policy.name !== summary.name || policy.platforms !== summary.platforms || policy.technologies !== summary.technologies ||
+        settingCount !== summary.settingCount || kind !== summary.kind) {
       problems.push(`policies/${summary.file} does not match its manifest summary`);
     }
     policies.push({ ...policy, file: summary.file });
@@ -124,12 +126,13 @@ export function buildCommunityIndex(packs: CommunityPack[]): CommunityPackIndex 
         description: latest.description,
         ...(latest.edition ? { edition: latest.edition } : {}),
         authors: latest.authors,
-        versions: versions.map(({ manifest }) => ({
+        versions: versions.map(({ manifest, policies }) => ({
           version: manifest.version,
           createdAt: manifest.createdAt,
           updatedAt: manifest.updatedAt,
           policies: manifest.policies.length,
           settings: manifest.policies.reduce((sum, policy) => sum + policy.settingCount, 0),
+          windowsUpdatePolicies: policies.filter((policy) => policy.windowsUpdatePolicy).length,
           platforms: manifest.platforms,
         })),
       };

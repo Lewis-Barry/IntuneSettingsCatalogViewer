@@ -55,6 +55,7 @@ export default function MobileNav() {
             {browseOpen && (
               <div className="flex flex-col">
                 <Link href="/" onClick={closeMenu} className={NESTED_ITEM_CLASS}>Settings Catalog</Link>
+                <Link href="/windows-update/" onClick={closeMenu} className={NESTED_ITEM_CLASS} prefetch={false}>Windows Update</Link>
                 <Link href="/compliance/" onClick={closeMenu} className={NESTED_ITEM_CLASS} prefetch={false}>Compliance</Link>
               </div>
             )}

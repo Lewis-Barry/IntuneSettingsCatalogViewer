@@ -94,7 +94,12 @@ export type MsPackReport = {
   policies: string[];
   policyDetails: Array<{ file: string; type: string; scope: string; note?: string }>;
 };
-export type PackPolicy = { name: string; description?: string; settings: Array<{ settingInstance: unknown }> } & Record<string, unknown>;
+export type PackPolicy = {
+  name: string;
+  description?: string;
+  settings: Array<{ settingInstance: unknown }>;
+  windowsUpdatePolicy?: { resourceType: string; graphPolicy: Record<string, unknown> };
+} & Record<string, unknown>;
 
 export async function msPackIndex() {
   const index = await source.json<{ status: string; baselines: MsPackEntry[] }>('baseline-packs/index.json');

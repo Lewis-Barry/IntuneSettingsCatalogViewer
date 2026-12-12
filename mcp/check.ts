@@ -10,6 +10,7 @@ import * as extrasTools from './tools/extras.ts';
 import * as packsTools from './tools/packs.ts';
 import * as createPolicyTools from './tools/create-policy.ts';
 import * as policyGroupTools from './tools/policy-groups.ts';
+import * as windowsUpdateTools from './tools/windows-updates.ts';
 
 async function checkSource() {
   let calls = 0; let t = 0; let mode: 'ok' | '304' | 'down' = 'ok';
@@ -59,7 +60,7 @@ async function checkData() {
 
 await checkSource();
 await checkData();
-for (const [name, m] of Object.entries({ settingsTools, changelogTools, baselineTools, oibTools, extrasTools, packsTools, createPolicyTools, policyGroupTools })) {
+for (const [name, m] of Object.entries({ settingsTools, changelogTools, baselineTools, oibTools, extrasTools, packsTools, createPolicyTools, policyGroupTools, windowsUpdateTools })) {
   await m.selfCheck();
   console.log(`✓ ${name}`);
 }

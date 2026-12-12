@@ -8,6 +8,7 @@ import { buildChildren } from '@/lib/custom-baseline-settings';
 import { SettingInstanceSchema } from '@/lib/export-schemas';
 import { loadCommunityPacks } from '@/lib/community-data';
 import { COMMUNITY_PLATFORMS, communityDirectory, editorHref, validatePack } from '@/lib/community-pack';
+import { WINDOWS_UPDATE_POLICY_TYPES } from '@/lib/windows-update-policy';
 import { AuthorLine } from '@/components/CommunityPackGrid';
 import PackVersionSelect from '@/components/PackVersionSelect';
 import PolicySettingTree from '@/components/PolicySettingTree';
@@ -65,6 +66,7 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
     return { ...policy, tree: buildChildren(lookup, instances).children ?? [] };
   });
   const totalSettings = manifest.policies.reduce((sum, policy) => sum + policy.settingCount, 0);
+  const windowsUpdateCount = policies.filter((policy) => policy.windowsUpdatePolicy).length;
   const versions = pack.versions.map(({ manifest: item }) => ({ version: item.version, directory: item.version }));
 
   return (
@@ -75,7 +77,11 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
           <p className="text-xs font-semibold uppercase tracking-wide text-fluent-text-secondary">Community pack{manifest.edition ? ` · ${manifest.edition}` : ''}</p>
           <h1 className="mt-1 text-2xl font-semibold tracking-tight text-fluent-text break-words">{manifest.title}</h1>
           <p className="mt-1 text-sm text-fluent-text-secondary">{manifest.description}</p>
-          <p className="mt-1 text-sm text-fluent-text-secondary">{policies.length} {policies.length === 1 ? 'policy' : 'policies'} · {totalSettings} {totalSettings === 1 ? 'setting' : 'settings'} · {manifest.platforms.map((platform) => COMMUNITY_PLATFORMS[platform].label).join(', ')}</p>
+          <p className="mt-1 text-sm text-fluent-text-secondary">
+            {policies.length} {policies.length === 1 ? 'policy' : 'policies'} · {totalSettings} {totalSettings === 1 ? 'setting' : 'settings'}
+            {windowsUpdateCount ? ` · ${windowsUpdateCount} Windows update ${windowsUpdateCount === 1 ? 'policy' : 'policies'}` : ''}
+            {' · '}{manifest.platforms.map((platform) => COMMUNITY_PLATFORMS[platform].label).join(', ')}
+          </p>
           <p className="mt-1 text-sm text-fluent-text-secondary"><AuthorLine authors={manifest.authors} contributors={manifest.contributors} /></p>
         </div>
         <div className="flex max-w-full flex-wrap items-end gap-2">
@@ -112,7 +118,7 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
         </Section>
       )}
       <h2 className="mt-8 text-lg font-semibold text-fluent-text">Policies and settings</h2>
-      <p className="mt-1 text-sm text-fluent-text-secondary">Expand a policy to see its settings and configured values.</p>
+      <p className="mt-1 text-sm text-fluent-text-secondary">Expand a policy to see its settings and configured values. Windows update policy exports omit assignments, status data and tenant identifiers.</p>
       <div className="mt-3 overflow-hidden rounded-lg border border-fluent-border-strong">
         {policies.map((policy) => (
           <details key={policy.file} className="group border-b border-fluent-border-strong last:border-b-0">
@@ -121,16 +127,27 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
               <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
                 <span className="min-w-0 text-sm font-semibold break-words">{policy.name}</span>
                 <span className="text-xs text-fluent-text-secondary sm:ml-auto">
-                  {COMMUNITY_PLATFORMS[policy.platforms].label}{policy.templateReference?.templateDisplayName ? ` · ${policy.templateReference.templateDisplayName} template` : ''} · {policy.tree.length} top-level {policy.tree.length === 1 ? 'setting' : 'settings'}
+                  {COMMUNITY_PLATFORMS[policy.platforms].label}
+                  {policy.windowsUpdatePolicy
+                    ? ` · ${WINDOWS_UPDATE_POLICY_TYPES[policy.windowsUpdatePolicy.resourceType]}`
+                    : `${policy.templateReference?.templateDisplayName ? ` · ${policy.templateReference.templateDisplayName} template` : ''} · ${policy.tree.length} top-level ${policy.tree.length === 1 ? 'setting' : 'settings'}`}
                 </span>
               </span>
             </summary>
             <div className="border-t border-fluent-border-strong bg-fluent-bg px-4 pb-1">
               {policy.description && <p className="pt-3 text-sm text-fluent-text-secondary whitespace-pre-line">{policy.description}</p>}
-              <div className="hidden grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 border-b border-fluent-border-strong py-2 text-xs font-semibold uppercase tracking-wide text-[#005a9e] dark:text-fluent-blue sm:grid">
-                <span>Setting</span><span>Configured value</span>
-              </div>
-              <PolicySettingTree settings={policy.tree} />
+              {policy.windowsUpdatePolicy ? (
+                <pre className="mt-3 max-h-[36rem] overflow-auto rounded-md border border-fluent-border bg-fluent-bg-alt p-3 text-xs leading-5 text-fluent-text" aria-label="Sanitized Windows update Graph policy JSON">
+                  {JSON.stringify(policy.windowsUpdatePolicy.graphPolicy, null, 2)}
+                </pre>
+              ) : (
+                <>
+                  <div className="hidden grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-4 border-b border-fluent-border-strong py-2 text-xs font-semibold uppercase tracking-wide text-[#005a9e] dark:text-fluent-blue sm:grid">
+                    <span>Setting</span><span>Configured value</span>
+                  </div>
+                  <PolicySettingTree settings={policy.tree} />
+                </>
+              )}
             </div>
           </details>
         ))}

@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { SettingInstanceSchema, type SettingInstance } from './export-schemas';
 import type { SettingDefinition } from './types';
+import {
+  parseImportedWindowsUpdatePolicy,
+  WINDOWS_UPDATE_POLICY_TYPES,
+  WindowsUpdatePolicyPayloadSchema,
+  type WindowsUpdatePolicyType,
+} from './windows-update-policy';
 import { COMMUNITY_LICENSE, COMMUNITY_PLATFORMS, COMMUNITY_PLATFORM_IDS, COMMUNITY_TECHNOLOGIES, type CommunityPlatform, type Person } from './community-constants';
 
 export * from './community-constants';
@@ -96,11 +102,22 @@ export const PolicyInputSchema = z.object({
   description: text(LIMITS.policyDescription).default(''),
   platforms: z.enum(COMMUNITY_PLATFORM_IDS as [CommunityPlatform, ...CommunityPlatform[]]),
   technologies: z.string(),
-  settings: z.array(SettingEntrySchema).min(1, 'Add at least one setting.'),
+  settings: z.array(SettingEntrySchema),
   templateReference: TemplateReferenceSchema.optional(),
+  windowsUpdatePolicy: WindowsUpdatePolicyPayloadSchema.optional(),
 }).strict().superRefine((policy, ctx) => {
+  if (policy.windowsUpdatePolicy ? policy.settings.length > 0 : policy.settings.length === 0) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['settings'],
+      message: policy.windowsUpdatePolicy ? 'A Windows update policy cannot also contain Settings Catalog settings.' : 'Add at least one setting.',
+    });
+  }
   if (!isKnownTechnologies(policy.technologies)) {
     ctx.addIssue({ code: 'custom', path: ['technologies'], message: `Unsupported technologies for ${COMMUNITY_PLATFORMS[policy.platforms].label}.` });
+  }
+  if (policy.windowsUpdatePolicy && policy.platforms !== 'windows10') {
+    ctx.addIssue({ code: 'custom', path: ['platforms'], message: 'Windows update policies must target Windows 10/11.' });
   }
 });
 export type PolicyInput = z.input<typeof PolicyInputSchema>;
@@ -168,12 +185,34 @@ export const ManifestSchema = ManifestInputSchema.extend({
     platforms: z.enum(COMMUNITY_PLATFORM_IDS as [CommunityPlatform, ...CommunityPlatform[]]),
     technologies: z.string(),
     settingCount: z.number().int().nonnegative(),
+    kind: z.literal('windowsUpdate').optional(),
   })).min(1),
 }).strict();
 export type CommunityManifest = z.output<typeof ManifestSchema>;
 
 export const PolicyFileSchema = PolicyInputSchema;
 export type CommunityPolicy = z.output<typeof PolicyInputSchema>;
+
+/** Returns the standalone Graph body for update policies and the existing import format for catalog policies. */
+export function communityPolicyFile(policy: {
+  name: string;
+  description?: string;
+  platforms: CommunityPlatform;
+  technologies: string;
+  settings: Array<{ settingInstance: unknown }>;
+  templateReference?: TemplateReference;
+  windowsUpdatePolicy?: { resourceType: WindowsUpdatePolicyType; graphPolicy: Record<string, unknown> };
+}): unknown {
+  if (policy.windowsUpdatePolicy) return policy.windowsUpdatePolicy.graphPolicy;
+  return {
+    name: policy.name,
+    description: policy.description ?? '',
+    platforms: policy.platforms,
+    technologies: policy.technologies,
+    settings: policy.settings,
+    ...(policy.templateReference ? { templateReference: policy.templateReference } : {}),
+  };
+}
 
 /** One pack version as the site serves it (`public/community-packs/<id>/<version>.json`). */
 export type CommunityPackVersion = { manifest: CommunityManifest; policies: Array<CommunityPolicy & { file: string }> };
@@ -228,6 +267,7 @@ export function buildManifest(submission: Submission, meta: {
       platforms: policy.platforms,
       technologies: policy.technologies,
       settingCount: policy.settings.reduce((sum, { settingInstance }) => sum + countInstances(settingInstance), 0),
+      ...(policy.windowsUpdatePolicy ? { kind: 'windowsUpdate' as const } : {}),
     })),
   });
   return { manifest, files };
@@ -384,7 +424,8 @@ function checkChildren(children: SettingInstance[], allowed: string[], required:
 }
 
 /** Checks one policy against the catalog: definitions exist, types and values are valid, platform matches. */
-export function validatePolicy(policy: Pick<CommunityPolicy, 'platforms' | 'technologies' | 'settings'>, lookup: DefinitionLookup, policyIndex?: number): Issue[] {
+export function validatePolicy(policy: Pick<CommunityPolicy, 'platforms' | 'technologies' | 'settings' | 'windowsUpdatePolicy'>, lookup: DefinitionLookup, policyIndex?: number): Issue[] {
+  if (policy.windowsUpdatePolicy) return [];
   const issues: Issue[] = [];
   const topLevel = new Set<string>();
 
@@ -487,7 +528,7 @@ export function validatePolicy(policy: Pick<CommunityPolicy, 'platforms' | 'tech
 }
 
 /** Catalog checks for a whole pack, plus cross-policy duplicate warnings. */
-export function validatePack(policies: Array<Pick<CommunityPolicy, 'platforms' | 'technologies' | 'settings'>>, lookup: DefinitionLookup): Issue[] {
+export function validatePack(policies: Array<Pick<CommunityPolicy, 'platforms' | 'technologies' | 'settings' | 'windowsUpdatePolicy'>>, lookup: DefinitionLookup): Issue[] {
   const issues = policies.flatMap((policy, index) => validatePolicy(policy, lookup, index));
   const owners = new Map<string, number>();
   policies.forEach((policy, index) => {
@@ -690,12 +731,33 @@ const ImportedPolicySchema = z.object({
   templateReference: z.object({ templateId: z.string().nullish(), templateFamily: z.string().nullish(), templateDisplayName: z.string().nullish(), templateDisplayVersion: z.string().nullish() }).nullish(),
 });
 
-export type ImportedPolicy = { name: string; description: string; platforms: CommunityPlatform; technologies: string; settings: Array<{ settingInstance: SettingInstance }>; templateReference?: TemplateReference };
+export type ImportedPolicy = {
+  name: string;
+  description: string;
+  platforms: CommunityPlatform;
+  technologies: string;
+  settings: Array<{ settingInstance: SettingInstance }>;
+  templateReference?: TemplateReference;
+  windowsUpdatePolicy?: { resourceType: WindowsUpdatePolicyType; graphPolicy: Record<string, unknown> };
+};
 
 /** Parses a Settings Catalog policy exported from Graph, Intune or Micke K's IntuneManagement. */
 export function parseImportedPolicy(value: unknown, fallbackName: string): ImportedPolicy {
   const parsed = ImportedPolicySchema.safeParse(value);
-  if (!parsed.success) throw new Error('This file is not a Settings Catalog policy export (it has no settings[].settingInstance).');
+  if (!parsed.success) {
+    const graphPolicy = parseImportedWindowsUpdatePolicy(value, fallbackName);
+    if (!graphPolicy) {
+      if (value && typeof value === 'object' && 'settings' in value && Array.isArray(value.settings)) {
+        throw new Error('This file is not a valid Settings Catalog policy export.');
+      }
+      throw new Error('This file is not a Settings Catalog or supported Windows update policy export.');
+    }
+    return {
+      ...graphPolicy,
+      name: cleanText(graphPolicy.name).slice(0, LIMITS.policyName) || fallbackName,
+      description: cleanText(graphPolicy.description).slice(0, LIMITS.policyDescription),
+    };
+  }
   const policy = parsed.data;
   const platform = flags(policy.platforms).find((item): item is CommunityPlatform => item in COMMUNITY_PLATFORMS)
     ?? (flags(policy.platforms).includes('android') ? 'androidEnterprise' : undefined);
@@ -739,7 +801,10 @@ export function normalizeInstance(instance: SettingInstance, lookup: DefinitionL
 /** manifest.md placed in the ZIP, matching the Microsoft packs. Also used for a draft's ZIP, which has no authors yet. */
 export function manifestMarkdown({ manifest, policies }: {
   manifest: Pick<CommunityManifest, 'id' | 'title' | 'version' | 'description' | 'references'> & Partial<Pick<CommunityManifest, 'edition' | 'changeNotes' | 'notes' | 'authors' | 'contributors'>>;
-  policies: Array<{ file: string; name: string; platforms: CommunityPlatform; settings: unknown[] }>;
+  policies: Array<{
+    file: string; name: string; platforms: CommunityPlatform; settings: unknown[];
+    windowsUpdatePolicy?: { resourceType: WindowsUpdatePolicyType };
+  }>;
 }): string {
   const authors = manifest.authors ?? [];
   const contributors = manifest.contributors ?? [];
@@ -759,7 +824,17 @@ export function manifestMarkdown({ manifest, policies }: {
   if (manifest.changeNotes) lines.push('', '## Changes in this version', '', manifest.changeNotes);
   if (manifest.notes) lines.push('', '## Deployment notes', '', manifest.notes);
   if (manifest.references.length) lines.push('', '## References', '', ...manifest.references.map((reference) => `- ${reference}`));
-  lines.push('', '## Policy files', '', ...policies.map((policy) => `- ${policy.file} — ${policy.name}; ${COMMUNITY_PLATFORMS[policy.platforms].label}; ${policy.settings.length} top-level settings`), '');
+  lines.push('', '## Policy files', '', ...policies.map((policy) =>
+    `- ${policy.file} — ${policy.name}; ${COMMUNITY_PLATFORMS[policy.platforms].label}; ${
+      policy.windowsUpdatePolicy ? WINDOWS_UPDATE_POLICY_TYPES[policy.windowsUpdatePolicy.resourceType] : `${policy.settings.length} top-level settings`
+    }`), '');
+  if (policies.some((policy) => policy.windowsUpdatePolicy)) {
+    lines.push(
+      'Windows update JSON files are sanitized Microsoft Graph policy bodies. Intune WUfB profiles can be imported through IntuneManagement; Autopatch policy and ring templates use Microsoft Graph beta APIs.',
+      'Assignments, audiences, scope tags, status data, resource identifiers and OData links are excluded. Supply tenant-specific audiences and groups during deployment.',
+      '',
+    );
+  }
   return lines.join('\n');
 }
 

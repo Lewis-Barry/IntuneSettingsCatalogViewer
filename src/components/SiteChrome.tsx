@@ -41,6 +41,9 @@ export default function SiteChrome({
                       <Link href="/" className="block px-3 py-2 text-white/80 hover:text-white hover:bg-white/10 transition-colors">
                         Settings Catalog
                       </Link>
+                      <Link href="/windows-update/" className="block px-3 py-2 text-white/80 hover:text-white hover:bg-white/10 transition-colors" prefetch={false}>
+                        Windows Update
+                      </Link>
                       <Link href="/compliance/" className="block px-3 py-2 text-white/80 hover:text-white hover:bg-white/10 transition-colors" prefetch={false}>
                         Compliance
                       </Link>

@@ -42,7 +42,13 @@ function CommunityPackCard({ pack }: { pack: Pack }) {
         </div>
       </div>
       <p className="mt-4 text-xs font-medium text-fluent-text-secondary">
-        {[pack.edition, version.platforms.map((platform) => COMMUNITY_PLATFORMS[platform].label).join(', '), `${version.policies} ${version.policies === 1 ? 'policy' : 'policies'}`, `${version.settings} settings`].filter(Boolean).join(' · ')}
+        {[
+          pack.edition,
+          version.platforms.map((platform) => COMMUNITY_PLATFORMS[platform].label).join(', '),
+          `${version.policies} ${version.policies === 1 ? 'policy' : 'policies'}`,
+          version.windowsUpdatePolicies ? `${version.windowsUpdatePolicies} Windows update ${version.windowsUpdatePolicies === 1 ? 'policy' : 'policies'}` : undefined,
+          `${version.settings} settings`,
+        ].filter(Boolean).join(' · ')}
       </p>
       <div className="mt-auto pt-5 flex flex-wrap items-end gap-2">
         <label className="relative min-w-[min(100%,12rem)] max-w-full flex-[1_1_12rem] text-xs font-medium text-fluent-text-secondary">

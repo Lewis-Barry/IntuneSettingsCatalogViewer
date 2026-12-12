@@ -30,7 +30,7 @@ export type CommunityPackIndex = {
     description: string;
     edition?: string;
     authors: Person[];
-    versions: Array<{ version: string; createdAt: string; updatedAt: string; policies: number; settings: number; platforms: CommunityPlatform[] }>;
+    versions: Array<{ version: string; createdAt: string; updatedAt: string; policies: number; settings: number; windowsUpdatePolicies?: number; platforms: CommunityPlatform[] }>;
   }>;
 };
 
