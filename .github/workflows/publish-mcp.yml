@@ -74,7 +74,17 @@ jobs:
           LATEST=$(npm view "$PKG" version)
           npm version "$LATEST" --no-git-tag-version --allow-same-version
           npm run build
-          npm pack "$PKG@$LATEST" --pack-destination "$RUNNER_TEMP" --silent
+          for attempt in 1 2 3 4 5; do
+            if npm pack "$PKG@$LATEST" --pack-destination "$RUNNER_TEMP"; then
+              break
+            fi
+            if [ "$attempt" -eq 5 ]; then
+              echo "::error::Could not download $PKG@$LATEST from npm after $attempt attempts."
+              exit 1
+            fi
+            echo "Could not download $PKG@$LATEST (attempt $attempt); retrying in 30 seconds."
+            sleep 30
+          done
           tar -xzf "$RUNNER_TEMP/$PKG-$LATEST.tgz" -C "$RUNNER_TEMP"
           if cmp -s dist/server.js "$RUNNER_TEMP/package/dist/server.js"; then
             echo "No code changes since $LATEST — nothing to publish."
