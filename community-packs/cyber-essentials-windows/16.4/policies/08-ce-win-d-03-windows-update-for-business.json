@@ -1,0 +1,24 @@
+{
+  "name": "CE - Win - D - 03 - Windows Update for Business",
+  "description": "Cyber Essentials 3. Security Update Management: auto-install quality and feature updates, deadline + grace completing within 14 days, drivers included, default notifications, block user pause. Approve/review before assignment.",
+  "platforms": "windows10",
+  "technologies": "mdm",
+  "settings": [],
+  "windowsUpdatePolicy": {
+    "resourceType": "#microsoft.graph.windowsUpdateForBusinessConfiguration",
+    "graphPolicy": {
+      "@odata.type": "#microsoft.graph.windowsUpdateForBusinessConfiguration",
+      "displayName": "CE - Win - D - 03 - Windows Update for Business",
+      "description": "Cyber Essentials 3. Security Update Management: auto-install quality and feature updates, deadline + grace completing within 14 days, drivers included, default notifications, block user pause. Approve/review before assignment.",
+      "automaticUpdateMode": "autoInstallAndRebootAtScheduledTime",
+      "driversExcluded": false,
+      "qualityUpdatesDeferralPeriodInDays": 0,
+      "featureUpdatesDeferralPeriodInDays": 0,
+      "deadlineForFeatureUpdatesInDays": 5,
+      "deadlineForQualityUpdatesInDays": 5,
+      "deadlineGracePeriodInDays": 2,
+      "userPauseAccess": "disabled",
+      "updateNotificationLevel": "defaultNotifications"
+    }
+  }
+}
