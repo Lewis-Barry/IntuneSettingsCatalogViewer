@@ -55,6 +55,18 @@ codex mcp add intune-settings-catalog-viewer -- npx -y intune-settings-catalog-v
 
 **Cursor / other clients** — use the Claude Desktop JSON above (`mcpServers` block).
 
+### Optional: Microsoft Learn MCP
+
+This server covers catalog data (ids, options, defaults, baselines, packs). For what a setting does, its prerequisites
+and known issues, add Microsoft's free [Learn MCP server](https://github.com/MicrosoftDocs/mcp) (remote HTTP, no sign-in)
+at `https://learn.microsoft.com/api/mcp`. This server's instructions tell the assistant to use the Learn tools when they're
+installed, and to follow the Learn links from `get_setting` when they aren't. Setting ids and values always come from this server.
+
+- **Claude Code:** `claude mcp add --transport http microsoft-learn https://learn.microsoft.com/api/mcp`
+- **Codex:** `codex mcp add microsoft-learn --url https://learn.microsoft.com/api/mcp`
+- **VS Code:** add `"microsoft-learn": { "type": "http", "url": "https://learn.microsoft.com/api/mcp" }` under `servers`
+- **Claude Desktop:** Settings → Connectors → Add custom connector, with the URL above
+
 The first settings question in a session downloads ~5 MB (gzip) from GitHub and takes a few
 seconds; after that answers are instant.
 
@@ -81,7 +93,7 @@ seconds; after that answers are instant.
 | `suggest_policy_groups` | Baseline topic and compatibility hints for planning related policies from many resolved settings |
 | `create_settings_policy` | Generate an unassigned Settings Catalog or Endpoint Security policy JSON |
 
-The assistant searches the catalog, checks related settings and descriptions, and can consult linked Microsoft documentation where its client supports it. Nearby settings are leads, not confirmed dependencies; the assistant should suggest what the requested outcome needs and ask about missing choices. When a child requires a parent choice, the MCP includes it if exactly one option supports the requested children, and reports the choice; if several options work, the assistant must ask which to use. Endpoint Security templates are preferred when they safely support the value; different templates and incompatible policy types require separate JSON policies. If a matching template cannot be converted safely, the tool reports an error instead of silently falling back. Use `create_wufb_policy` for a native WUfB profile in the Intune Windows Update section; it generates an unassigned `windowsUpdateForBusinessConfiguration` body and does not assign or deploy it. The client can save returned JSON if it supports file creation; the MCP itself never writes files or creates a ZIP. Settings Catalog generation supports single-value choice, text and integer settings, including nested groups; collections, secrets and tenant references are not supported. Review and pilot policies before deployment.
+The assistant searches the catalog, checks related settings and descriptions, and can consult linked Microsoft documentation where its client supports it. Nearby settings are leads, not confirmed dependencies; the assistant should suggest what the requested outcome needs and ask about missing choices. When a child requires a parent choice, the MCP includes it if exactly one option supports the requested children, and reports the choice; if several options work, the assistant must ask which to use. Deprecated settings and options are hidden from search and rejected by policy generation. Endpoint Security templates are preferred on every platform when they safely support the value (pass `policyType: "settingsCatalog"` to opt out); different templates and incompatible policy types require separate JSON policies. If a matching template cannot be converted safely, the tool reports an error instead of silently falling back. Use `create_wufb_policy` for a native WUfB profile in the Intune Windows Update section; it generates an unassigned `windowsUpdateForBusinessConfiguration` body and does not assign or deploy it. The client can save returned JSON if it supports file creation; the MCP itself never writes files or creates a ZIP. Settings Catalog generation supports single-value choice, text and integer settings, including nested groups; collections, secrets and tenant references are not supported. Review and pilot policies before deployment.
 
 ## Configuration
 

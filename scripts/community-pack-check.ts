@@ -28,13 +28,14 @@ import {
   type DefinitionLookup,
   type SubmissionInput,
 } from '../src/lib/community-pack';
-import { isWrapperGroup, relabelWrapper } from '../src/lib/community-catalog';
+import { isEndpointSecuritySetting, isWrapperGroup, relabelWrapper } from '../src/lib/community-catalog';
 import { buildCommunityIndex, loadCommunityPacks } from '../src/lib/community-data';
 import { effectiveId, emptyDraft, parseDraft } from '../src/lib/community-draft';
 import { loadSettings } from '../src/lib/data';
 import type { SettingInstance } from '../src/lib/export-schemas';
 import { sanitizeWindowsUpdatePolicy, WINDOWS_UPDATE_POLICY_TYPES } from '../src/lib/windows-update-policy';
 import { windowsUpdateSettings } from '../src/lib/windows-update-display';
+import { endpointSnapshot } from './generate-endpoint-templates';
 
 const root = path.resolve(__dirname, '..');
 const definitions = new Map(loadSettings().map((definition) => [definition.id, definition]));
@@ -80,6 +81,20 @@ const submission = (overrides: Partial<SubmissionInput['manifest']> = {}, rest: 
 });
 
 // ─── Schema ─────────────────────────────────────────────────────────────────
+
+check('endpoint security includes every captured profile and its catalog children, not unrelated MDM settings', () => {
+  const templates = endpointSnapshot(JSON.parse(fs.readFileSync(path.join(root, 'data', 'endpoint-security-templates.json'), 'utf8'))).templates;
+  const profileIds = templates.flatMap(({ settingTemplates }) => settingTemplates.flatMap(({ settingDefinitions }) => settingDefinitions.map(({ id }) => id)));
+  const endpointRootIds = new Set(profileIds.map((id) => lookup(id)?.rootDefinitionId || id));
+  for (const id of profileIds) {
+    assert.equal(isEndpointSecuritySetting(definitions.get(id)!, endpointRootIds), true, id);
+  }
+  const wrapper = 'com.apple.mcx.filevault2_com.apple.mcx.filevault2';
+  assert.equal(isEndpointSecuritySetting({ id: 'new-filevault-child', rootDefinitionId: wrapper }, endpointRootIds), true);
+  assert.equal(isEndpointSecuritySetting(definitions.get(CHILD_ID)!, new Set()), true, 'Sense settings remain available');
+  assert.equal(isEndpointSecuritySetting(definitions.get(MAC_ID)!, endpointRootIds), false);
+  assert.equal(isEndpointSecuritySetting(definitions.get(INTEGER_ID)!, endpointRootIds), false);
+});
 
 check('wrapper groups are relabelled, repeatable ones are not', () => {
   const group = (displayName: string, maximumCount = 1) => ({ displayName, maximumCount, childIds: ['child'] });

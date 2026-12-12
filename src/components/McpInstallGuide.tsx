@@ -17,6 +17,12 @@ const codexToml = `[mcp_servers.${NAME}]\ncommand = "npx"\nargs = ["-y", "${PACK
 const vscodeInstallUrl = `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: NAME, ...SERVER }))}`;
 const cursorInstallUrl = `cursor://anysphere.cursor-deeplink/mcp/install?name=${NAME}&config=${btoa(JSON.stringify(SERVER))}`;
 
+// Optional companion: Microsoft's free, no-sign-in docs server (github.com/MicrosoftDocs/mcp).
+const LEARN = 'microsoft-learn';
+const LEARN_URL = 'https://learn.microsoft.com/api/mcp';
+const learnVscodeUrl = `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: LEARN, type: 'http', url: LEARN_URL }))}`;
+const learnCursorUrl = `cursor://anysphere.cursor-deeplink/mcp/install?name=${LEARN}&config=${btoa(JSON.stringify({ url: LEARN_URL }))}`;
+
 const EXAMPLES = [
   'Which Intune settings were added last week?',
   "What is the default for 'Prevent enabling lock screen camera', and what do the Microsoft baseline and OpenIntuneBaseline recommend?",
@@ -91,7 +97,7 @@ function Step({ n, title, children }: { n: number; title: string; children?: Rea
   );
 }
 
-const CLIENTS: Array<{ id: string; label: string; body: ReactNode }> = [
+const CLIENTS: Array<{ id: string; label: string; body: ReactNode; learn: ReactNode }> = [
   {
     id: 'claude-desktop',
     label: 'Claude Desktop',
@@ -112,6 +118,9 @@ const CLIENTS: Array<{ id: string; label: string; body: ReactNode }> = [
         </Step>
       </Steps>
     ),
+    learn: (
+      <>In Claude Desktop, go to <b>Settings → Connectors → Add custom connector</b>, name it <b>Microsoft Learn</b> and use this URL:<Code label="URL">{LEARN_URL}</Code></>
+    ),
   },
   {
     id: 'claude-code',
@@ -126,6 +135,7 @@ const CLIENTS: Array<{ id: string; label: string; body: ReactNode }> = [
         </Step>
       </Steps>
     ),
+    learn: <Code>{`claude mcp add --transport http ${LEARN} ${LEARN_URL}`}</Code>,
   },
   {
     id: 'vscode',
@@ -141,6 +151,7 @@ const CLIENTS: Array<{ id: string; label: string; body: ReactNode }> = [
         </Step>
       </Steps>
     ),
+    learn: <InstallButton href={learnVscodeUrl}>Install Microsoft Learn in VS Code</InstallButton>,
   },
   {
     id: 'cursor',
@@ -154,6 +165,7 @@ const CLIENTS: Array<{ id: string; label: string; body: ReactNode }> = [
         <Step n={2} title="Open the chat in Agent mode" />
       </Steps>
     ),
+    learn: <InstallButton href={learnCursorUrl}>Add Microsoft Learn to Cursor</InstallButton>,
   },
   {
     id: 'codex',
@@ -166,6 +178,7 @@ const CLIENTS: Array<{ id: string; label: string; body: ReactNode }> = [
         <Step n={2} title="Start Codex">Run <code className={code}>codex</code> in your terminal.</Step>
       </Steps>
     ),
+    learn: <Code>{`codex mcp add ${LEARN} --url ${LEARN_URL}`}</Code>,
   },
 ];
 
@@ -209,6 +222,13 @@ export default function McpInstallGuide() {
           </div>
           <div aria-live="polite" className="mt-4 pt-4 border-t border-fluent-border">
             {client.body}
+            <div className="mt-4 pt-4 border-t border-fluent-border">
+              <p className="text-fluent-base font-semibold text-fluent-text">Optional: add Microsoft Learn docs</p>
+              <p className="mt-0.5 text-fluent-base text-fluent-text-secondary">
+                Microsoft&apos;s free Learn MCP server (no sign-in) lets your assistant read the official docs for what a setting does, its prerequisites and known issues. This server tells the assistant to use it when it&apos;s installed; without it, the assistant follows the Learn links in each setting.
+              </p>
+              <div className="mt-1 text-fluent-base text-fluent-text-secondary">{client.learn}</div>
+            </div>
           </div>
         </Panel>
 
@@ -218,7 +238,7 @@ export default function McpInstallGuide() {
           </summary>
           <div className="px-4 py-4 border-t border-fluent-border">
             <p className="text-fluent-base text-fluent-text-secondary">
-              Any app that supports local (stdio) MCP servers works. The command is <code className={code}>npx -y {PACKAGE}</code>.
+              Any app that supports local (stdio) MCP servers works. The command is <code className={code}>npx -y {PACKAGE}</code>. The optional Microsoft Learn server is a remote (HTTP) server at <code className={code}>{LEARN_URL}</code>.
             </p>
             {MANUAL.map((m) => (
               <div key={m.label} className="mt-4">
@@ -240,7 +260,7 @@ export default function McpInstallGuide() {
         </Panel>
         <Panel title="Create a custom policy pack">
           <p className="text-fluent-sm text-fluent-text-secondary">
-            Describe the settings and values you want. Your assistant can check related catalog settings and Microsoft documentation for what your request needs, then generate unassigned Intune Management policies as JSON. For larger requests, it can use Microsoft baseline pack topic hints to group related settings into policies and report controls it cannot map. It asks about missing choices. Required parent choices are included when the catalog identifies exactly one compatible option. Compatible Endpoint Security templates are preferred; settings requiring different templates or policy types need separate policies.
+            Describe the settings and values you want. Your assistant can check related catalog settings and Microsoft documentation for what your request needs, then generate unassigned Intune Management policies as JSON. For larger requests, it can use Microsoft baseline pack topic hints to group related settings into policies and report controls it cannot map. It asks about missing choices. Required parent choices are included when the catalog identifies exactly one compatible option. Deprecated settings are never recommended or built. Compatible Endpoint Security templates are preferred on every platform unless you ask for a Settings Catalog policy; settings requiring different templates or policy types need separate policies.
           </p>
           <p className="mt-2 text-fluent-sm text-fluent-text-secondary">
             Save each JSON response with your assistant if it supports file creation; the MCP does not write files or create ZIPs. Single-value choices, text and integers are supported, but collections, secrets and tenant references are not. Review and pilot before deployment.

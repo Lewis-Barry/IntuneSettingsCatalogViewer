@@ -18,7 +18,7 @@ import {
   validatePolicy,
   type CommunityPlatform,
 } from '@/lib/community-pack';
-import { getDefinition, loadEditorCatalog, type EditorCatalog } from '@/lib/community-catalog';
+import { getDefinition, isEndpointSecuritySetting, loadEditorCatalog, type EditorCatalog } from '@/lib/community-catalog';
 import { humanise } from '@/lib/compliance-types';
 import { newPolicy, type Draft, type DraftPolicy } from '@/lib/community-draft';
 import { buildChildren } from '@/lib/custom-baseline-settings';
@@ -58,11 +58,12 @@ function instanceSettingIds(instance: DraftPolicy['settings'][number]['settingIn
   return ids;
 }
 
-function endpointSecurityBrowse(browse: BrowseProps, catalog: EditorCatalog | null) {
+function endpointSecurityBrowse(browse: BrowseProps, catalog: EditorCatalog | null, platform: CommunityPlatform) {
   if (!catalog) return browse;
   const counts = new Map<string, number>();
-  for (const [, , category, platforms, technologies] of catalog.roots) {
-    if (platforms.split(',').includes('windows10') && technologies.split(',').includes('microsoftSense')) {
+  const endpointRootIds = new Set(catalog.endpointRootIds);
+  for (const [id, , category, platforms, technologies] of catalog.roots) {
+    if (platforms.split(',').includes(platform) && isEndpointSecuritySetting({ id, applicability: { technologies } }, endpointRootIds)) {
       const name = catalog.categories[category];
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
@@ -720,10 +721,7 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
   const windowsUpdateMode = isWufbPolicy || sourceTab === 'windowsUpdate';
   const roots = useMemo(() => new Set(catalog?.roots.map(([id]) => id)), [catalog]);
   const present = useMemo(() => policy.settings.reduce((ids, { settingInstance }) => instanceSettingIds(settingInstance, ids), new Set<string>()), [policy.settings]);
-  const endpointRoots = useMemo(() => catalog?.roots.filter(([, , , platforms, technologies]) =>
-    platforms.split(',').includes('windows10') && technologies.split(',').includes('microsoftSense')
-  ) ?? [], [catalog]);
-  const endpointBrowse = useMemo(() => endpointSecurityBrowse(browse, catalog), [browse, catalog]);
+  const endpointBrowse = useMemo(() => endpointSecurityBrowse(browse, catalog, policy.platforms), [browse, catalog, policy.platforms]);
 
   useEffect(() => {
     loadEditorCatalog().then(setCatalog).catch((reason) => setError(String(reason)));
@@ -916,9 +914,10 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
           picker={{
             platform: BROWSER_PLATFORM[policy.platforms],
             endpointSecurity: sourceTab === 'endpointSecurity',
+            endpointRootIds: catalog?.endpointRootIds,
             selectedSettings: sourceTab === 'selectedSettings',
             selectedContent,
-            availableCount: catalog ? endpointRoots.length : browse.totalSettings,
+            availableCount: sourceTab === 'endpointSecurity' ? endpointBrowse.totalSettings : undefined,
             heading,
           }}
         />

@@ -14,7 +14,7 @@ import {
 import { loadCommunityPacks, readCommunityVersion } from '../src/lib/community-data';
 import { loadSettings } from '../src/lib/data';
 import type { SettingInstance } from '../src/lib/export-schemas';
-import type { SettingDefinition } from '../src/lib/types';
+import { isDeprecated, type SettingDefinition } from '../src/lib/types';
 import type { BaselineIndex } from '../src/lib/baseline-types';
 import { fetchAllPages } from './graph';
 
@@ -31,8 +31,7 @@ type Replacement = { id: string; byAi: boolean };
 
 const DEPRECATED_MARKER = /\s*[([]?\s*deprecated\s*[)\]]?\s*:?/gi;
 
-export const isDeprecated = (definition: SettingDefinition) =>
-  /\bdeprecated\b/i.test(definition.displayName ?? '') || /^\s*\[?deprecated\b/i.test(definition.description ?? '');
+export { isDeprecated };
 
 const isTopLevel = (definition: SettingDefinition) => !definition.rootDefinitionId || definition.rootDefinitionId === definition.id;
 

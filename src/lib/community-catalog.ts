@@ -7,7 +7,16 @@ import type { SettingDefinition } from './types';
 
 /** [id, displayName, category index, platforms, technologies] */
 export type EditorRoot = [string, string, number, string, string];
-export type EditorCatalog = { version: string; categories: string[]; roots: EditorRoot[] };
+export type EditorCatalog = { version: string; categories: string[]; roots: EditorRoot[]; endpointRootIds: string[] };
+
+/** Endpoint profiles also contain MDM-only settings; Sense alone is not a membership test. */
+export function isEndpointSecuritySetting(
+  setting: { id: string; rootDefinitionId?: string; applicability?: { technologies?: string } },
+  endpointRootIds: ReadonlySet<string>,
+): boolean {
+  return endpointRootIds.has(setting.id) || endpointRootIds.has(setting.rootDefinitionId ?? '') ||
+    (setting.applicability?.technologies?.split(',').some((technology) => technology.trim() === 'microsoftSense') ?? false);
+}
 
 export const EDITOR_DIRECTORY = 'community-editor';
 export const EDITOR_BUCKETS = 64;

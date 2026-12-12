@@ -20,6 +20,7 @@ import { loadBrowserJson } from '@/lib/browser-data';
 import { matchesCompatibilitySearch } from '@/lib/setting-search';
 import ExportMenu, { downloadTextFile } from './ExportMenu';
 import { pillClass } from '@/lib/pill';
+import { isEndpointSecuritySetting } from '@/lib/community-catalog';
 
 interface SettingsCatalogBrowserProps {
   categoryTree: BrowseTreeNode[];
@@ -34,6 +35,7 @@ interface SettingsCatalogBrowserProps {
     selectedSettings?: boolean;
     selectedContent?: ReactNode;
     endpointSecurity?: boolean;
+    endpointRootIds?: string[];
     availableCount?: number;
     custom?: { search: ReactNode; sidebar: ReactNode; content: ReactNode };
   };
@@ -63,10 +65,6 @@ const PLATFORM_ALIASES: Record<string, string[]> = {
   iOS: ['iOS'],
   linux: ['linux'],
 };
-
-function isEndpointSecuritySetting(setting: SettingDefinition): boolean {
-  return setting.applicability?.technologies?.split(',').map((technology) => technology.trim()).includes('microsoftSense') ?? false;
-}
 
 /** Check whether a setting's platform value matches any of the selected filter platforms. */
 function matchesPlatformFilter(platformValue: string | undefined, selectedPlatforms: string[]): boolean {
@@ -133,6 +131,7 @@ export default function SettingsCatalogBrowser({
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(picker ? [picker.platform] : []);
+  const endpointRootIds = useMemo(() => new Set(picker?.endpointRootIds), [picker?.endpointRootIds]);
   const [deprecatedOnly, setDeprecatedOnly] = useState(false);
   const [windowsCompatibility, setWindowsCompatibility] = useState<WindowsCompatibility>('');
   const [compatibilityReports, setCompatibilityReports] = useState<Record<string, SettingDefinition[]>>({});
@@ -415,7 +414,7 @@ export default function SettingsCatalogBrowser({
     if (deprecatedOnly) {
       settings = settings.filter((s) => matchesDeprecatedFilter(s.displayName, deprecatedOnly));
     }
-    if (picker?.endpointSecurity) settings = settings.filter(isEndpointSecuritySetting);
+    if (picker?.endpointSecurity) settings = settings.filter((setting) => isEndpointSecuritySetting(setting, endpointRootIds));
 
     if (windowsCompatibility && deferredSearchQuery.trim()) {
       const terms = deferredSearchQuery.toLowerCase().split(',').map((term) => term.trim()).filter(Boolean);
@@ -423,7 +422,7 @@ export default function SettingsCatalogBrowser({
     }
 
     return settings;
-  }, [selectedCategoryId, searchQuery, settingsByCategory, selectedPlatforms, deprecatedOnly, filteredCategoryTree, windowsCompatibility, deferredSearchQuery, picker?.endpointSecurity]);
+  }, [selectedCategoryId, searchQuery, settingsByCategory, selectedPlatforms, deprecatedOnly, filteredCategoryTree, windowsCompatibility, deferredSearchQuery, picker?.endpointSecurity, endpointRootIds]);
 
   // When searching: group matched settings by their source category,
   // preserving the relevance order from the search engine so that groups
@@ -437,7 +436,7 @@ export default function SettingsCatalogBrowser({
 
     // Build a map of categoryId → matched SettingDefinition[]
     const matched = searchResults.flatMap((result) => settingsById.get(result.id) ?? [])
-      .filter((setting) => !picker?.endpointSecurity || isEndpointSecuritySetting(setting));
+      .filter((setting) => !picker?.endpointSecurity || isEndpointSecuritySetting(setting, endpointRootIds));
     const groupMap = groupBy(matched, (setting) => setting.categoryId);
 
     // Apply platform + deprecated filters
@@ -473,7 +472,7 @@ export default function SettingsCatalogBrowser({
       return a.categoryName.localeCompare(b.categoryName);
     });
     return groups;
-  }, [searchResults, settingsById, selectedPlatforms, deprecatedOnly, categoryMap, categoryParentMap, windowsCompatibility, picker?.endpointSecurity]);
+  }, [searchResults, settingsById, selectedPlatforms, deprecatedOnly, categoryMap, categoryParentMap, windowsCompatibility, picker?.endpointSecurity, endpointRootIds]);
 
   // Total matched settings count for display — uses the same grouping logic
   // as SettingsList so the banner count matches the actual visible rows.

@@ -12,6 +12,15 @@ import * as policyGroups from './tools/policy-groups.ts';
 import * as windowsUpdates from './tools/windows-updates.ts';
 import pkg from './package.json' with { type: 'json' };
 
-const server = new McpServer({ name: 'intune-settings-catalog-viewer', title: 'Intune Settings Catalog Viewer', version: pkg.version });
+const INSTRUCTIONS = [
+  'This server is the source for Intune catalog data: setting ids, options, defaults, CSP paths, platforms, baselines, packs and policy JSON.',
+  'For what a setting does, prerequisites, licensing or known issues, use Microsoft Learn MCP tools (microsoft_docs_search, microsoft_docs_fetch) if they are available; otherwise read the Learn links that get_setting returns.',
+  'Never take setting ids or option values from documentation; confirm them with search_settings or get_setting.',
+].join(' ');
+
+const server = new McpServer(
+  { name: 'intune-settings-catalog-viewer', title: 'Intune Settings Catalog Viewer', version: pkg.version },
+  { instructions: INSTRUCTIONS },
+);
 for (const m of [settings, changelog, baselines, oib, extras, packs, createPolicy, policyGroups, windowsUpdates]) m.register(server);
 await server.connect(new StdioServerTransport());

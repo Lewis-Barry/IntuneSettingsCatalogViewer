@@ -1,6 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { unzipSync } from 'fflate';
+import type { EditorCatalog } from '../../src/lib/community-catalog';
+import type { SettingDefinition } from '../../src/lib/types';
+import { endpointSnapshot } from '../../scripts/generate-endpoint-templates';
 
 test('download the selected baseline pack version', async ({ page }) => {
   await page.goto('/policy-packs/');
@@ -403,6 +406,93 @@ test('community policy builder stages values in separate screens and confirms se
   await page.setViewportSize({ width: 390, height: 824 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await page.setViewportSize({ width: 1074, height: 824 });
+});
+
+test('generated endpoint catalog covers every captured profile setting', async ({ request }) => {
+  const response = await request.get('/community-editor/roots.json');
+  expect(response.ok()).toBe(true);
+  const catalog = await response.json() as EditorCatalog;
+  const definitions = new Map((JSON.parse(readFileSync('data/settings.json', 'utf8')) as SettingDefinition[]).map((setting) => [setting.id, setting]));
+  const templates = endpointSnapshot(JSON.parse(readFileSync('data/endpoint-security-templates.json', 'utf8'))).templates;
+  const roots = new Set(catalog.roots.map(([id]) => id));
+  const endpointRoots = new Set(catalog.endpointRootIds);
+  for (const { settingTemplates } of templates) {
+    for (const { settingDefinitions } of settingTemplates) {
+      for (const { id } of settingDefinitions) {
+        const setting = definitions.get(id)!;
+        const rootId = setting.rootDefinitionId || id;
+        if (roots.has(rootId)) expect(endpointRoots.has(rootId), id).toBe(true);
+      }
+    }
+  }
+  expect(endpointRoots.has('com.apple.dock_com.apple.dock')).toBe(false);
+});
+
+for (const platform of ['macOS', 'windows10'] as const) {
+  test(`endpoint security includes MDM-only profiles for ${platform}`, async ({ page }) => {
+    await page.goto('/policy-packs/community/editor/');
+    await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+    await page.getByRole('button', { name: '+ New policy', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Endpoint profiles');
+    await page.getByRole('combobox', { name: 'Platform', exact: true }).selectOption(platform);
+    await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+    await expect(page.getByRole('tab', { name: 'Endpoint Security', exact: true })).toHaveAttribute('aria-selected', 'true');
+    if (platform === 'macOS') {
+      await page.getByRole('treeitem', { name: /^Full Disk Encryption\b/ }).press('ArrowRight');
+      const fileVault = page.getByRole('treeitem', { name: /^FileVault 1$/ });
+      await fileVault.click();
+      const enable = page.getByRole('row').filter({ has: page.getByText('Enable', { exact: true }) });
+      await enable.getByRole('button', { name: 'Expand setting', exact: true }).click();
+      await expect(page.getByRole('group', { name: 'Options for Enable', exact: true })).toBeVisible();
+      await page.getByRole('treeitem', { name: /^FileVault Recovery Key Escrow\b/ }).click();
+      await expect(page.getByRole('row').filter({ has: page.getByText('Location', { exact: true }) })).toBeVisible();
+      await page.getByRole('treeitem', { name: /^FileVault Recovery Key Escrow\b/ }).click();
+    } else {
+      await page.getByRole('treeitem', { name: /^BitLocker\b/ }).click();
+      const encryption = page.getByRole('row').filter({ has: page.getByText('Require Device Encryption', { exact: true }) });
+      await encryption.getByRole('button', { name: 'Expand setting', exact: true }).click();
+      await expect(page.getByRole('group', { name: 'Options for Require Device Encryption', exact: true })).toBeVisible();
+      await page.getByRole('treeitem', { name: /^BitLocker\b/ }).click();
+      const localGroups = page.getByRole('treeitem', { name: /^Local Users And Groups\b/ });
+      await localGroups.click();
+      await expect(page.getByRole('table', { name: 'Settings in Local Users And Groups', exact: true }).getByRole('button', { name: 'Expand setting', exact: true }).first()).toBeVisible();
+      await localGroups.click();
+    }
+    const names = platform === 'macOS'
+      ? ['Recovery Key Rotation In Months', 'Enable / disable cloud delivered protection', 'Show / hide status menu icon']
+      : ['Enable Personal Data Encryption (User)', 'Backup Directory', 'Credential Guard', 'Policy creation type', 'Exploit Protection Settings', 'Endpoint Privilege Management'];
+    for (const name of names) {
+      await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill(name);
+      await expect(page.getByRole('row').filter({ has: page.getByText(name, { exact: true }) }).first()).toBeVisible();
+    }
+  });
+}
+
+test('macOS endpoint security shows Apple Firewall with platform-specific counts', async ({ page }) => {
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  await page.getByRole('button', { name: '+ New policy', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Mac Firewall');
+  await page.getByRole('combobox', { name: 'Platform', exact: true }).selectOption('macOS');
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Endpoint Security', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('treeitem', { name: /^Networking\b/ }).press('ArrowRight');
+  const category = page.getByRole('treeitem', { name: /^Firewall\b/ });
+  await expect(category).toHaveText('Firewall1');
+  await category.click();
+  const row = page.getByRole('row').filter({ has: page.getByText('Enable Firewall', { exact: true }) });
+  await expect(row).toBeVisible();
+  await row.getByRole('button', { name: 'Expand setting', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Options for Enable Firewall', exact: true })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('Enable Firewall');
+  await expect(page.getByRole('row').filter({ has: page.getByText('Enable Firewall', { exact: true }) })).toBeVisible();
+  await expect(page.getByText('No settings match the current filters.', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Back: Basics', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Platform', exact: true }).selectOption('windows10');
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await expect(category).toHaveText('Firewall13');
+  await category.click();
+  await expect(page.getByRole('row').filter({ has: page.getByText('Enable Domain Network Firewall', { exact: true }) })).toBeVisible();
 });
 
 for (const platform of ['iOS', 'androidEnterprise'] as const) {

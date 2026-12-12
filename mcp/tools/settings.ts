@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { settingIndex, categoryById, categoryTree, allBaselineShards, baselineIndex, oibCurrent } from '../data.ts';
+import { settingIndex, categoryById, categoryTree, allBaselineShards, baselineIndex, oibCurrent, endpointProfiles, endpointProfileNames } from '../data.ts';
 import { reply, errorReply, capped, moreNote, matchesPlatform, siteUrl, fmtDefault, limitArg, readOnly, oneLine, label } from '../format.ts';
-import { getSettingScope, type SettingDefinition, type CategoryTreeNode } from '../../src/lib/types.ts';
+import { getSettingScope, isDeprecated, isDeprecatedOption, type SettingDefinition, type CategoryTreeNode } from '../../src/lib/types.ts';
 import { getCspPath } from '../../src/lib/settings-grouping.ts';
 import { skuLabel, matchesWindowsCompatibility } from '../../src/lib/sku-labels.ts';
 import { flattenOIBSettings } from '../../src/lib/oib-types.ts';
@@ -14,45 +14,50 @@ import type { BaselineSetting } from '../../src/lib/baseline-types.ts';
 // getCspPath joins baseUri + '/' + offsetUri, and offsetUri already starts with '/'.
 const cspPath = (s: SettingDefinition) => getCspPath(s).replace(/(?<!^\.)\/{2,}/g, '/');
 
-/** Nearby CSP nodes are leads for investigation, not necessarily dependencies. */
+/** Nearby CSP nodes are leads for investigation, not necessarily dependencies. Deprecated settings are never leads. */
 export function relatedSettings(setting: SettingDefinition, all: Iterable<SettingDefinition>): SettingDefinition[] {
   if (!setting.baseUri || !setting.offsetUri || setting.offsetUri.replace(/^\/+/, '').split('/').length < 2) return [];
   const path = cspPath(setting).replace(/\/+$/, '');
   const parent = path.slice(0, path.lastIndexOf('/')).toLowerCase();
   return [...all].filter((other) => {
-    if (other.id === setting.id || !other.baseUri || !other.offsetUri) return false;
+    if (other.id === setting.id || !other.baseUri || !other.offsetUri || isDeprecated(other)) return false;
     const otherPath = cspPath(other).replace(/\/+$/, '');
     return otherPath.slice(0, otherPath.lastIndexOf('/')).toLowerCase() === parent;
   }).sort((a, b) => label(a).localeCompare(label(b)));
 }
 
-export async function searchSettings(args: { query: string; platform?: string; scope?: 'device' | 'user'; limit?: number }) {
-  const { all } = await settingIndex();
+/** Deprecated settings are hidden unless asked for; Endpoint Security settings get a one-tier relevance boost. */
+export async function searchSettings(args: { query: string; platform?: string; scope?: 'device' | 'user'; limit?: number; includeDeprecated?: boolean }) {
+  const [{ all }, profiles] = await Promise.all([settingIndex(), endpointProfiles()]);
   // Collapse repeated slashes like cspPath does, so pasted OMA-URIs still match.
   const terms = args.query.toLowerCase().replace(/(?<!^\.)\/{2,}/g, '/').split(/\s+/).filter(Boolean);
-  const scored: Array<{ s: SettingDefinition; score: number }> = [];
+  const scored: Array<{ s: SettingDefinition; score: number; endpoint: number }> = [];
   for (const s of all) {
     if (!matchesPlatform(s.applicability?.platform, args.platform)) continue;
     if (args.scope && getSettingScope(s.baseUri) !== args.scope) continue;
+    if (!args.includeDeprecated && isDeprecated(s)) continue;
     const display = label(s).toLowerCase();
     const mid = `${s.name ?? ''} ${(s.keywords ?? []).join(' ')} ${cspPath(s)} ${s.id}`.toLowerCase();
     const desc = (s.description ?? '').toLowerCase();
     const cid = compact(s.id);
     if (!terms.every((t) => display.includes(t) || mid.includes(t) || desc.includes(t) || (idQuery(t) !== null && cid.includes(idQuery(t)!)))) continue;
     const score = display === terms.join(' ') ? 4 : terms.every((t) => display.includes(t)) ? 3 : terms.every((t) => display.includes(t) || mid.includes(t)) ? 2 : 1;
-    scored.push({ s, score });
+    // An Endpoint Security setting ranks one relevance tier higher, so it can tie with a closer name match and win.
+    const endpoint = endpointProfileNames(profiles, s).length ? 1 : 0;
+    scored.push({ s, score: score + endpoint, endpoint });
   }
-  scored.sort((a, b) => b.score - a.score || label(a.s).localeCompare(label(b.s)));
+  scored.sort((a, b) => b.score - a.score || b.endpoint - a.endpoint || label(a.s).localeCompare(label(b.s)));
   const { shown, more } = capped(scored.map((x) => x.s), args.limit);
   return { items: shown, more, total: scored.length };
 }
 
 async function searchMarkdown(items: SettingDefinition[]) {
-  const cats = await categoryById();
+  const [cats, profiles] = await Promise.all([categoryById(), endpointProfiles()]);
   return items
     .map((s) => {
       const def = fmtDefault(s);
-      return `- **${label(s)}** — ${s.applicability?.platform ?? '?'} · ${getSettingScope(s.baseUri)} · ${cats.get(s.categoryId)?.displayName ?? s.categoryId}\n  \`${s.id}\`${s.description ? ` — ${oneLine(s.description)}` : ''}${def ? `\n  Default: ${oneLine(def, 120)}` : ''}`;
+      const endpoint = endpointProfileNames(profiles, s);
+      return `- **${label(s)}**${isDeprecated(s) ? ' ⚠ DEPRECATED — do not recommend or configure' : ''} — ${s.applicability?.platform ?? '?'} · ${getSettingScope(s.baseUri)} · ${cats.get(s.categoryId)?.displayName ?? s.categoryId}${endpoint.length ? ` · Endpoint Security: ${endpoint.join(', ')}` : ''}\n  \`${s.id}\`${s.description ? ` — ${oneLine(s.description)}` : ''}${def ? `\n  Default: ${oneLine(def, 120)}` : ''}`;
     })
     .join('\n');
 }
@@ -98,10 +103,15 @@ export async function getSettingDetail(args: { id?: string; name?: string }): Pr
     }
   }
 
-  const cats = await categoryById();
+  const [cats, profiles] = await Promise.all([categoryById(), endpointProfiles()]);
   const app = (s.applicability ?? {}) as Record<string, unknown> & { windowsSkus?: string[] };
   const vd = (s.valueDefinition ?? {}) as Record<string, unknown>;
   const out: string[] = [`# ${label(s)}`, `\`${s.id}\` · ${siteUrl(s.id)}`, `Category: ${cats.get(s.categoryId)?.displayName ?? s.categoryId} · Scope: ${getSettingScope(s.baseUri)}`];
+  if (isDeprecated(s)) out.push('', '## ⚠ Deprecated', 'Microsoft marks this setting deprecated. Do not recommend it or put it in a policy; use search_settings to find the current setting for the same outcome.');
+  const endpoint = endpointProfileNames(profiles, s);
+  out.push('', '## Policy type', endpoint.length
+    ? `Endpoint Security: ${endpoint.join(', ')}. Prefer an Endpoint Security policy unless the user asks for Settings Catalog.`
+    : 'Settings Catalog only; no Endpoint Security profile contains this setting.');
 
   if (s.description) out.push('', '## Description', s.description.trim());
   if (s.helpText && s.helpText.trim() !== s.description?.trim()) out.push('', s.helpText.trim());
@@ -109,7 +119,7 @@ export async function getSettingDetail(args: { id?: string; name?: string }): Pr
   out.push('', '## Default', fmtDefault(s) ?? 'No default defined in the catalog.');
   if (s.options?.length) {
     const { shown, more } = capped(s.options, 50);
-    out.push('', `## Options (${s.options.length})`, ...shown.map((o) => `- ${oneLine(o.displayName, 200)}${o.itemId === s.defaultOptionId ? ' ✓ default' : ''} — \`${o.itemId}\``), moreNote(more));
+    out.push('', `## Options (${s.options.length})`, ...shown.map((o) => `- ${oneLine(o.displayName, 200)}${o.itemId === s.defaultOptionId ? ' ✓ default' : ''}${isDeprecatedOption(o) ? ' ⚠ deprecated — do not use' : ''} — \`${o.itemId}\``), moreNote(more));
   }
   const constraints = [
     vd.minimumValue !== undefined && `min value ${vd.minimumValue}`,
@@ -182,11 +192,12 @@ export function register(server: McpServer): void {
 
   server.registerTool('search_settings', {
     title: 'Search Intune settings',
-    description: 'Search the Microsoft Intune Settings Catalog (all ~18k configuration and compliance settings, every platform), including Windows Update for Business client settings. Matches display name, name, keywords, CSP path and description; every word must match. Use this to find a setting id, call get_setting for details, or create_settings_policy to build an importable policy.',
+    description: 'Search the Microsoft Intune Settings Catalog (all ~18k configuration and compliance settings, every platform), including Windows Update for Business client settings. Matches display name, name, keywords, CSP path and description; every word must match. Deprecated settings are hidden unless includeDeprecated is true; never recommend or configure one. Settings in an Endpoint Security profile rank first and name their profile: recommend those over Settings Catalog equivalents unless the user asks for Settings Catalog. Use this to find a setting id, call get_setting for details, or create_settings_policy to build an importable policy.',
     inputSchema: {
       query: z.string().trim().min(1).describe('Keywords, e.g. "bitlocker startup pin"'),
       platform: z.string().optional().describe('Platform filter, e.g. windows10, macOS, iOS, android, linux'),
       scope: z.enum(['device', 'user']).optional(),
+      includeDeprecated: z.boolean().optional().describe('Include deprecated settings, only to look up or replace an existing deprecated setting'),
       limit: limitArg,
     },
     annotations,
@@ -198,7 +209,7 @@ export function register(server: McpServer): void {
 
   server.registerTool('get_setting', {
     title: 'Get Intune setting details',
-    description: 'Full details for one Intune Settings Catalog setting: description, default value/option, all options, value constraints, CSP/OMA-URI path, platform, Windows SKUs, OS versions, parent/child and nearby CSP settings, documentation links, and baseline recommendations. Nearby settings are leads, not confirmed dependencies. Pass the setting id (from search_settings) or its exact display name.',
+    description: 'Full details for one Intune Settings Catalog setting: deprecation status, whether an Endpoint Security profile contains it, description, default value/option, all options, value constraints, CSP/OMA-URI path, platform, Windows SKUs, OS versions, parent/child and nearby CSP settings, documentation links, and baseline recommendations. Never recommend a deprecated setting or option. Nearby settings are leads, not confirmed dependencies. Pass the setting id (from search_settings) or its exact display name.',
     inputSchema: {
       id: z.string().trim().optional().describe('Setting definition id'),
       name: z.string().trim().optional().describe('Exact display name, if the id is unknown'),
@@ -256,4 +267,19 @@ export async function selfCheck(): Promise<void> {
   assert.match(refresh, /Config refresh.*configrefresh_enabled.*periodic settings refresh/);
   assert.equal((await getSettingDetail({ name: 'Value' })).kind, 'ambiguous');
   assert.ok((await listCategories({})).length > 5);
+
+  const deprecated = 'com.apple.security.firewall_enablelogging';
+  assert.ok(!(await searchSettings({ query: 'firewall logging', platform: 'macOS' })).items.some((s) => s.id === deprecated), 'search hides deprecated settings');
+  const withDeprecated = await searchSettings({ query: 'firewall logging', platform: 'macOS', includeDeprecated: true });
+  assert.ok(withDeprecated.items.some((s) => s.id === deprecated), 'search can include deprecated settings on request');
+  assert.match(await searchMarkdown(withDeprecated.items), /DEPRECATED/);
+  assert.match((await getSettingDetail({ id: deprecated })).markdown, /## ⚠ Deprecated/);
+  const profiles = await endpointProfiles();
+  const fileVault = await searchSettings({ query: 'filevault', platform: 'macOS' });
+  const firstEndpoint = fileVault.items.findIndex((s) => endpointProfileNames(profiles, s).length);
+  const nameOnly = fileVault.items.findIndex((s) => s.displayName === 'FileVault Policy');
+  assert.ok(firstEndpoint >= 0 && firstEndpoint < nameOnly, 'Endpoint Security settings outrank equally relevant Settings Catalog-only settings');
+  assert.match((await getSettingDetail({ id: 'com.apple.mcx.filevault2_enable' })).markdown, /Endpoint Security: MacOS Filevault/);
+  assert.match((await getSettingDetail({ id: 'device_vendor_msft_bitlocker_requiredeviceencryption' })).markdown, /Endpoint Security: BitLocker/);
+  assert.match((await getSettingDetail({ id: id })).markdown, /Settings Catalog only/);
 }

@@ -10,12 +10,79 @@ import {
 } from '../../src/lib/community-pack.ts';
 import { COMMUNITY_PLATFORM_IDS, COMMUNITY_TECHNOLOGIES, type CommunityPlatform } from '../../src/lib/community-constants.ts';
 import { SettingInstanceSchema, type SettingInstance } from '../../src/lib/export-schemas.ts';
-import { hasUsage, type SettingDefinition } from '../../src/lib/types.ts';
+import { hasUsage, isDeprecated, isDeprecatedOption, type SettingDefinition } from '../../src/lib/types.ts';
 import { endpointInstance } from '../../src/lib/endpoint-template.ts';
 
 type Selection = { id: string; value: string | number };
-type Input = { name: string; description?: string; platform: CommunityPlatform; settings: Selection[] };
+export type PolicyType = 'endpointSecurity' | 'settingsCatalog';
+type Input = { name: string; description?: string; platform: CommunityPlatform; settings: Selection[]; policyType?: PolicyType };
+const deprecatedError = (definition: SettingDefinition) =>
+  new Error(`${definition.id} (${definition.displayName || definition.id}) is deprecated. Do not configure it; use search_settings to find the current setting for the same outcome.`);
 type EndpointTemplates = Awaited<ReturnType<typeof endpointTemplates>>;
+
+type PolicyBody = { name: string; description: string; platforms: CommunityPlatform; technologies: string; settings: Array<{ settingInstance: SettingInstance }> };
+type OutputPolicy = PolicyBody & { templateReference?: { templateId: string; templateFamily: string; templateDisplayName: string; templateDisplayVersion: string | null } };
+
+/** The policy converted to its Endpoint Security template, or undefined when no template contains these settings. */
+function endpointPolicy(
+  policy: PolicyBody, input: Input, selected: Map<string, string | number>,
+  lookup: (id: string) => SettingDefinition | undefined, supported: string[][], templates: EndpointTemplates,
+): OutputPolicy | undefined {
+  const platformTemplates = templates.filter(({ template }) => template.platforms.split(',').map((flag) => flag.trim()).includes(input.platform));
+  const matches = policy.settings.map(({ settingInstance }) => platformTemplates.filter(({ settingTemplates }) =>
+    settingTemplates.some((target) => target.settingInstanceTemplate.settingDefinitionId === settingInstance.settingDefinitionId)));
+  for (const id of selected.keys()) {
+    const rootId = lookup(id)?.rootDefinitionId || id;
+    if (rootId === id) continue;
+    const rootIndex = policy.settings.findIndex(({ settingInstance }) => settingInstance.settingDefinitionId === rootId);
+    if (rootIndex >= 0 && !matches[rootIndex].length && platformTemplates.some(({ settingTemplates }) =>
+      settingTemplates.some((target) => target.settingInstanceTemplate.settingDefinitionId === id))) {
+      throw new Error(`${id} is available in Endpoint Security, but its catalog parent cannot be converted to that template safely. Use policyType settingsCatalog only if the user wants a Settings Catalog policy.`);
+    }
+  }
+  const isUsable = ({ template, settingTemplates }: EndpointTemplates[number]) =>
+    template.allowUnmanagedSettings === false && !/preview/i.test(template.displayName) &&
+    isKnownTechnologies(template.technologies) &&
+    template.technologies.split(',').some((technology) => supported.every((flags) => flags.includes(technology.trim()))) &&
+    settingTemplates.every(({ settingInstanceTemplate }) => settingInstanceTemplate.isRequired !== true);
+  const eligible = matches.map((profiles, index) => profiles.filter((profile) => {
+    if (!isUsable(profile)) return false;
+    const target = profile.settingTemplates.find((item) => item.settingInstanceTemplate.settingDefinitionId === policy.settings[index].settingInstance.settingDefinitionId)!;
+    return !!endpointInstance(policy.settings[index].settingInstance, target);
+  }));
+  for (const [index, profiles] of matches.entries()) {
+    if (profiles.length && !eligible[index].length) {
+      throw new Error(`${policy.settings[index].settingInstance.settingDefinitionId} exists in Endpoint Security, but no available template safely supports the requested value. Cannot generate this policy; use policyType settingsCatalog only if the user wants a Settings Catalog policy.`);
+    }
+  }
+  if (eligible.some((profiles) => profiles.length) && eligible.some((profiles) => !profiles.length)) {
+    const types = eligible.map((profiles, index) => `${policy.settings[index].settingInstance.settingDefinitionId}: ${profiles.length ? profiles.map(({ template }) => template.displayName).join(', ') : 'Settings Catalog'}`);
+    throw new Error(`Endpoint Security and Settings Catalog settings need separate policies. Generate one policy for each type, or pass policyType settingsCatalog if the user wants them all in Settings Catalog:\n${types.join('\n')}`);
+  }
+  if (!eligible[0].length) return undefined;
+  const common = eligible[0].filter((profile) => eligible.every((profiles) => profiles.some(({ template }) => template.id === profile.template.id)));
+  if (!common.length) {
+    const options = eligible.map((profiles, index) => `${policy.settings[index].settingInstance.settingDefinitionId}: ${profiles.map(({ template }) => template.displayName).join(', ')}`);
+    throw new Error(`These settings require separate Endpoint Security templates. Generate separate policies:\n${options.join('\n')}`);
+  }
+  const profile = common.sort((a, b) =>
+    Number(b.template.technologies.split(',').includes('mdm')) - Number(a.template.technologies.split(',').includes('mdm')) ||
+    a.template.id.localeCompare(b.template.id))[0];
+  return {
+    ...policy,
+    technologies: profile.template.technologies,
+    templateReference: {
+      templateId: profile.template.id, templateFamily: profile.template.templateFamily,
+      templateDisplayName: profile.template.displayName, templateDisplayVersion: profile.template.displayVersion,
+    },
+    settings: policy.settings.map(({ settingInstance }) => {
+      const target = profile.settingTemplates.find((item) => item.settingInstanceTemplate.settingDefinitionId === settingInstance.settingDefinitionId)!;
+      const converted = endpointInstance(settingInstance, target);
+      if (!converted) throw new Error(`Endpoint Security conversion failed for ${settingInstance.settingDefinitionId}.`);
+      return { settingInstance: SettingInstanceSchema.parse(converted) };
+    }),
+  };
+}
 
 export function createPolicy(input: Input, byId: Map<string, SettingDefinition>, templates: EndpointTemplates) {
   const lookup = (id: string) => byId.get(id);
@@ -24,6 +91,7 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>,
     if (selected.has(id)) throw new Error(`Setting ${id} was supplied more than once.`);
     const definition = lookup(id);
     if (!definition) throw new Error(`Setting ${id} was not found in the catalog.`);
+    if (isDeprecated(definition)) throw deprecatedError(definition);
     if (!hasUsage(definition.settingUsage, 'configuration')) throw new Error(`${id} is not a configuration setting.`);
     if (!isCompatible(definition, input.platform)) throw new Error(`${id} is not available for ${input.platform}.`);
     if (definition['@odata.type'] !== '#microsoft.graph.deviceManagementConfigurationChoiceSettingDefinition' &&
@@ -68,7 +136,7 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>,
   const inferred = new Map<string, string>();
   for (const [parentId, children] of dependencies) {
     const parent = lookup(parentId)!;
-    const options = (parent.options ?? []).filter((option) => [...children].every((childId) =>
+    const options = (parent.options ?? []).filter((option) => !isDeprecatedOption(option) && [...children].every((childId) =>
       optionChildIds(parent, option.itemId).includes(childId) &&
       lookup(childId)?.dependentOn?.some((dependency) => dependency.parentSettingId === parentId && dependency.dependentOn === option.itemId)));
     const requested = selected.get(parentId);
@@ -106,15 +174,18 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>,
     const id = instance.settingDefinitionId;
     const definition = lookup(id);
     if (!definition) throw new Error(`Setting ${id} was not found in the catalog.`);
+    if (isDeprecated(definition)) throw deprecatedError(definition);
     if (!hasUsage(definition.settingUsage, 'configuration')) throw new Error(`${id} is not a configuration setting.`);
     if (!isCompatible(definition, input.platform)) throw new Error(`${id} is not available for ${input.platform}.`);
     definitions.push(definition);
     const value = values.get(id);
     if (instance['@odata.type'] === INSTANCE.choice) {
       if (typeof value !== 'string') throw new Error(`Specify an option id for ${id}; use get_setting to see its options.`);
-      if (!definition.options?.some((option) => option.itemId === value)) throw new Error(`Invalid option ${value} for ${id}.`);
+      const option = definition.options?.find((item) => item.itemId === value);
+      if (!option) throw new Error(`Invalid option ${value} for ${id}.`);
+      if (isDeprecatedOption(option)) throw new Error(`Option ${value} for ${id} is deprecated. Choose a current option; use get_setting to see them.`);
       instance.choiceSettingValue.value = value;
-      const requiredChildren = requiredIds(definition.options.find((option) => option.itemId === value)?.dependedOnBy);
+      const requiredChildren = requiredIds(option.dependedOnBy);
       const requestedWithin = (child: SettingInstance): boolean =>
         values.has(child.settingDefinitionId) || instanceChildren(child).some(requestedWithin);
       instance.choiceSettingValue.children = instance.choiceSettingValue.children.filter((child) =>
@@ -152,7 +223,7 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>,
   const supported = definitions.map((definition) => (definition.applicability?.technologies ?? '').split(',').map((flag) => flag.trim()));
   const technology = COMMUNITY_TECHNOLOGIES.find((item) => supported.every((flags) => flags.includes(item)));
   if (!technology) throw new Error('These settings do not share a supported deployment technology; use separate policies.');
-  const policy: { name: string; description: string; platforms: CommunityPlatform; technologies: string; settings: Array<{ settingInstance: SettingInstance }> } = {
+  const policy: PolicyBody = {
     name: input.name.trim(), description: input.description?.trim() ?? '', platforms: input.platform,
     technologies: technology, settings: [...roots.values()].map((settingInstance) => ({ settingInstance })),
   };
@@ -162,66 +233,16 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>,
   const errors = issues.filter((issue) => issue.level === 'error');
   if (errors.length) throw new Error(errors.map((issue) => `${issue.settingId ?? 'Policy'}: ${issue.message}`).join('\n'));
 
-  const platformTemplates = templates.filter(({ template }) => template.platforms.split(',').map((flag) => flag.trim()).includes(input.platform));
-  const matches = policy.settings.map(({ settingInstance }) => platformTemplates.filter(({ settingTemplates }) =>
-    settingTemplates.some((target) => target.settingInstanceTemplate.settingDefinitionId === settingInstance.settingDefinitionId)));
-  for (const id of selected.keys()) {
-    const rootId = lookup(id)?.rootDefinitionId || id;
-    if (rootId === id) continue;
-    const rootIndex = policy.settings.findIndex(({ settingInstance }) => settingInstance.settingDefinitionId === rootId);
-    if (rootIndex >= 0 && !matches[rootIndex].length && platformTemplates.some(({ settingTemplates }) =>
-      settingTemplates.some((target) => target.settingInstanceTemplate.settingDefinitionId === id))) {
-      throw new Error(`${id} is available in Endpoint Security, but its catalog parent cannot be converted to that template safely.`);
+  let output: OutputPolicy = policy;
+  if (input.policyType !== 'settingsCatalog') output = endpointPolicy(policy, input, selected, lookup, supported, templates) ?? policy;
+  if (!output.templateReference) {
+    if (input.policyType === 'endpointSecurity') {
+      throw new Error(`No ${input.platform} Endpoint Security profile contains these settings. Generate a Settings Catalog policy (policyType settingsCatalog) only if the user accepts one.`);
     }
-  }
-  const isUsable = ({ template, settingTemplates }: EndpointTemplates[number]) =>
-    template.allowUnmanagedSettings === false && !/preview/i.test(template.displayName) &&
-    isKnownTechnologies(template.technologies) &&
-    template.technologies.split(',').some((technology) => supported.every((flags) => flags.includes(technology.trim()))) &&
-    settingTemplates.every(({ settingInstanceTemplate }) => settingInstanceTemplate.isRequired !== true);
-  const eligible = matches.map((profiles, index) => profiles.filter((profile) => {
-    if (!isUsable(profile)) return false;
-    const target = profile.settingTemplates.find((item) => item.settingInstanceTemplate.settingDefinitionId === policy.settings[index].settingInstance.settingDefinitionId)!;
-    return !!endpointInstance(policy.settings[index].settingInstance, target);
-  }));
-  for (const [index, profiles] of matches.entries()) {
-    if (profiles.length && !eligible[index].length) {
-      throw new Error(`${policy.settings[index].settingInstance.settingDefinitionId} exists in Endpoint Security, but no available template safely supports the requested value. Cannot generate this policy.`);
-    }
-  }
-  if (eligible.some((profiles) => profiles.length) && eligible.some((profiles) => !profiles.length)) {
-    const types = eligible.map((profiles, index) => `${policy.settings[index].settingInstance.settingDefinitionId}: ${profiles.length ? profiles.map(({ template }) => template.displayName).join(', ') : 'Settings Catalog'}`);
-    throw new Error(`Endpoint Security and Settings Catalog settings need separate policies. Generate one policy for each type:\n${types.join('\n')}`);
-  }
-  let output: typeof policy & { templateReference?: { templateId: string; templateFamily: string; templateDisplayName: string; templateDisplayVersion: string | null } } = policy;
-  if (eligible[0].length) {
-    const common = eligible[0].filter((profile) => eligible.every((profiles) => profiles.some(({ template }) => template.id === profile.template.id)));
-    if (!common.length) {
-      const options = eligible.map((profiles, index) => `${policy.settings[index].settingInstance.settingDefinitionId}: ${profiles.map(({ template }) => template.displayName).join(', ')}`);
-      throw new Error(`These settings require separate Endpoint Security templates. Generate separate policies:\n${options.join('\n')}`);
-    }
-    const profile = common.sort((a, b) =>
-      Number(b.template.technologies.split(',').includes('mdm')) - Number(a.template.technologies.split(',').includes('mdm')) ||
-      a.template.id.localeCompare(b.template.id))[0];
-    output = {
-      ...policy,
-      technologies: profile.template.technologies,
-      templateReference: {
-        templateId: profile.template.id, templateFamily: profile.template.templateFamily,
-        templateDisplayName: profile.template.displayName, templateDisplayVersion: profile.template.displayVersion,
-      },
-      settings: policy.settings.map(({ settingInstance }) => {
-        const target = profile.settingTemplates.find((item) => item.settingInstanceTemplate.settingDefinitionId === settingInstance.settingDefinitionId)!;
-        const converted = endpointInstance(settingInstance, target);
-        if (!converted) throw new Error(`Endpoint Security conversion failed for ${settingInstance.settingDefinitionId}.`);
-        return { settingInstance: SettingInstanceSchema.parse(converted) };
-      }),
-    };
-  } else {
     for (const { settingInstance } of policy.settings) {
       const definition = lookup(settingInstance.settingDefinitionId)!;
       if (definition.visibility && !definition.visibility.split(',').map((flag) => flag.trim()).includes('settingsCatalog')) {
-        throw new Error(`${definition.id} is not available in the Settings Catalog and no compatible Endpoint Security template was found.`);
+        throw new Error(`${definition.id} is not available in the Settings Catalog${input.policyType === 'settingsCatalog' ? '; it can only be configured through Endpoint Security' : ' and no compatible Endpoint Security template was found'}.`);
       }
     }
   }
@@ -246,7 +267,7 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>,
 export function register(server: McpServer): void {
   server.registerTool('create_settings_policy', {
     title: 'Create a Settings Catalog policy JSON',
-    description: 'Generate one unassigned Intune Settings Catalog or Endpoint Security import policy as JSON for a custom policy pack, including Windows Update client settings represented in the Settings Catalog. For a native WUfB profile in the Intune Windows Update section, use create_wufb_policy instead. For a large request, first use suggest_policy_groups to plan logically related policies, like the Microsoft baseline packs, and call this tool once per group. Track every source control and report unresolved, conflicting or unsupported requirements. Prefers a compatible Endpoint Security template and rejects incompatible policy types or templates: call again separately for each policy when instructed. Before calling, search for settings, inspect descriptions, defaults, nearby CSP settings and parent options via get_setting, and consult linked Microsoft documentation when needed and available. Suggest additional settings needed for the requested outcome; distinguish evidence from uncertainty and ask about unspecified choices. Automatically includes a formal parent choice only when exactly one catalog option supports the requested children; reports it. Review nearby settings returned as possible leads and revise if needed. Use exact setting and option ids; save each returned JSON using the client. Supports single-value choice, text and integer settings, including group or choice ancestors; collections, secrets and tenant references are not supported. Review and pilot before deployment.',
+    description: 'Generate one unassigned Intune Settings Catalog or Endpoint Security import policy as JSON for a custom policy pack, including Windows Update client settings represented in the Settings Catalog. For a native WUfB profile in the Intune Windows Update section, use create_wufb_policy instead. For a large request, first use suggest_policy_groups to plan logically related policies, like the Microsoft baseline packs, and call this tool once per group. Track every source control and report unresolved, conflicting or unsupported requirements. On every platform, Endpoint Security is the default: settings an Endpoint Security profile contains are generated as that profile, and mixes with Settings Catalog-only settings are rejected so each type gets its own policy. Pass policyType settingsCatalog only when the user explicitly asks for Settings Catalog, or endpointSecurity to require a profile. Deprecated settings and options are rejected: never recommend them; find the current replacement with search_settings. Call again separately for each policy when instructed. Before calling, search for settings, inspect descriptions, defaults, nearby CSP settings and parent options via get_setting, and consult linked Microsoft documentation when needed and available. Suggest additional settings needed for the requested outcome; distinguish evidence from uncertainty and ask about unspecified choices. Automatically includes a formal parent choice only when exactly one catalog option supports the requested children; reports it. Review nearby settings returned as possible leads and revise if needed. Use exact setting and option ids; save each returned JSON using the client. Supports single-value choice, text and integer settings, including group or choice ancestors; collections, secrets and tenant references are not supported. Review and pilot before deployment.',
     inputSchema: {
       name: z.string().trim().min(1).max(200).describe('Policy name'),
       description: z.string().max(2000).optional(),
@@ -255,6 +276,7 @@ export function register(server: McpServer): void {
         id: z.string().min(1).describe('Exact setting definition id'),
         value: z.union([z.string(), z.number()]).describe('Exact option id for a choice, or the text / whole-number value'),
       })).min(1).max(100),
+      policyType: z.enum(['endpointSecurity', 'settingsCatalog']).optional().describe('Omit to prefer Endpoint Security. settingsCatalog only when the user explicitly asks for a Settings Catalog policy.'),
     },
     annotations: readOnly,
   }, async (args) => {

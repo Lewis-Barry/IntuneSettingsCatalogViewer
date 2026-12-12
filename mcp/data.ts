@@ -67,6 +67,34 @@ export async function endpointTemplates(): Promise<ReturnType<typeof endpointSna
   if (!Array.isArray(data.templates) || !data.templates.length) throw new Error('Endpoint Security template metadata is empty or invalid.');
   return data.templates;
 }
+/** Setting id → the non-preview Endpoint Security profiles (name + platforms) that contain it. */
+export async function endpointProfiles() {
+  const templates = await endpointTemplates();
+  return memoOn(templates, 'bySetting', () => {
+    const bySetting = new Map<string, Array<{ name: string; platforms: string }>>();
+    for (const { template, settingTemplates } of templates) {
+      if (/preview/i.test(template.displayName)) continue;
+      for (const { settingDefinitions } of settingTemplates) {
+        for (const { id } of settingDefinitions) {
+          const list = bySetting.get(id) ?? [];
+          if (!list.some((profile) => profile.name === template.displayName && profile.platforms === template.platforms)) {
+            list.push({ name: template.displayName, platforms: template.platforms });
+          }
+          bySetting.set(id, list);
+        }
+      }
+    }
+    return bySetting;
+  });
+}
+export type EndpointProfiles = Awaited<ReturnType<typeof endpointProfiles>>;
+/** Endpoint Security profile names containing this setting, limited to the setting's own platform(s). */
+export function endpointProfileNames(profiles: EndpointProfiles, setting: SettingDefinition): string[] {
+  const platforms = (setting.applicability?.platform ?? '').split(',').map((item) => item.trim()).filter(Boolean);
+  return [...new Set((profiles.get(setting.id) ?? [])
+    .filter((profile) => !platforms.length || profile.platforms.split(',').some((item) => platforms.includes(item.trim())))
+    .map((profile) => profile.name))].sort();
+}
 export const changelog = () => source.json<ChangelogEntry[]>('data/changelog.json');
 export const changelogSummaries = () => source.json<Record<string, ChangelogSummary>>('data/changelog-summaries.json');
 export const complianceTemplates = () => source.json<ComplianceTemplatesFile>('data/compliance-templates.json');

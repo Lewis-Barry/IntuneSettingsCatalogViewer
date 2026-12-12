@@ -40,4 +40,21 @@ const mixedKinds = new Map(byId);
 mixedKinds.set(bitlocker, { ...byId.get(bitlocker)!, applicability: { ...byId.get(bitlocker)!.applicability, technologies: 'mdm,enrollment' } });
 assert.throws(() => createPolicy({ ...input, settings: [bitlockerSetting, refreshSetting] }, mixedKinds, []), /separately/);
 assert.throws(() => endpointSnapshot({ templates: [] }), /No active Endpoint Security/);
+
+// Endpoint Security is the default on every platform; Settings Catalog only when asked for.
+assert.equal(createPolicy({ ...input, settings: [bitlockerSetting], policyType: 'settingsCatalog' }, byId, templates).policy.templateReference, undefined);
+assert.doesNotThrow(() => createPolicy({ ...input, settings: [bitlockerSetting, refreshSetting], policyType: 'settingsCatalog' }, byId, templates));
+assert.throws(() => createPolicy({ ...input, settings: [refreshSetting], policyType: 'endpointSecurity' }, byId, templates), /No windows10 Endpoint Security profile/);
+const fileVault = 'com.apple.mcx.filevault2_enable';
+const macPolicy = createPolicy({ name: 'FileVault', platform: 'macOS', settings: [selection(fileVault, `${fileVault}_0`)] }, byId, templates).policy;
+assert.equal(macPolicy.templateReference?.templateDisplayName, 'MacOS Filevault');
+const linuxCloud = 'linux_mdatp_managed_cloudservice_enabled';
+assert.ok(createPolicy({ name: 'Linux AV', platform: 'linux', settings: [selection(linuxCloud, `${linuxCloud}_true`)] }, byId, templates).policy.templateReference);
+
+// Deprecated settings and options are never generated.
+const deprecated = 'device_vendor_msft_policy_config_chromeintunev1~policy~googlechrome~removedpolicies_passwordmanagerallowshowpasswords';
+assert.throws(() => createPolicy({ ...input, settings: [selection(deprecated, `${deprecated}_0`)] }, byId, templates), /is deprecated/);
+const downloadMode = 'device_vendor_msft_policy_config_deliveryoptimization_dodownloadmode';
+assert.throws(() => createPolicy({ ...input, settings: [selection(downloadMode, `${downloadMode}_100`)] }, byId, templates), /Option .* is deprecated/);
+assert.doesNotThrow(() => createPolicy({ ...input, settings: [selection(downloadMode, `${downloadMode}_1`)] }, byId, templates));
 console.log('Endpoint policy checks passed.');

@@ -297,6 +297,16 @@ export function hasUsage(settingUsage: string | undefined, usage: CatalogUsage):
   return settingUsage.split(',').some((flag) => flag.trim() === usage);
 }
 
+/**
+ * Marked "(Deprecated)", "[Deprecated]" or "(Obsolete)" in its name, or its description opens with a deprecation
+ * notice. A bare "deprecated" in a name usually describes the feature it controls ("deprecated COM objects").
+ */
+export const isDeprecated = (definition: Pick<SettingDefinition, 'displayName' | 'description'>) =>
+  /[([]\s*(deprecated|obsolete)\s*[)\]]/i.test(definition.displayName ?? '') ||
+  /^\s*(\[?deprecated\b|this policy is deprecated\b)/i.test(definition.description ?? '');
+
+export const isDeprecatedOption = (option: { displayName?: string | null }) => /\bdeprecated\b/i.test(option.displayName ?? '');
+
 // ─── Match Source (where a search query matched) ───
 
 export type MatchSource = 'title' | 'description' | 'csp' | 'keywords' | 'category';
