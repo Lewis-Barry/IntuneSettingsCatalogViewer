@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { basePath } from '@/lib/basePath';
 import { COMMUNITY_PLATFORMS, communityDirectory, type CommunityPackIndex } from '@/lib/community-constants';
 
@@ -22,6 +23,25 @@ export function AuthorLine({ authors, contributors = [] }: { authors: Array<{ lo
       by <People people={authors} />
       {contributors.length > 0 && <> · contributions from <People people={contributors} /></>}
     </>
+  );
+}
+
+function OpenIntuneBaselineCard() {
+  return (
+    <article className="flex min-w-0 flex-col rounded-xl border border-fluent-border bg-white dark:bg-[#1c1c1e] p-[12px] sm:p-[24px] shadow-sm [container-type:inline-size]">
+      <div className="flex flex-wrap items-start gap-4">
+        <Image src={`${basePath}/openintunebaseline-logo.svg`} alt="OpenIntuneBaseline logo" width={48} height={48} className="h-12 w-12 shrink-0 rounded-xl" />
+        <div className="min-w-0 flex-1 basis-[10rem] break-words">
+          <h2 className="text-[17px] font-semibold leading-6 text-fluent-text">OpenIntuneBaseline</h2>
+          <p className="mt-1 text-sm leading-6 text-fluent-text-secondary">The most popular and complete community baseline for Windows. Likely covers what your frameworks are asking for already.</p>
+          <p className="mt-1 text-xs text-fluent-text-secondary"><AuthorLine authors={[{ login: 'SkipToTheEndpoint' }]} /></p>
+        </div>
+      </div>
+      <div className="mt-auto pt-5 flex flex-wrap items-end gap-2">
+        <p className="min-w-[min(100%,12rem)] max-w-full flex-[1_1_12rem] text-xs font-medium text-fluent-text-secondary">Version windows-v4.0.1</p>
+        <a href="https://openintunebaseline.com/" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 shrink-0 items-center rounded-md bg-[#0078d4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#106ebe] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue focus-visible:ring-offset-2">Visit</a>
+      </div>
+    </article>
   );
 }
 
@@ -68,5 +88,5 @@ function CommunityPackCard({ pack }: { pack: Pack }) {
 }
 
 export default function CommunityPackGrid({ packs }: { packs: Pack[] }) {
-  return <div className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4">{packs.map((pack) => <CommunityPackCard key={pack.id} pack={pack} />)}</div>;
+  return <div className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(min(100%,20rem),1fr))] gap-4"><OpenIntuneBaselineCard />{packs.map((pack) => <CommunityPackCard key={pack.id} pack={pack} />)}</div>;
 }
