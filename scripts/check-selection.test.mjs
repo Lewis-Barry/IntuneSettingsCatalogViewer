@@ -52,3 +52,12 @@ test('selection works before ignored generated manifests exist', () => {
     ts.sys.fileExists = fileExists;
   }
 });
+
+test('the browser benchmark requires an export and runs only for relevant changes', () => {
+  for (const file of ['tests/performance.mjs', 'tests/serve-export.mjs', 'src/lib/search.worker.ts', 'src/components/ChangelogViewer.tsx']) {
+    const selected = selectChecks([file]);
+    assert.ok(selected.benchmark && selected.site && selected.dataBuild, file);
+  }
+  assert.equal(selectChecks(['src/app/mcp/page.tsx']).benchmark, false);
+  assert.equal(selectChecks(['mcp/tools/settings.ts']).benchmark, false);
+});

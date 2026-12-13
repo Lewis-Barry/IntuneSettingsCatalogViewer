@@ -1,9 +1,9 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { strToU8, zipSync } from 'fflate';
 import { basePath } from '@/lib/basePath';
 import {
   communityHref,
@@ -16,7 +16,7 @@ import {
   type CommunityPackIndex,
   type CommunityPackVersion,
 } from '@/lib/community-pack';
-import { ensureDefinitions, getDefinition } from '@/lib/community-catalog';
+import { ensureDefinitions, getDefinition, loadEditorIndex } from '@/lib/community-catalog';
 import { isWufbPolicyType } from '@/lib/windows-update-policy';
 import {
   draftFromVersion,
@@ -32,9 +32,11 @@ import {
 import { captureSession } from '@/lib/community-submit-client';
 import type { BrowseProps } from '@/lib/data';
 import CommunityPackDetailsStep, { primaryButton, secondaryButton } from './CommunityPackDetailsStep';
-import CommunityPackPoliciesStep, { type PolicyScreen } from './CommunityPackPoliciesStep';
-import CommunityPackReviewStep from './CommunityPackReviewStep';
+import type { PolicyScreen } from './CommunityPackPoliciesStep';
 
+const loading = () => <p className="min-h-80 text-sm text-fluent-text-secondary" role="status">Loading…</p>;
+const CommunityPackPoliciesStep = dynamic(() => import('./CommunityPackPoliciesStep'), { loading });
+const CommunityPackReviewStep = dynamic(() => import('./CommunityPackReviewStep'), { loading });
 const STEPS = ['Details', 'Policies', 'Review and submit'] as const;
 
 type Source = { mode: Draft['mode']; id?: string; version?: string };
@@ -52,15 +54,29 @@ function rootIds(policies: DraftPolicy[]): string[] {
   return policies.flatMap((policy) => policy.settings.map(({ settingInstance }) => settingInstance.settingDefinitionId));
 }
 
+async function loadDraft(source: Source, saved?: Draft): Promise<Draft> {
+  const pack = source.id && `${source.id}/${source.version}`;
+  let draft = saved;
+  if (!draft && pack) {
+    const response = await fetch(`${basePath}/community-packs/${pack}.json`, { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`Could not load ${source.id} ${source.version}.`);
+    draft = draftFromVersion(await response.json() as CommunityPackVersion, source.mode === 'edit' ? 'edit' : 'newVersion');
+  }
+  if (!draft) return emptyDraft();
+  await ensureDefinitions(rootIds(draft.policies), pack);
+  return draft;
+}
+
 function readFile(file: File): Promise<unknown> {
   return file.text().then((text) => JSON.parse(text.replace(/^\uFEFF/, '')));
 }
 
 /** The same ZIP a published pack offers: manifest.md plus one importable JSON file per policy. */
-function downloadZip(draft: Draft) {
+async function downloadZip(draft: Draft) {
   if (draft.policies.some((policy) => policy.windowsUpdatePolicy && !isWufbPolicyType(policy.windowsUpdatePolicy.resourceType))) {
     throw new Error('Remove unsupported legacy Windows Update policies before downloading.');
   }
+  const { strToU8, zipSync } = await import('fflate');
   const { manifest, policies: input } = toSubmission(draft, getDefinition);
   const policies = input.map((policy) => PolicyFileSchema.parse(policy));
   const files = policies.map((policy, index) => ({ ...policy, file: policyFileName(index, policy.name) }));
@@ -87,30 +103,18 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
     return parseSource(new URLSearchParams(params.toString()));
   }, [params]);
   const storageKey = draftStorageKey(source.mode, source.id ? { id: source.id, version: source.version! } : undefined);
+  return <Editor key={storageKey} browse={browse} source={source} storageKey={storageKey} />;
+}
+
+function Editor({ browse, source, storageKey }: { browse: BrowseProps; source: Source; storageKey: string }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [loadError, setLoadError] = useState('');
   const [damaged, setDamaged] = useState(false);
   // Returning from GitHub sign-in lands on the submit step. The editor renders client-side only (useSearchParams).
   const [step, setStep] = useState(() => (typeof window !== 'undefined' && /community-(session|error)=/.test(window.location.hash) ? 2 : 0));
-  const [definitionsVersion, setDefinitionsVersion] = useState(0);
   const [index, setIndex] = useState<CommunityPackIndex | null>(null);
   const [notice, setNotice] = useState(() => (typeof window !== 'undefined' && window.location.hash.includes('community-error=') ? 'GitHub sign-in was cancelled. Your draft is still here.' : ''));
   const [policyScreen, setPolicyScreen] = useState<PolicyScreen>({ kind: 'list' });
-
-  const loadDefinitions = useCallback(async (ids: string[]) => {
-    if (!ids.length) return;
-    await ensureDefinitions(ids);
-    setDefinitionsVersion((value) => value + 1);
-  }, []);
-
-  const loadPublished = useCallback(async () => {
-    if (!source.id || !source.version) return;
-    const response = await fetch(`${basePath}/community-packs/${source.id}/${source.version}.json`);
-    if (!response.ok) throw new Error(`Could not load ${source.id} ${source.version}.`);
-    const next = draftFromVersion(await response.json() as CommunityPackVersion, source.mode === 'edit' ? 'edit' : 'newVersion');
-    setDraft(next);
-    await loadDefinitions(rootIds(next.policies));
-  }, [loadDefinitions, source]);
 
   useEffect(() => {
     if (window.location.hash.includes('community-session=')) captureSession();
@@ -119,6 +123,9 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
 
   useEffect(() => {
     let cancelled = false;
+    loadEditorIndex().then((value) => !cancelled && setIndex(value)).catch((error) => {
+      if (!cancelled) setNotice(`Could not check existing pack names and versions. ${String(error)}`);
+    });
     (async () => {
       try {
         let saved: Draft | undefined;
@@ -128,26 +135,21 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
           if (!cancelled) setDamaged(true);
           throw error;
         }
+        const next = await loadDraft(source, saved);
+        if (cancelled) return;
+        setDraft(next);
         if (saved) {
-          if (cancelled) return;
-          setDraft(saved);
           const hasContent = Object.entries(saved.manifest).some(([key, value]) => key !== 'version' && value.trim())
             || saved.policies.some((policy) => (policy.name !== 'New policy' || policy.description.trim() || policy.settings.length > 0));
           const restored = `Restored your draft from ${saved.savedAt ? new Date(saved.savedAt).toLocaleString() : 'this browser'}.`;
           if (hasContent) setNotice((current) => current || restored);
-          await loadDefinitions(rootIds(saved.policies));
-        } else if (source.mode === 'new') {
-          setDraft(emptyDraft());
-        } else {
-          await loadPublished();
         }
       } catch (error) {
         if (!cancelled) setLoadError(error instanceof Error ? error.message : String(error));
       }
     })();
-    fetch(`${basePath}/community-packs/index.json`).then((response) => (response.ok ? response.json() : null)).then((value) => !cancelled && setIndex(value)).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [loadDefinitions, loadPublished, source.mode, storageKey]);
+  }, [source, storageKey]);
 
   // Autosave
   useEffect(() => {
@@ -184,8 +186,6 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
       draft={draft}
       update={update}
       browse={browse}
-      loadDefinitions={loadDefinitions}
-      definitionsVersion={definitionsVersion}
       screen={policyScreen}
       setScreen={setPolicyScreen}
     />
@@ -194,7 +194,7 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
 
   return (
     <div>
-      <Link href="/policy-packs/community/" className="text-sm text-[#0078d4] hover:underline">← Community packs</Link>
+      <Link href="/policy-packs/community/" prefetch={false} className="text-sm text-[#0078d4] hover:underline">← Community packs</Link>
       <h1 className="mt-3 text-3xl sm:text-4xl font-semibold tracking-tight text-fluent-text">Build a community policy pack</h1>
       <p className="mt-3 max-w-3xl text-base leading-7 text-fluent-text-secondary">
         Describe the pack and add Settings Catalog or native Windows Update for Business policies. Your work is saved in this browser; nothing leaves it until you submit.
@@ -202,25 +202,32 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
       <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
         <div className="text-sm text-fluent-text-secondary">
           {source.mode === 'new' && 'New community pack'}
-          {source.mode === 'edit' && <>Editing <Link className="text-[#0078d4] hover:underline" href={communityHref(source.id!, source.version!)}>{source.id} {source.version}</Link></>}
-          {source.mode === 'newVersion' && <>New version of <Link className="text-[#0078d4] hover:underline" href={communityHref(source.id!, source.version!)}>{source.id} {source.version}</Link></>}
+          {source.mode === 'edit' && <>Editing <Link prefetch={false} className="text-[#0078d4] hover:underline" href={communityHref(source.id!, source.version!)}>{source.id} {source.version}</Link></>}
+          {source.mode === 'newVersion' && <>New version of <Link prefetch={false} className="text-[#0078d4] hover:underline" href={communityHref(source.id!, source.version!)}>{source.id} {source.version}</Link></>}
           <span className="ml-2">· Saved in this browser</span>
         </div>
         <DraftActions
           draft={draft}
-          onReplace={(next) => { setDraft(next); loadDefinitions(rootIds(next.policies)).catch(() => undefined); }}
+          onReplace={async (next) => {
+            await ensureDefinitions(rootIds(next.policies));
+            setDraft(next);
+          }}
           onAddPolicies={async (policies) => {
-            await loadDefinitions(rootIds(policies));
+            await ensureDefinitions(rootIds(policies));
             const normalized = policies.map((policy) => ({ ...policy, settings: policy.settings.map(({ settingInstance }) => ({ settingInstance: normalizeInstance(settingInstance, getDefinition) })) }));
             update((current) => ({ ...current, policies: [...current.policies.filter((policy) => policy.settings.length || policy.name !== 'New policy'), ...normalized] }));
             setStep(1);
           }}
           onReset={async () => {
             if (!window.confirm('Discard this draft and start again?')) return;
-            localStorage.removeItem(storageKey);
-            setNotice('');
-            if (source.mode === 'new') setDraft(emptyDraft());
-            else await loadPublished().catch((error) => setLoadError(String(error)));
+            try {
+              const next = await loadDraft(source);
+              localStorage.removeItem(storageKey);
+              setNotice('');
+              setDraft(next);
+            } catch (error) {
+              setNotice(`Could not start over. Your draft is unchanged. ${String(error)}`);
+            }
           }}
           onNotice={setNotice}
         />
@@ -249,7 +256,7 @@ export default function CommunityPackEditor({ browse }: { browse: BrowseProps })
         {step === 0 && <CommunityPackDetailsStep draft={draft} update={update} idTaken={idTaken} titleTaken={titleTaken} />}
         {step === 1 && policiesStep}
         {/* The draft is kept after submitting: submitting again updates the same pull request. */}
-        {step === 2 && <CommunityPackReviewStep draft={draft} definitionsVersion={definitionsVersion} idTaken={idTaken} titleTaken={titleTaken} onDownload={download} onSubmitted={(pullRequestUrl) => update((current) => ({ ...current, pullRequestUrl }))} />}
+        {step === 2 && <CommunityPackReviewStep draft={draft} idTaken={idTaken} titleTaken={titleTaken} onDownload={download} onSubmitted={(pullRequestUrl) => update((current) => ({ ...current, pullRequestUrl }))} />}
       </div>
       <div className="mt-8 flex justify-between">
         <button type="button" className={secondaryButton} disabled={step === 0} onClick={() => setStep(step - 1)}>Back</button>
@@ -264,7 +271,8 @@ function ErrorPanel({ message, onDiscard }: { message: string; onDiscard?: () =>
     <div className="mt-8 rounded-lg border border-red-500/50 px-5 py-4 text-sm text-fluent-text">
       <p className="font-semibold">The editor could not start.</p>
       <p className="mt-1 whitespace-pre-line text-fluent-text-secondary">{message}</p>
-      {onDiscard && <button type="button" className={`${secondaryButton} mt-3`} onClick={onDiscard}>Discard the saved draft and start again</button>}
+      {onDiscard ? <button type="button" className={`${secondaryButton} mt-3`} onClick={onDiscard}>Discard the saved draft and start again</button>
+        : <button type="button" className={`${secondaryButton} mt-3`} onClick={() => window.location.reload()}>Retry</button>}
     </div>
   );
 }
@@ -273,7 +281,7 @@ function ErrorPanel({ message, onDiscard }: { message: string; onDiscard?: () =>
 
 function DraftActions({ draft, onReplace, onAddPolicies, onReset, onNotice }: {
   draft: Draft;
-  onReplace: (draft: Draft) => void;
+  onReplace: (draft: Draft) => Promise<void>;
   onAddPolicies: (policies: DraftPolicy[]) => Promise<void>;
   onReset: () => void;
   onNotice: (message: string) => void;
@@ -281,13 +289,13 @@ function DraftActions({ draft, onReplace, onAddPolicies, onReset, onNotice }: {
   const input = useRef<HTMLInputElement>(null);
   const importFiles = async (files: FileList) => {
     const policies: DraftPolicy[] = [];
-    const errors: string[] = [];
+    const messages: string[] = [];
     for (const file of Array.from(files)) {
       try {
         const value = await readFile(file);
         const imported = parseDraft(value);
         if (imported) {
-          if (window.confirm(`Replace the current draft with ${file.name}?`)) onReplace({ ...imported, mode: draft.mode, source: draft.source });
+          if (window.confirm(`Replace the current draft with ${file.name}?`)) await onReplace({ ...imported, mode: draft.mode, source: draft.source });
           continue;
         }
         const policy = parseImportedPolicy(value, file.name.replace(/\.json$/i, ''));
@@ -296,20 +304,27 @@ function DraftActions({ draft, onReplace, onAddPolicies, onReset, onNotice }: {
         }
         policies.push({ key: newKey(), ...policy });
       } catch (error) {
-        errors.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
+        messages.push(`${file.name}: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
-    if (policies.length) await onAddPolicies(policies);
-    onNotice([policies.length ? `Imported ${policies.length} ${policies.length === 1 ? 'policy' : 'policies'}. Check them on the Review step.` : '', ...errors].filter(Boolean).join('\n'));
+    if (policies.length) {
+      try {
+        await onAddPolicies(policies);
+        messages.unshift(`Imported ${policies.length} ${policies.length === 1 ? 'policy' : 'policies'}. Check them on the Review step.`);
+      } catch (error) {
+        messages.push(`Could not import policies. ${String(error)}`);
+      }
+    }
+    onNotice(messages.join('\n'));
   };
   return (
     <div className="flex flex-wrap gap-2">
       <input ref={input} type="file" accept=".json,application/json" multiple className="hidden" onChange={(event) => { if (event.target.files?.length) importFiles(event.target.files); event.target.value = ''; }} />
       <button type="button" className={secondaryButton} onClick={() => input.current?.click()} title="Import a saved draft or Settings Catalog policy">Import…</button>
       <button type="button" className={secondaryButton} onClick={() => download(`${effectiveId(draft) || 'community-pack'}-draft.json`, draft)} title="One file holding the whole draft. Use Import to open it in this editor again; it cannot be imported into Intune.">Save draft file</button>
-      <button type="button" className={secondaryButton} disabled={!draft.policies.length || draft.policies.some((policy) => policy.windowsUpdatePolicy && !isWufbPolicyType(policy.windowsUpdatePolicy.resourceType))} onClick={() => {
+      <button type="button" className={secondaryButton} disabled={!draft.policies.length || draft.policies.some((policy) => policy.windowsUpdatePolicy && !isWufbPolicyType(policy.windowsUpdatePolicy.resourceType))} onClick={async () => {
         try {
-          downloadZip(draft);
+          await downloadZip(draft);
         } catch (error) {
           onNotice(error instanceof Error ? error.message : String(error));
         }

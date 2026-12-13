@@ -3,6 +3,8 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { search as flexSearch, ensureIndex } from '@/lib/search';
 import type { SearchIndexEntry } from '@/lib/types';
+import type { SearchFilters } from '@/lib/catalog-filters';
+import { useHydrated } from '@/lib/useHydrated';
 
 interface SearchBarProps {
   /** `null` = the box was cleared; `[]` = a search ran and matched nothing. */
@@ -10,7 +12,7 @@ interface SearchBarProps {
   onQueryChange?: (query: string) => void;
   placeholder?: string;
   localSearch?: boolean;
-  categoryIds?: string[];
+  filters: SearchFilters;
 }
 
 export default function SearchBar({
@@ -18,23 +20,30 @@ export default function SearchBar({
   onQueryChange,
   placeholder = 'Search for a setting',
   localSearch = false,
-  categoryIds,
+  filters,
 }: SearchBarProps) {
   const [query, setQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const hydrated = useHydrated();
   const searchSeqRef = useRef(0);
 
   useEffect(() => {
     if (localSearch || !query.trim()) return;
+    onSearchResults?.(null);
     const sequence = ++searchSeqRef.current;
     let cancelled = false;
     const timer = setTimeout(async () => {
       setIsLoading(true);
+      setFailed(false);
       try {
-        const results = await flexSearch(query, 200, categoryIds);
+        const results = await flexSearch(query, 200, filters);
         if (!cancelled && sequence === searchSeqRef.current) onSearchResults?.(results);
       } catch (error) {
+        if (cancelled) return;
+        setFailed(true);
         console.error('Search failed:', error);
       } finally {
         if (!cancelled && sequence === searchSeqRef.current) setIsLoading(false);
@@ -44,11 +53,11 @@ export default function SearchBar({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, localSearch, onSearchResults, categoryIds]);
+  }, [query, localSearch, onSearchResults, filters, retry]);
 
   const handleFocus = useCallback(() => {
     if (localSearch) return;
-    ensureIndex().catch(() => {});
+    ensureIndex().catch((error) => console.warn('Search warm-up failed:', error));
   }, [localSearch]);
 
   // Debounced search — fires results to parent, no dropdown
@@ -86,8 +95,9 @@ export default function SearchBar({
           {isLoading && !localSearch ? (
             <span
               className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4"
-              aria-hidden="true"
+              role="status"
             >
+              <span className="sr-only">Searching settings…</span>
               <span className="block w-4 h-4 border-2 border-fluent-blue border-t-transparent rounded-full animate-spin" />
             </span>
           ) : (
@@ -105,6 +115,7 @@ export default function SearchBar({
 
           <input
             ref={inputRef}
+            disabled={!hydrated}
             type="text"
             value={query}
             onChange={handleChange}
@@ -139,6 +150,11 @@ export default function SearchBar({
         </div>
 
       </div>
+      {failed && query.trim() && !localSearch && (
+        <p role="alert" className="mt-2 text-fluent-sm text-fluent-error">
+          Search unavailable. <button className="underline" onClick={() => setRetry((value) => value + 1)}>Retry</button>
+        </p>
+      )}
     </div>
   );
 }

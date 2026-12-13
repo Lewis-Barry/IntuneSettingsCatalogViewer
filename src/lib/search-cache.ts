@@ -7,7 +7,7 @@ export interface CachedSearchIndex {
 }
 
 const chunkKeys = new Set(['reg', ...['displayName', 'description', 'keywords', 'categoryName'].flatMap((field) => [`${field}.cfg`, `${field}.map`, `${field}.ctx`])]);
-const documentFields = ['id', 'displayName', 'description', 'keywords', 'categoryId', 'categoryName', 'scope', 'platform', 'settingType'];
+const documentFields = ['id', 'displayName', 'description', 'keywords', 'categoryId', 'categoryName', 'scope', 'platform', 'settingType', 'rootDefinitionId', 'technologies'];
 
 export function isSearchCache(value: unknown, version: string, documentCount: number): value is CachedSearchIndex {
   if (!value || typeof value !== 'object') return false;

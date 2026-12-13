@@ -1,7 +1,7 @@
 'use client';
 
 import { groupBy } from '@/lib/group-by';
-import { useState, useCallback, useMemo, useRef, useEffect, useDeferredValue, type ReactNode } from 'react';
+import { Suspense, useState, useCallback, useMemo, useRef, useEffect, useDeferredValue, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import CategoryTree from './CategoryTree';
 import SettingsList from './SettingsList';
@@ -11,21 +11,18 @@ import { ServerIcon } from './PlatformIcons';
 import type { BrowseTreeNode, SettingDefinition, SearchIndexEntry } from '@/lib/types';
 import { countVisibleSettings, groupSettings } from '@/lib/settings-grouping';
 import { matchesWindowsCompatibility, type WindowsCompatibility } from '@/lib/sku-labels';
-import { generateProExclusiveCsv, generateProExclusiveHtml } from '@/lib/pro-exclusive-export';
+import { countSearchRoots, matchesDeprecatedFilter, matchesPlatformFilter, PLATFORM_ALIASES } from '@/lib/catalog-filters';
 import { useIsDesktop } from '@/lib/useMediaQuery';
-import { basePath } from '@/lib/basePath';
 import BrowserSidebar, { useBrowserSidebar } from './BrowserSidebar';
-import { loadCategorySettings } from '@/lib/category-data';
-import { loadBrowserJson } from '@/lib/browser-data';
-import { matchesCompatibilitySearch } from '@/lib/setting-search';
+import { browserDataUrl, loadBrowserJson } from '@/lib/browser-data';
+import { compatibilityMatcher } from '@/lib/setting-search';
+import { restoreOrder } from '@/lib/catalog-wire';
 import ExportMenu, { downloadTextFile } from './ExportMenu';
 import { pillClass } from '@/lib/pill';
 import { isEndpointSecuritySetting } from '@/lib/community-catalog';
 
 interface SettingsCatalogBrowserProps {
   categoryTree: BrowseTreeNode[];
-  categoryMap: Record<string, string>;
-  categoryParentMap: Record<string, string>;
   totalSettings: number;
   lastUpdated: string | null;
   /** Picker mode (community pack editor): fixed platform, no URL state, custom heading, fills its container. */
@@ -53,28 +50,18 @@ interface CategorySettingsGroup {
 
 const ROOT_CATEGORY_ID = '00000000-0000-0000-0000-000000000000';
 
-/**
- * Map from UI filter value to all raw platform strings that should match it.
- * Platform values in the data can be comma-separated (e.g. "android,iOS") and
- * use variants like "androidEnterprise" / "aosp" for Android.
- */
-const PLATFORM_ALIASES: Record<string, string[]> = {
-  android: ['android', 'androidEnterprise', 'aosp'],
-  windows10: ['windows10'],
-  macOS: ['macOS'],
-  iOS: ['iOS'],
-  linux: ['linux'],
-};
-
-/** Check whether a setting's platform value matches any of the selected filter platforms. */
-function matchesPlatformFilter(platformValue: string | undefined, selectedPlatforms: string[]): boolean {
-  if (!platformValue) return false;
-  // The platform field can be comma-separated (e.g. "android,iOS,macOS,windows10")
-  const parts = platformValue.split(',');
-  return selectedPlatforms.some((sel) => {
-    const aliases = PLATFORM_ALIASES[sel] || [sel];
-    return parts.some((p) => aliases.includes(p));
-  });
+function catalogMaps(tree: BrowseTreeNode[]) {
+  const categoryMap: Record<string, string> = {};
+  const categoryParentMap: Record<string, string> = {};
+  function visit(nodes: BrowseTreeNode[], parentId: string) {
+    for (const node of nodes) {
+      categoryMap[node.id] = node.displayName;
+      categoryParentMap[node.id] = parentId;
+      visit(node.children, node.id);
+    }
+  }
+  visit(tree, ROOT_CATEGORY_ID);
+  return { categoryMap, categoryParentMap };
 }
 
 /** public/filter-counts.json: categoryId → `${platform}|${deprecated 0/1}` → [visible, total]. */
@@ -94,10 +81,17 @@ function countMatching(byKey: FilterCounts[string] | undefined, selectedPlatform
   return [visible, total];
 }
 
-/** Check whether a setting matches the deprecated filter. */
-function matchesDeprecatedFilter(displayName: string | undefined, deprecatedOnly: boolean): boolean {
-  if (!deprecatedOnly) return true;
-  return !!displayName?.toLowerCase().includes('deprecated');
+function FilterUrlSync({ onChange }: { onChange: (platforms: string[], compatibility: WindowsCompatibility) => void }) {
+  const params = useSearchParams();
+  useEffect(() => {
+    if (!params) return;
+    const value = params.get('compatibility');
+    const compatibility = value === 'enterprise-only' || value === 'avd-multisession' || value === 'windows-server' ? value : '';
+    const platforms = (params.get('platform') || '').split(',').filter((platform) => Object.hasOwn(PLATFORM_ALIASES, platform));
+    if (compatibility && !platforms.includes('windows10')) platforms.push('windows10');
+    onChange(platforms, compatibility);
+  }, [params, onChange]);
+  return null;
 }
 
 /** Build an ancestor breadcrumb path (root → parent) for a given category. */
@@ -119,26 +113,27 @@ function buildBreadcrumb(
 
 export default function SettingsCatalogBrowser({
   categoryTree,
-  categoryMap,
-  categoryParentMap,
   totalSettings,
   lastUpdated,
   picker,
 }: SettingsCatalogBrowserProps) {
+  const maps = useMemo(() => catalogMaps(categoryTree), [categoryTree]);
+  const { categoryMap } = maps;
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [selectedCategoryName, setSelectedCategoryName] = useState<string>('');
   const [searchResults, setSearchResults] = useState<SearchIndexEntry[] | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(picker ? [picker.platform] : []);
-  const endpointRootIds = useMemo(() => new Set(picker?.endpointRootIds), [picker?.endpointRootIds]);
+  const { endpointSecurity, endpointRootIds: pickerRootIds } = picker ?? {};
+  const endpointRootIds = useMemo(() => new Set(pickerRootIds), [pickerRootIds]);
   const [deprecatedOnly, setDeprecatedOnly] = useState(false);
   const [windowsCompatibility, setWindowsCompatibility] = useState<WindowsCompatibility>('');
   const [compatibilityReports, setCompatibilityReports] = useState<Record<string, SettingDefinition[]>>({});
   const [compatibilityError, setCompatibilityError] = useState(false);
   const [retryCompatibility, setRetryCompatibility] = useState(0);
   const [settingsLoadError, setSettingsLoadError] = useState(false);
-  const searchParams = useSearchParams();
+  const [exportError, setExportError] = useState(false);
   const isDesktop = useIsDesktop();
 
   // ── Client-side settings loading ──
@@ -148,23 +143,16 @@ export default function SettingsCatalogBrowser({
   // counts in filter-counts.json to prune the tree.
   const [loadedSettingsByCategory, setSettingsByCategory] = useState<Record<string, SettingDefinition[]>>({});
   const [filterCounts, setFilterCounts] = useState<FilterCounts | null>(null);
-  const [settingsLoading, setSettingsLoading] = useState(false);
+  const [countsFailed, setCountsFailed] = useState(false);
   const [loadingCategoryId, setLoadingCategoryId] = useState<string | null>(null);
   const loadedCategoryIdsRef = useRef<Set<string>>(new Set());
   const pendingCategoryIdRef = useRef<string | null>(null);
 
-  useEffect(() => {
-    if (picker || !searchParams) return;
-    const readFilters = () => {
-      const compatibility = searchParams.get('compatibility');
-      const validCompatibility = compatibility === 'enterprise-only' || compatibility === 'avd-multisession' || compatibility === 'windows-server' ? compatibility : '';
-      const platforms = (searchParams.get('platform') || '').split(',').filter((platform) => Object.hasOwn(PLATFORM_ALIASES, platform));
-      setWindowsCompatibility(validCompatibility);
-      setCompatibilityError(false);
-      setSelectedPlatforms(validCompatibility && !platforms.includes('windows10') ? [...platforms, 'windows10'] : platforms);
-    };
-    readFilters();
-  }, [searchParams, picker]);
+  const readFilters = useCallback((platforms: string[], compatibility: WindowsCompatibility) => {
+    setWindowsCompatibility(compatibility);
+    setCompatibilityError(false);
+    setSelectedPlatforms((prev) => prev.join(',') === platforms.join(',') ? prev : platforms);
+  }, []);
 
   const updateFilterUrl = (platforms: string[], compatibility: WindowsCompatibility) => {
     const url = new URL(window.location.href);
@@ -197,14 +185,15 @@ export default function SettingsCatalogBrowser({
     if (!windowsCompatibility || compatibilityReports[windowsCompatibility]) return;
     const controller = new AbortController();
     const dataFile = windowsCompatibility === 'enterprise-only' ? 'pro-exclusive' : windowsCompatibility;
-    fetch(`${basePath}/${dataFile}.json`, { signal: controller.signal })
+    fetch(browserDataUrl(`${dataFile}.json`), { signal: controller.signal })
       .then((response) => {
         if (!response.ok) throw new Error(`Failed to load compatibility settings: ${response.status}`);
-        return response.json() as Promise<{ settings: SettingDefinition[] }>;
+        return response.json() as Promise<{ settings: SettingDefinition[]; order: number[] }>;
       })
-      .then(({ settings }) => {
+      .then(({ settings, order }) => {
         if (!controller.signal.aborted) {
-          setCompatibilityReports((previous) => ({ ...previous, [windowsCompatibility]: settings }));
+          const definitions = restoreOrder(settings, order);
+          setCompatibilityReports((previous) => ({ ...previous, [windowsCompatibility]: definitions }));
         }
       })
       .catch(() => {
@@ -227,31 +216,32 @@ export default function SettingsCatalogBrowser({
   const compatibilityLabel = windowsCompatibility === 'enterprise-only' ? 'Enterprise-only settings' : windowsCompatibility === 'windows-server' ? 'Windows Server settings' : 'AVD multi-session settings';
   const pickerAvailableCount = picker?.availableCount;
 
-  const mergeSettingsByCategory = useCallback((byCat: Record<string, SettingDefinition[]>) => {
-    setSettingsByCategory((prev) => ({ ...prev, ...byCat }));
-  }, []);
+  const browseIds = useCallback((id: string) => {
+    const ids = collectCategoryIds(categoryTree, id);
+    if (!selectedPlatforms.length && !deprecatedOnly) return ids;
+    if (!filterCounts) return [];
+    return ids.filter((key) => countMatching(filterCounts[key], selectedPlatforms, deprecatedOnly)[1] > 0);
+  }, [categoryTree, selectedPlatforms, deprecatedOnly, filterCounts]);
 
   const loadSettingsForCategories = useCallback(async (categoryIds: string[]) => {
     const missingIds = Array.from(new Set(categoryIds)).filter((categoryId) => !loadedCategoryIdsRef.current.has(categoryId));
     if (missingIds.length === 0) return true;
 
-    setSettingsLoading(true);
     setSettingsLoadError(false);
     try {
+      const { loadCategorySettings } = await import('@/lib/category-data');
       const byCat = await loadCategorySettings(categoryIds, loadedCategoryIdsRef.current);
       for (const categoryId of Object.keys(byCat)) {
         loadedCategoryIdsRef.current.add(categoryId);
       }
-      mergeSettingsByCategory(byCat);
+      setSettingsByCategory((prev) => ({ ...prev, ...byCat }));
       return true;
     } catch (err) {
       console.error('Failed to load category settings:', err);
       setSettingsLoadError(true);
       return false;
-    } finally {
-      setSettingsLoading(false);
     }
-  }, [mergeSettingsByCategory]);
+  }, []);
 
   const { sidebarOpen, setSidebarOpen, sidebarWidth, sidebarHydrated, handleResizeStart } = useBrowserSidebar();
   const settingsScrollRef = useRef<HTMLDivElement>(null);
@@ -266,7 +256,7 @@ export default function SettingsCatalogBrowser({
         setLoadingCategoryId(null);
         return;
       }
-      const categoryIds = collectCategoryIds(categoryTree, categoryId);
+      const categoryIds = browseIds(categoryId);
       const hasMissingSettings = categoryIds.some((id) => !loadedCategoryIdsRef.current.has(id));
 
       // Searches load only matching settings; browsing loads the whole category.
@@ -298,49 +288,40 @@ export default function SettingsCatalogBrowser({
         setSelectedCategoryName(categoryName);
       });
     },
-    [categoryTree, loadSettingsForCategories, selectedCategoryId, windowsCompatibility, searchQuery]
+    [browseIds, loadSettingsForCategories, selectedCategoryId, windowsCompatibility, searchQuery]
   );
 
   const handleSearchResults = useCallback((results: SearchIndexEntry[] | null) => {
     if (windowsCompatibility) return;
     setSearchResults(results);
-    if (!results) return; // box cleared — back to the category view
     // A category still downloading must not replace these results when it lands.
     pendingCategoryIdRef.current = null;
     setLoadingCategoryId(null);
-    void loadSettingsForCategories(results.map((result) => result.categoryId));
-  }, [loadSettingsForCategories, windowsCompatibility]);
+    settingsScrollRef.current?.scrollTo({ top: 0 });
+  }, [windowsCompatibility]);
 
   useEffect(() => {
     if (selectedCategoryId && !searchQuery.trim() && !windowsCompatibility) {
-      void loadSettingsForCategories(collectCategoryIds(categoryTree, selectedCategoryId));
+      void loadSettingsForCategories(browseIds(selectedCategoryId));
     }
-  }, [selectedCategoryId, searchQuery, windowsCompatibility, categoryTree, loadSettingsForCategories]);
+  }, [selectedCategoryId, searchQuery, windowsCompatibility, browseIds, loadSettingsForCategories]);
 
   useEffect(() => {
-    if (!picker?.custom && !windowsCompatibility && (selectedPlatforms.length > 0 || deprecatedOnly) && !filterCounts) {
+    if (!picker?.custom && !windowsCompatibility && (selectedPlatforms.length > 0 || deprecatedOnly) && !filterCounts && !countsFailed) {
       loadBrowserJson<FilterCounts>('filter-counts.json')
         .then(setFilterCounts)
         .catch((err) => {
           console.error('Failed to load filter counts:', err);
-          setSettingsLoadError(true);
+          setCountsFailed(true);
         });
     }
-  }, [picker?.custom, deprecatedOnly, filterCounts, selectedPlatforms.length, windowsCompatibility]);
-
-  const settingsById = useMemo(() => {
-    const byId = new Map<string, SettingDefinition>();
-    for (const settings of Object.values(settingsByCategory)) {
-      for (const setting of settings) byId.set(setting.id, setting);
-    }
-    return byId;
-  }, [settingsByCategory]);
+  }, [picker?.custom, deprecatedOnly, filterCounts, selectedPlatforms.length, windowsCompatibility, countsFailed]);
 
   // Filter the category tree so only categories with settings matching the
   // selected platform(s) are shown.  When no platform filter is active the
   // full tree is returned unchanged.
   const filteredCategoryTree = useMemo(() => {
-    if (picker?.endpointSecurity) return categoryTree;
+    if (endpointSecurity) return categoryTree;
     if (selectedPlatforms.length === 0 && !deprecatedOnly && !windowsCompatibility) return categoryTree;
     if (!filterDataLoaded) return windowsCompatibility ? [] : categoryTree;
 
@@ -381,7 +362,7 @@ export default function SettingsCatalogBrowser({
     return categoryTree
       .map(filterNode)
       .filter((c): c is BrowseTreeNode => c !== null);
-  }, [categoryTree, selectedPlatforms, deprecatedOnly, settingsByCategory, filterCounts, filterDataLoaded, windowsCompatibility, picker?.endpointSecurity]);
+  }, [categoryTree, selectedPlatforms, deprecatedOnly, settingsByCategory, filterCounts, filterDataLoaded, windowsCompatibility, endpointSecurity]);
 
   // Clear selected category when it's removed by a platform filter change
   if (selectedCategoryId && (selectedPlatforms.length > 0 || deprecatedOnly || windowsCompatibility) && filterDataLoaded) {
@@ -393,8 +374,9 @@ export default function SettingsCatalogBrowser({
   }
 
   // When browsing a category: flat list of settings
+  const catalogSearching = !windowsCompatibility && !!searchQuery.trim();
   const categorySettings = useMemo(() => {
-    if (!windowsCompatibility && (!selectedCategoryId || searchQuery.trim())) return [];
+    if (!windowsCompatibility && (!selectedCategoryId || catalogSearching)) return [];
 
     let settings: SettingDefinition[] = [];
     const categoryIds = selectedCategoryId ? collectCategoryIds(filteredCategoryTree, selectedCategoryId) : Object.keys(settingsByCategory);
@@ -414,75 +396,14 @@ export default function SettingsCatalogBrowser({
     if (deprecatedOnly) {
       settings = settings.filter((s) => matchesDeprecatedFilter(s.displayName, deprecatedOnly));
     }
-    if (picker?.endpointSecurity) settings = settings.filter((setting) => isEndpointSecuritySetting(setting, endpointRootIds));
+    if (endpointSecurity) settings = settings.filter((setting) => isEndpointSecuritySetting(setting, endpointRootIds));
 
     if (windowsCompatibility && deferredSearchQuery.trim()) {
-      const terms = deferredSearchQuery.toLowerCase().split(',').map((term) => term.trim()).filter(Boolean);
-      settings = settings.filter((setting) => matchesCompatibilitySearch(setting, terms));
+      settings = settings.filter(compatibilityMatcher(deferredSearchQuery));
     }
 
     return settings;
-  }, [selectedCategoryId, searchQuery, settingsByCategory, selectedPlatforms, deprecatedOnly, filteredCategoryTree, windowsCompatibility, deferredSearchQuery, picker?.endpointSecurity, endpointRootIds]);
-
-  // When searching: group matched settings by their source category,
-  // preserving the relevance order from the search engine so that groups
-  // containing the best-matching settings appear first.
-  const searchGroups = useMemo((): CategorySettingsGroup[] => {
-    if (!searchResults || windowsCompatibility) return [];
-
-    // Build a rank map: setting id → position in search results (lower = better match)
-    const rankMap = new Map<string, number>();
-    searchResults.forEach((r, i) => rankMap.set(r.id, i));
-
-    // Build a map of categoryId → matched SettingDefinition[]
-    const matched = searchResults.flatMap((result) => settingsById.get(result.id) ?? [])
-      .filter((setting) => !picker?.endpointSecurity || isEndpointSecuritySetting(setting, endpointRootIds));
-    const groupMap = groupBy(matched, (setting) => setting.categoryId);
-
-    // Apply platform + deprecated filters
-    const groups: CategorySettingsGroup[] = [];
-    for (const [catId, settings] of groupMap) {
-      let filtered = settings;
-      if (selectedPlatforms.length > 0) {
-        filtered = filtered.filter(
-          (s) => matchesPlatformFilter(s.applicability?.platform, selectedPlatforms)
-        );
-      }
-      if (deprecatedOnly) {
-        filtered = filtered.filter((s) => matchesDeprecatedFilter(s.displayName, deprecatedOnly));
-      }
-      if (filtered.length > 0) {
-        groups.push({
-          categoryId: catId,
-          categoryName: categoryMap[catId] || 'Unknown Category',
-          breadcrumb: buildBreadcrumb(catId, categoryMap, categoryParentMap),
-          settings: filtered,
-          groupedSettings: groupSettings(filtered),
-        });
-      }
-    }
-
-    // Sort groups by the best (lowest) search rank of any setting within the group,
-    // so categories containing exact name matches appear first.
-    groups.sort((a, b) => {
-      const aBest = rankMap.get(a.settings[0].id) ?? Infinity;
-      const bBest = rankMap.get(b.settings[0].id) ?? Infinity;
-      if (aBest !== bBest) return aBest - bBest;
-      // Tiebreak: alphabetical by category name
-      return a.categoryName.localeCompare(b.categoryName);
-    });
-    return groups;
-  }, [searchResults, settingsById, selectedPlatforms, deprecatedOnly, categoryMap, categoryParentMap, windowsCompatibility, picker?.endpointSecurity, endpointRootIds]);
-
-  // Total matched settings count for display — uses the same grouping logic
-  // as SettingsList so the banner count matches the actual visible rows.
-  const searchResultCount = useMemo(() => {
-    let count = 0;
-    for (const group of searchGroups) {
-      count += group.groupedSettings.rootSettings.length;
-    }
-    return count;
-  }, [searchGroups]);
+  }, [selectedCategoryId, catalogSearching, settingsByCategory, selectedPlatforms, deprecatedOnly, filteredCategoryTree, windowsCompatibility, deferredSearchQuery, endpointSecurity, endpointRootIds]);
 
   // Compute the displayed settings count based on active platform filter
   const displayedSettingsCount = pickerAvailableCount ?? (
@@ -496,13 +417,13 @@ export default function SettingsCatalogBrowser({
             (count, byKey) => count + countMatching(byKey, selectedPlatforms, deprecatedOnly)[1], 0)
   );
 
-  const isSearching = !windowsCompatibility && !!searchQuery.trim() && !!searchResults?.length;
-  const searchCategoryIds = useMemo(
-    () => selectedCategoryId ? collectCategoryIds(categoryTree, selectedCategoryId) : undefined,
-    [categoryTree, selectedCategoryId],
-  );
+  const filters = useMemo(() => ({
+    categoryIds: selectedCategoryId ? collectCategoryIds(categoryTree, selectedCategoryId) : undefined,
+    endpointRootIds: endpointSecurity ? pickerRootIds ?? [] : undefined,
+    platforms: selectedPlatforms, deprecatedOnly,
+  }), [categoryTree, selectedCategoryId, selectedPlatforms, deprecatedOnly, endpointSecurity, pickerRootIds]);
 
-  const downloadExport = (format: 'csv' | 'html') => {
+  const downloadExport = async (format: 'csv' | 'html') => {
     if (!categorySettings.length) return;
     const options = {
       settings: categorySettings,
@@ -510,8 +431,15 @@ export default function SettingsCatalogBrowser({
       categoryLabel: [selectedCategoryName || compatibilityLabel, deferredSearchQuery.trim(), deprecatedOnly ? 'Deprecated' : ''].filter(Boolean).join(' - '),
       reportTitle: windowsCompatibility === 'enterprise-only' ? 'Enterprise-only Settings (not in Windows Pro)' : windowsCompatibility === 'windows-server' ? 'Settings available on Windows Server' : 'Settings available on Windows AVD Multi-Session',
     };
-    const content = format === 'csv' ? generateProExclusiveCsv(options) : generateProExclusiveHtml(options);
-    downloadTextFile(`${windowsCompatibility}-settings.${format}`, content, format);
+    setExportError(false);
+    try {
+      const { generateProExclusiveCsv, generateProExclusiveHtml } = await import('@/lib/pro-exclusive-export');
+      const content = format === 'csv' ? generateProExclusiveCsv(options) : generateProExclusiveHtml(options);
+      downloadTextFile(`${windowsCompatibility}-settings.${format}`, content, format);
+    } catch (error) {
+      console.error('Failed to export compatibility settings:', error);
+      setExportError(true);
+    }
   };
 
   // Close mobile drawer when a category is selected
@@ -527,6 +455,7 @@ export default function SettingsCatalogBrowser({
 
   return (
     <div className={`flex flex-col ${picker ? 'h-full' : 'h-[calc(100dvh-56px)] md:h-[calc(100dvh-96px)]'}`}>
+      {!picker && <Suspense fallback={null}><FilterUrlSync onChange={readFilters} /></Suspense>}
       {/* Top section: title + search + filters */}
       <div className="flex-none px-4 sm:px-6 py-3 md:py-4 border-b border-fluent-border bg-white dark:bg-[#1c1c1e]">
         <div className="flex items-start justify-between gap-4 mb-3">
@@ -537,14 +466,14 @@ export default function SettingsCatalogBrowser({
               </h1>
             )}
             {!picker?.selectedSettings && <p className="text-fluent-sm text-fluent-text-secondary mt-1">
-              {!picker?.custom && (compatibilityLoading || (!windowsCompatibility && (selectedPlatforms.length > 0 || deprecatedOnly) && !filterCounts && !settingsLoadError) || (!windowsCompatibility && settingsLoading && isSearching))
+              {!picker?.custom && (compatibilityLoading || (!windowsCompatibility && (selectedPlatforms.length > 0 || deprecatedOnly) && !filterCounts && !countsFailed))
                 ? <span className="inline-flex items-center gap-1.5">
                     <span className="w-3 h-3 border-2 border-fluent-blue border-t-transparent rounded-full animate-spin" />
                     Loading settings…
                   </span>
                 : compatibilityError && windowsCompatibility && !filterDataLoaded
                   ? <span className="text-fluent-error">Compatibility settings unavailable</span>
-                  : <>{displayedSettingsCount.toLocaleString()} settings available</>
+                  : <>{displayedSettingsCount.toLocaleString('en-US')} settings available</>
               }
               {lastUpdated && (
                 <span> · Last updated: {new Date(lastUpdated).toLocaleDateString('en-US', { timeZone: 'UTC' })}</span>
@@ -552,10 +481,11 @@ export default function SettingsCatalogBrowser({
             </p>}
           </div>
           {windowsCompatibility && filterDataLoaded && (
-            <ExportMenu className="relative flex-none" ariaLabel="Export filtered settings" disabled={!categorySettings.length} onExport={downloadExport} />
+            <ExportMenu className="relative flex-none" ariaLabel="Export filtered settings" disabled={!categorySettings.length || deferredSearchQuery !== searchQuery} onExport={downloadExport} />
           )}
         </div>
 
+        {exportError && windowsCompatibility && <p role="alert">Could not export settings. Please retry.</p>}
         {/* Search bar */}
         {!picker?.selectedSettings && <div>
           {picker?.custom ? picker.custom.search : (
@@ -563,13 +493,13 @@ export default function SettingsCatalogBrowser({
               onSearchResults={handleSearchResults}
               onQueryChange={setSearchQuery}
               localSearch={!!windowsCompatibility}
-              categoryIds={searchCategoryIds}
+              filters={filters}
             />
           )}
         </div>}
 
         {/* Platform filters */}
-        {!picker && <div className="mt-3">
+        {!picker && <fieldset disabled={!sidebarHydrated} className="mt-3 min-w-0">
           <PlatformFilter
             selectedPlatforms={selectedPlatforms}
             onPlatformsChange={handlePlatformsChange}
@@ -606,7 +536,7 @@ export default function SettingsCatalogBrowser({
               </select>
             </div>
           )}
-        </div>}
+        </fieldset>}
 
       </div>
 
@@ -621,17 +551,24 @@ export default function SettingsCatalogBrowser({
         handleResizeStart={handleResizeStart}
         sidebarBody={
           picker?.custom ? picker.custom.sidebar : (
-            <CategoryTree
-              categories={filteredCategoryTree}
-              selectedCategoryId={selectedCategoryId}
-              loadingCategoryId={loadingCategoryId}
-              onSelectCategory={handleSelectCategoryMobile}
-            />
+            <fieldset disabled={!sidebarHydrated} className="min-w-0">
+              <CategoryTree
+                categories={filteredCategoryTree}
+                selectedCategoryId={selectedCategoryId}
+                loadingCategoryId={loadingCategoryId}
+                onSelectCategory={handleSelectCategoryMobile}
+              />
+            </fieldset>
           )
         }
       >
         {/* Settings list */}
         {picker?.custom ? picker.custom.content : <div ref={settingsScrollRef} aria-busy={searchQuery !== deferredSearchQuery} className="flex-1 overflow-y-auto fluent-scroll bg-white dark:bg-[#1c1c1e]">
+          {countsFailed && !windowsCompatibility && (selectedPlatforms.length > 0 || deprecatedOnly) && (
+            <div role="alert" className="px-4 py-3 text-fluent-sm text-fluent-error">
+              Could not load category counts. <button className="underline" onClick={() => setCountsFailed(false)}>Retry</button>
+            </div>
+          )}
           {settingsLoadError && !windowsCompatibility && (
             <div role="alert" className="px-4 py-3 border-b border-fluent-border text-fluent-sm text-fluent-error">
               Could not load some settings. Check your connection, then select the category or search again.
@@ -657,34 +594,18 @@ export default function SettingsCatalogBrowser({
                 categoryMap={categoryMap}
               />
             )
-          ) : isSearching ? (
-            /* Search results: grouped by category */
-            <div>
-              {/* Search results header */}
-              <div className="flex items-center justify-between px-4 py-3 border-b border-fluent-border bg-white dark:bg-[#1c1c1e] sticky top-0 z-10">
-                <div className="text-fluent-base font-semibold text-fluent-blue">
-                  {searchResultCount.toLocaleString()} matching {searchResultCount === 1 ? 'setting' : 'settings'} across {searchGroups.length} {searchGroups.length === 1 ? 'category' : 'categories'}
-                </div>
-              </div>
-
-              {searchGroups.map((group) => (
-                <SettingsList
-                  key={group.categoryId}
-                  settings={group.settings}
-                  categoryName={group.categoryName}
-                  breadcrumb={group.breadcrumb}
-                  groupedSettings={group.groupedSettings}
-                  isSearchResult
-                  highlightQuery={deferredSearchQuery}
-                  categoryMap={categoryMap}
-                />
-              ))}
-            </div>
+          ) : searchQuery.trim() && searchResults?.length ? (
+            <CatalogSearchResults
+              results={searchResults}
+              query={searchQuery}
+              maps={maps}
+              loaded={loadedSettingsByCategory}
+            />
           ) : searchQuery.trim() && searchResults?.length === 0 ? (
             <div role="status" className="p-6 text-fluent-base text-fluent-text-secondary">
               No settings match “{searchQuery}”.
             </div>
-          ) : selectedCategoryId ? (
+          ) : searchQuery.trim() ? null : selectedCategoryId ? (
             <SettingsList
               settings={categorySettings}
               categoryName={selectedCategoryName}
@@ -704,6 +625,96 @@ export default function SettingsCatalogBrowser({
           )}
         </div>}
       </BrowserSidebar>}
+    </div>
+  );
+}
+
+const SEARCH_BATCH = 8;
+
+/** One complete category per request, in the order of its highest-ranked hit.
+ * The parent clears results on any query/scope change, cancelling this batch. */
+function CatalogSearchResults({ results, query, maps, loaded }: {
+  results: SearchIndexEntry[];
+  query: string;
+  maps: ReturnType<typeof catalogMaps>;
+  loaded: Record<string, SettingDefinition[]>;
+}) {
+  const ranked = useMemo(() => [...groupBy(results, (result) => result.categoryId)], [results]);
+  const count = useMemo(() => ranked.reduce((sum, [, hits]) => sum + countSearchRoots(hits), 0), [ranked]);
+  const [limit, setLimit] = useState(SEARCH_BATCH);
+  const [groups, setGroups] = useState<Record<string, CategorySettingsGroup | null>>({});
+  const more = useRef<HTMLButtonElement>(null);
+  const visible = ranked.slice(0, limit);
+  const missing = visible.filter(([id]) => !(id in groups)).map(([id]) => id).join(',');
+  const ready = visible.filter(([id]) => groups[id]).length;
+  const hasMore = limit < ranked.length;
+
+  useEffect(() => {
+    if (!missing) return;
+    let cancelled = false;
+    const ids = new Set(missing.split(','));
+    for (const [id, hits] of ranked) {
+      if (!ids.has(id)) continue;
+      const fetchGroup = async () => {
+        if (loaded[id]) return loaded[id];
+        const { loadCategorySettings } = await import('@/lib/category-data');
+        return (await loadCategorySettings([id], new Set()))[id];
+      };
+      void fetchGroup().then((definitions) => {
+        if (cancelled) return;
+        const byId = new Map(definitions.map((setting) => [setting.id, setting]));
+        const settings = hits.map((hit) => {
+          const setting = byId.get(hit.id);
+          if (!setting) throw new Error(`Missing setting ${hit.id} in ${id}`);
+          return setting;
+        });
+        const group = {
+          categoryId: id, categoryName: maps.categoryMap[id] || hits[0].categoryName,
+          breadcrumb: buildBreadcrumb(id, maps.categoryMap, maps.categoryParentMap),
+          settings, groupedSettings: groupSettings(settings),
+        };
+        setGroups((prev) => ({ ...prev, [id]: group }));
+      }).catch((error) => {
+        if (cancelled) return;
+        console.error('Failed to load search results:', error);
+        setGroups((prev) => ({ ...prev, [id]: null }));
+      });
+    }
+    return () => { cancelled = true; };
+  }, [ranked, missing, loaded, maps]);
+
+  useEffect(() => {
+    if (!more.current || missing || !('IntersectionObserver' in window)) return;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) setLimit(limit + SEARCH_BATCH);
+    }, { root: more.current.closest('.fluent-scroll'), rootMargin: '300px' });
+    observer.observe(more.current);
+    return () => observer.disconnect();
+  }, [missing, limit]);
+
+  return (
+    <div>
+      <div role="status" className="px-4 py-3 border-b border-fluent-border bg-white dark:bg-[#1c1c1e] sticky top-0 z-10 text-fluent-base font-semibold text-fluent-blue">
+        {count.toLocaleString()} matching {count === 1 ? 'setting' : 'settings'} across {ranked.length} {ranked.length === 1 ? 'category' : 'categories'}
+        {ready < ranked.length && ` · ${ready} loaded${missing ? '…' : ''}`}
+      </div>
+      {visible.map(([id]) => {
+        const group = groups[id];
+        if (group === null) return (
+          <div key={id} role="alert" className="px-4 py-3 text-fluent-error">
+            Could not load {maps.categoryMap[id]}. <button className="underline" onClick={() => setGroups((prev) => {
+              const next = { ...prev };
+              delete next[id];
+              return next;
+            })}>Retry</button>
+          </div>
+        );
+        return group?.settings.length ? (
+          <SettingsList key={id} {...group} isSearchResult highlightQuery={query} categoryMap={maps.categoryMap} />
+        ) : null;
+      })}
+      {hasMore && <button ref={more} className="fluent-btn-secondary m-4" disabled={!!missing}
+        onClick={() => setLimit(limit + SEARCH_BATCH)}>Load more categories</button>}
     </div>
   );
 }

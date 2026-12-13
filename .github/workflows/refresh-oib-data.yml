@@ -10,21 +10,25 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: 'pages'
-  cancel-in-progress: false
-
 jobs:
   refresh-oib-data:
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+      queue: max
     runs-on: ubuntu-latest
     environment:
       name: github-pages
     outputs:
       artifact_name: github-pages-${{ github.run_attempt }}
+      marker: ${{ steps.prepare.outputs.marker }}
 
     steps:
-      - name: Checkout
+      - name: Checkout latest main
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -57,7 +61,7 @@ jobs:
       - name: Build site
         env:
           NEXT_PUBLIC_COMMUNITY_API: ${{ vars.NEXT_PUBLIC_COMMUNITY_API }}
-        run: npm run build
+        run: npm run build-policy-pack-downloads && npm --ignore-scripts run build
 
       - name: Commit OIB data
         run: |
@@ -70,6 +74,10 @@ jobs:
       - name: Setup Pages
         uses: actions/configure-pages@v5
 
+      - name: Prepare Pages export
+        id: prepare
+        run: node scripts/pages.mjs prepare "$(git rev-parse HEAD)"
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
@@ -78,13 +86,7 @@ jobs:
 
   publish:
     needs: refresh-oib-data
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-        with:
-          artifact_name: ${{ needs.refresh-oib-data.outputs.artifact_name }}
+    uses: ./.github/workflows/publish-pages.yml
+    with:
+      artifact_name: ${{ needs.refresh-oib-data.outputs.artifact_name }}
+      marker: ${{ needs.refresh-oib-data.outputs.marker }}

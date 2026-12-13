@@ -96,11 +96,11 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
         {latest ? (
-          <Link href={editorHref('edit', pack.id, manifest.version)} className="inline-flex min-h-10 items-center rounded-md border border-fluent-border px-4 py-2 text-sm font-semibold text-fluent-text hover:bg-fluent-bg-alt">Edit</Link>
+          <Link href={editorHref('edit', pack.id, manifest.version)} prefetch={false} className="inline-flex min-h-10 items-center rounded-md border border-fluent-border px-4 py-2 text-sm font-semibold text-fluent-text hover:bg-fluent-bg-alt">Edit</Link>
         ) : (
           <span className="inline-flex min-h-10 items-center text-sm text-fluent-text-secondary">Only the latest version can be edited.</span>
         )}
-        <Link href={editorHref('from', pack.id, manifest.version)} className="inline-flex min-h-10 items-center rounded-md border border-fluent-border px-4 py-2 text-sm font-semibold text-fluent-text hover:bg-fluent-bg-alt">Create new version from this</Link>
+        <Link href={editorHref('from', pack.id, manifest.version)} prefetch={false} className="inline-flex min-h-10 items-center rounded-md border border-fluent-border px-4 py-2 text-sm font-semibold text-fluent-text hover:bg-fluent-bg-alt">Create new version from this</Link>
         <CommunityPackDiscussion id={pack.id} title={manifest.title} version={manifest.version} />
       </div>
       {drift.length > 0 && (

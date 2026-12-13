@@ -67,6 +67,7 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
   - Catalog validation (editor and `check-community-packs`; the Worker checks the schema only) also rejects missing required children, plain text on secret settings and technologies no setting supports. Policies may carry a `templateReference` (and settings their template ids) so Endpoint Security exports round-trip. Pack titles are unique; ids and versions exclude Windows device names.
   - Endpoint Security category and available-setting counts target the policy platform. `build-policy-pack-downloads.ts` derives `community-editor/roots.json`'s `endpointRootIds` from every active profile in committed `data/endpoint-security-templates.json`, resolving profile definitions to current catalog roots. `community-catalog.ts` shares that membership test with sidebar counts and category/search rows, including each root's children; Sense settings remain available when the catalog is ahead of the captured profiles. This includes MDM-only FileVault and recovery escrow, BitLocker, Personal Data Encryption, LAPS, account protection, app control, exploit protection, EPM and macOS antivirus preferences. macOS Firewall is one selectable root group with its child settings, not the 13 Windows Firewall roots.
   - The editor catalog labels wrapper top-level groups with their catalog category name and omits the wrapper's description; stored setting IDs are unchanged. A wrapper (`isWrapperGroup`) is a synthetic group (AirPlay) or a single-instance group named after a CSP path placeholder or payload key (" Provider ID" → Config Refresh, `com.apple.font` → Font).
+  - `loadEditorIndex()` reads the `editor` version and pack hashes from `community-packs/index.json`. `ensureDefinitions()` prefers one `community-editor/pack-{hash}.json` with the pack's definition families and dependencies. Missing or stale subsets, imports and added settings use the versioned buckets for uncovered roots. The picker requests `roots.json` on demand; the policies/review steps and ZIP writer are lazy imports.
 - `community-submit/`
   - Standalone Cloudflare Worker for GitHub identity sign-in and maintainer-reviewed PR submission; requires a configured GitHub App and `NEXT_PUBLIC_COMMUNITY_API`
   - One branch per user, pack and version (`community-<user id>-<pack id>--<version>`): resubmitting updates the open pull request, and the three-open-PR limit and duplicate-id check read these branch names
@@ -96,12 +97,13 @@ The main browse/search feature spans these files:
 
 | File | Responsibility |
 |---|---|
-| `src/app/page.tsx` | Build-time loads shared slim-tree/category-map props via `loadBrowseProps()` |
-| `src/lib/data.ts` | Build-time JSON loaders, including `loadBrowseProps()` shared by the home page, Windows Update page, and community editor |
-| `src/components/SettingsCatalogBrowser.tsx` | Catalog state machine: category selection, search, platform/deprecated/compatibility filters, lazy shards, exports; picker mode supports fixed-platform, Endpoint Security, and custom native WUfB content in the shared settings-picker shell |
+| `src/app/page.tsx` | Prerenders the catalog shell using `loadCatalogProps()` (slim tree, count and date); only `FilterUrlSync` needs a Suspense boundary |
+| `src/lib/data.ts` | Build-time loaders; `loadBrowseProps()` adds raw Graph category maps for the community editor, including IDs merged away in the browse tree |
+| `src/components/SettingsCatalogBrowser.tsx` | Category selection, platform/deprecated/compatibility filters, lazy shards, exports and editor picker modes. `CatalogSearchResults` progressively loads eight ranked categories at a time with individual retries and a load-more button |
 | `src/components/WindowsUpdateSettingsBrowser.tsx` | Dedicated Windows Update page with shared browser header/sidebar, search and family filters, expandable Graph policy rows, and Settings Catalog client-policy settings |
 | `src/components/BrowserParts.tsx` | Shared browser header and search bar used by baseline and Windows Update pages |
-| `src/components/SearchBar.tsx` | Debounced search input and loading state |
+| `src/components/SearchBar.tsx` | Debounced worker queries, scope changes and retry |
+| `src/lib/useHydrated.ts` | Keeps prerendered inputs and selectors disabled until React can handle their changes |
 | `src/components/CategoryTree.tsx` | Hierarchical desktop/mobile category tree |
 | `src/components/BrowserSidebar.tsx` | Shared sidebar shell, mobile drawer, resize state |
 | `src/components/SettingsList.tsx` | Virtualized browse/search result list and setting grouping |
@@ -114,7 +116,7 @@ The main browse/search feature spans these files:
 
 Change targets:
 
-- **Catalog search behavior:** `src/components/SearchBar.tsx`, `src/lib/search.ts`, `src/lib/search.worker.ts`
+- **Catalog search behavior:** `src/components/SearchBar.tsx`, `src/lib/search.ts`, `src/lib/search.worker.ts`; `src/lib/catalog-filters.ts` shares platform aliases and deprecation matching with the browser. Scope filters run before the worker's result cutoff.
 - **CSP/property/id search matching:** `src/lib/id-query.ts`, `src/lib/setting-search.ts`
 - **Search result matching metadata:** `src/lib/types.ts` (`MatchSource`, `detectMatchSources`)
 - **Category/setting grouping and CSP paths:** `src/lib/settings-grouping.ts`
@@ -131,6 +133,7 @@ Change targets:
 - Route implementation: `src/pages/setting/[id].tsx` (Pages Router static generation avoids duplicated App Router payloads)
 - Slug generation: `src/lib/slug.ts`
 - Build-time setting lookup: `src/lib/data.ts`
+- Static HTML/route JSON and compatibility report projection: `src/lib/setting-display.ts` (`displayDefinition`)
 - Expanded/detail rendering: `src/components/SettingDetail.tsx`
 - ASR rule metadata: `src/lib/asr-rules.ts`
 - Child-setting and category lookup: `src/lib/data.ts`
@@ -151,7 +154,7 @@ The compliance page is intentionally server-rendered at build time. Do not move 
 
 - Route: `src/app/windows-update/page.tsx`
 - Browser: `src/components/WindowsUpdateSettingsBrowser.tsx`
-- Build-time browse props: `src/lib/data.ts` (`loadBrowseProps`)
+- Build-time browse props: the page extracts only Windows Update subtree IDs and labels from `loadCategoryTree()`
 - Graph policy reference schema (read-only): `src/lib/windows-update-catalog.ts`
 - Existing client-policy settings load from the Windows Update category shards
 - MCP coverage: `windows_update_settings`, `create_wufb_policy` and `search_settings` in `scripts/mcp-coverage-check.ts`
@@ -169,7 +172,7 @@ The page is linked under Browse in both desktop and mobile navigation; it is sep
 - Export logic: `src/lib/changelog-export.ts`
 - Summary parsing: `src/lib/changelog-summary.ts`
 
-Only the newest changelog day is inlined. Older days are loaded from `public/changelog-days/{date}.json`. Change the page or viewer together with `scripts/generate-changelog-settings.ts` if the day/shard shape changes.
+Only the newest changelog day is inlined. `loadChangelogDays()` removes version-only changes and deduplicates references at build time, preserving feed order and the original snapshots. Older days are loaded from `public/changelog-days/{date}.json` using per-day content versions. Custom dates stay pending until Apply range. Incomplete or failed scopes cannot export. Change the page or viewer together with `scripts/generate-changelog-settings.ts` if the day/shard shape changes.
 
 ### OIB changelog
 
@@ -197,7 +200,7 @@ Only the newest changelog day is inlined. Older days are loaded from `public/cha
 | Browser | `src/components/OIBBrowser.tsx` | `src/components/BaselineBrowser.tsx` |
 | Types/helpers | `src/lib/oib-types.ts` | `src/lib/baseline-types.ts` |
 | Browse exports | `src/lib/oib-browse-export.ts` | `src/lib/baseline-export.ts` |
-| Lazy shards | `src/lib/useShards.ts` | `src/lib/useShards.ts` |
+| Browse data | `public/oib-data.json` | `src/lib/useResultShards.ts`: chosen version for scoped search, active versions for global search |
 
 Shared browser pieces live in:
 
@@ -205,6 +208,7 @@ Shared browser pieces live in:
 - `src/components/BrowserSidebar.tsx` — sidebar/drawer/resize shell
 - `src/components/SettingRow.tsx` — expandable setting row
 - `src/components/VersionDiffView.tsx` — shared version-compare shell
+- `src/components/ResultPages.tsx` — 100-row windows for broad baseline searches and the catalog changelog, with grouped slices and keyboard navigation. Exports use the complete filtered results, not the current page.
 - `src/components/ExportMenu.tsx` — export menu
 
 ## Shared types and objects
@@ -235,11 +239,15 @@ Start in these files when a change crosses multiple screens:
   - Build-time loaders for settings, categories, category tree, catalog stats, compliance templates, changelog
   - Indexed `getSettingBySlug`, `getChildSettings`, `getCategoryById`
 - `src/lib/category-data.ts`
-  - Plans lazy category shard loads
+  - Plans individual shards or complete bundles from `data/category-load-manifest.json`; filtered browsing excludes categories with no eligible settings
 - `src/lib/browser-data.ts`
-  - Fetches browser JSON and setting-definition scope files
+  - `browserDataUrl()` applies `basePath` and hashes from `data/browser-versions.json`; `loadBrowserJson()` deduplicates requests and evicts failures
 - `src/lib/useShards.ts`
-  - Lazy per-version JSON loading used by baseline and diff pages
+  - Lazy per-version JSON loading used by the two comparison pages
+- `src/lib/useResultShards.ts`
+  - Batches MS browser versions and changelog days, retaining successful shards on retry
+- `src/lib/catalog-wire.ts`
+  - Dictionary-encodes search fields and places similar search, SKU and changelog summary records close together for compression. `restoreOrder` recovers original search and SKU ordering before indexing or grouping.
 - `src/lib/search.ts`
   - Flexsearch index loading/query orchestration
 - `src/lib/search.worker.ts`
@@ -248,7 +256,8 @@ Start in these files when a change crosses multiple screens:
 Data boundaries:
 
 - `data/settings.json`, `data/categories.json`, `data/compliance-templates.json`, `data/changelog.json`: build input
-- `public/search-index.json`: browser search index
+- `public/search-index.json`: committed public document feed with original Graph category IDs
+- `public/search-index-v2.json`: compact worker payload with merged browse IDs, parent IDs for progressive result counts and technologies for Endpoint Security filtering; content and FlexSearch version in `data/search-index-manifest.json`
 - `public/settings-by-category/*.json`: lazy catalog category shards
 - `public/filter-counts.json`: platform/deprecated category counts
 - `public/pro-exclusive.json`, `public/avd-multisession.json`, `public/windows-server.json`: compatibility reports
@@ -264,12 +273,12 @@ Data boundaries:
 |---|---|
 | `scripts/fetch-settings.ts` | Fetch configuration/compliance catalogs from Graph into `data/settings.json`, `data/categories.json` |
 | `scripts/graph.ts` | Shared Graph auth, paging, retry helpers |
-| `scripts/build-search-index.ts` | Build search index, category tree/stats, category shards, filter counts |
+| `scripts/build-search-index.ts` | Build both search formats, category tree/stats, shards, bundles, definition subsets, filter counts, SKU reports and content manifests |
 | `scripts/generate-changelog.ts` | Generate catalog changelog snapshots |
 | `scripts/generate-changelog-settings.ts` | Generate per-day changelog shards |
 | `scripts/fetch-oib-data.ts` | Fetch OIB current snapshot and version shards |
 | `scripts/fetch-baselines.ts` | Fetch Microsoft baseline templates into baseline index/shards |
-| `scripts/capture-baseline-pack-sources.ts` | Capture raw baseline and Endpoint Security Graph templates for granular pack development |
+| `scripts/capture-baseline-pack-sources.ts` | Capture raw baseline and Endpoint Security Graph templates; `--build-baselines` also feeds the same capture into `fetch-baselines.ts` for the daily refresh |
 | `scripts/generate-endpoint-templates.ts` | Save compact Endpoint Security template metadata from the captured Graph templates for MCP policy generation |
 | `mcp/endpoint-policy-check.ts` | Check Endpoint Security preference, template references and policy separation (`npm run check-endpoint-policy`) |
 | `scripts/baseline-pack-convert.ts` | Convert typed Graph baseline defaults into policy setting instances |
@@ -282,21 +291,25 @@ Data boundaries:
 | `scripts/data-pipeline-check.ts` | Self-check for changelog diffing/same-day merges, OIB loose-JSON/URL fetching, and settings mass-removal guard (`npm run check-data-pipeline`) |
 | `scripts/check-selection.mjs` | Select PR self-checks from changed files and transitive TypeScript imports; data and build configuration changes select all checks |
 | `community-submit/src/index.ts` | Cloudflare Worker routes for GitHub OAuth/PKCE, session validation, per-user `SubmitLock` Durable Object serialisation, schema checks and pull-request creation or update; the description lists settings by name (or only the changes on an edit) via `src/lib/community-review.ts` |
-| `public/community-editor/` | Generated roots and definition buckets; deployed as static assets for the editor |
+| `public/community-editor/` | Generated picker roots, per-pack subsets and fallback definition buckets |
 
 Use `package.json` for the exact refresh/check/build commands.
 
 ## GitHub Actions and deployment
 
 - `.github/workflows/check-pull-request.yml` — runs affected self-checks on PRs, and builds and smoke-tests the static site for site-affecting changes; MCP changes run its network self-check
-- `.github/workflows/deploy-on-push.yml` — builds/deploys GitHub Pages for main-branch pushes that affect the site
+- `.github/workflows/deploy-on-push.yml` — builds site-affecting main pushes, cancelling only superseded first-attempt push builds. Runs the offline checks alongside Next after generation; both must pass before packaging.
+- `.github/workflows/publish-pages.yml` — shared publication job, serialized with refresh writers. Checks the committed revision against main before deployment; probes the public site outside the lock.
+- `scripts/pages.mjs` — `prepare` checks the export's build ID, writes `out/revision.json`, and removes only `out/settings-browse.json`. `verify` compares the marker, homepage and versioned filter counts with and without a cache-busting query. Offline test: `node --test scripts/pages.test.mjs`.
 - `.github/workflows/refresh-and-deploy.yml` — scheduled/manual catalog refresh, data checks, build and deployment
 - `.github/workflows/refresh-oib-data.yml` — manual OIB refresh, data checks, build and deployment
 - `.github/workflows/publish-mcp.yml` — publishes the standalone MCP package
 
 The push deploy filters exclude repository documentation, agent instructions, `.github/**`, `mcp/**`, test-only files, generated data, and data-refresh-only public assets. Keep application source, generators, `package.json`, and site-facing files under `public/` outside the exclusion list; MCP-only and test-only changes must not trigger a Pages deployment.
 
-`tests/browser/catalog.spec.ts` exercises catalog search, filtering, expansion, the Windows Update browser, and category-load failure/retry against the static export. `tests/browser/policy-packs.spec.ts` covers baseline downloads, community editor licensing, standard-catalog Windows Update authoring, native WUfB policy creation, and unsupported legacy policy recovery.
+CI runs the full index generator once, then `npm run build-policy-pack-downloads && npm --ignore-scripts run build` to avoid repeating browser-data generation. Local `npm run build` retains the normal prebuild.
+
+`tests/serve-export.mjs` serves `out/` over loopback with gzip and browser caching. `npm run check-browser` covers the catalog and Windows Update (`catalog.spec.ts`), detail navigation (`setting.spec.ts`), pack downloads and authoring (`policy-packs.spec.ts`), and paged results, retries and complete exports (`results.spec.ts`). `npm run benchmark` runs the Chromium lab in `tests/performance.mjs` locally or on relevant PRs selected by `scripts/check-selection.mjs`, never on the push deployment path.
 
 ## MCP server
 

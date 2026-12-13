@@ -31,6 +31,7 @@ data/settings-previous.json
 data/categories-previous.json
 data/last-updated.json
 public/search-index.json
+public/search-index-v2.json
 public/settings-browse.json
 public/settings-by-category/
 public/pro-exclusive.json
@@ -45,6 +46,7 @@ public/settings-bundles/
 public/policy-pack-downloads/
 public/community-packs/
 data/category-load-manifest.json
+data/browser-versions.json
 data/search-index-manifest.json
 
 # keep the changelog

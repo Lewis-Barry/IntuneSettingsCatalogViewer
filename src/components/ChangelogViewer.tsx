@@ -1,12 +1,14 @@
 'use client';
 
-import { Fragment, useEffect, useState, useMemo } from 'react';
+import { Fragment, memo, useCallback, useEffect, useState, useMemo } from 'react';
+import { useHydrated } from '@/lib/useHydrated';
 import type { ChangelogDay, ChangelogSettingSummary, ChangelogSummary, SettingDefinition } from '@/lib/types';
 import { PLATFORM_ICONS, PLATFORM_LABELS, ServerIcon } from './PlatformIcons';
 import { pillClass } from '@/lib/pill';
 import { settingSlug } from '@/lib/slug';
-import { basePath } from '@/lib/basePath';
-import { loadBrowserJson } from '@/lib/browser-data';
+import { browserDataUrl } from '@/lib/browser-data';
+import { useResultShards } from '@/lib/useResultShards';
+import ResultPages from './ResultPages';
 import SettingDetail from './SettingDetail';
 import ExportMenu, { downloadTextFile, type ExportFormat } from './ExportMenu';
 import { cleanValue, generateChangelogCsv, generateChangelogHtml, hasWindowsServerApplicability, windowsServerChange } from '@/lib/changelog-export';
@@ -15,7 +17,6 @@ import {
   buildCategoryRollupMap,
   buildHaystack,
   buildTaxonomySummary,
-  dedupeSettingRefs,
   enrichCategoryFields,
   formatCategoryReference,
   formatDate,
@@ -44,6 +45,7 @@ interface ChangelogViewerProps {
    *  carries stripped-down settings (the full setting is lazy-fetched per row
    *  from /changelog-settings/{slug}.json on expand). */
   latest: ChangelogDay | null;
+  versions: Record<string, string>;
   categories: ChangelogCategory[];
   /** AI summaries keyed by date (or month key); shown in the update card when present. */
   summaries?: Record<string, ChangelogSummary>;
@@ -60,7 +62,7 @@ function fetchFullSetting(id: string): Promise<SettingDefinition | null> {
   const existing = inFlight.get(id);
   if (existing) return existing;
 
-  const url = `${basePath}/changelog-settings/${encodeURIComponent(settingSlug(id))}.json`;
+  const url = browserDataUrl(`changelog-settings/${encodeURIComponent(settingSlug(id))}.json`);
   const promise = fetch(url)
     .then((r) => (r.ok ? (r.json() as Promise<SettingDefinition>) : null))
     .then((data) => {
@@ -85,9 +87,7 @@ interface MonthOptionGroup {
   dates: string[];
 }
 
-// ponytail: hard row cap instead of virtualization — ceiling is one long page
-// after "Show all"; upgrade path is windowing if that ever gets sluggish.
-const ROW_CAP = 200;
+const rowDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
 
 const FILTERS: Array<{ value: FeedFilter; label: string }> = [
   { value: 'all', label: 'All' },
@@ -107,11 +107,14 @@ const MONTHLY_OS_PLATFORMS: Record<string, string> = {
   linux: 'linux',
 };
 
-export default function ChangelogViewer({ dates, latest, categories, summaries = {} }: ChangelogViewerProps) {
+export default function ChangelogViewer({ dates, versions, latest, categories, summaries = {} }: ChangelogViewerProps) {
+  const hydrated = useHydrated();
   const [filter, setFilter] = useState<FeedFilter>('all');
   const [selectedDate, setSelectedDate] = useState<DateFilter>('latest');
   const [rangeFrom, setRangeFrom] = useState<string | null>(null);
   const [rangeTo, setRangeTo] = useState<string | null>(null);
+  const [rangeApplied, setRangeApplied] = useState(false);
+  const rangePending = selectedDate === 'range' && !rangeApplied;
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>([]);
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
@@ -119,16 +122,15 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
   // Holds the date (or month key) whose AI summary is expanded; switching
   // scopes collapses it.
   const [expandedSummaryDate, setExpandedSummaryDate] = useState<string | null>(null);
-  const [showAllRows, setShowAllRows] = useState(false);
 
-  const toggleItem = (key: string) => {
+  const toggleItem = useCallback((key: string) => {
     setExpandedItems((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
       return next;
     });
-  };
+  }, []);
 
   const togglePlatform = (platform: string) => {
     setSelectedPlatforms((prev) =>
@@ -137,42 +139,24 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
   };
 
   // ── Lazy per-day data ──
-  const [days, setDays] = useState(() => new Map(latest ? [[latest.entry.date, latest]] : []));
-  const [failedKey, setFailedKey] = useState<string | null>(null);
   const neededDates = useMemo(() => {
+    if (rangePending) return [];
     if (selectedDate === 'all') return dates;
     if (selectedDate === 'range') {
       return dates.filter((date) => (!rangeFrom || date >= rangeFrom) && (!rangeTo || date <= rangeTo));
     }
     if (selectedDate.startsWith('month:')) return dates.filter((date) => date.startsWith(`${selectedDate.slice(6)}-`));
     if (selectedDate.startsWith('date:')) return [selectedDate.slice(5)];
-    return []; // 'latest' is inlined
-  }, [dates, selectedDate, rangeFrom, rangeTo]);
-  const missingKey = neededDates.filter((date) => !days.has(date)).join(',');
-  const daysFailed = missingKey !== '' && failedKey === missingKey;
-  const daysLoading = missingKey !== '' && !daysFailed;
-  useEffect(() => {
-    if (!missingKey || failedKey === missingKey) return;
-    let cancelled = false;
-    // One state update for the whole batch, so the feed is rebuilt once.
-    Promise.all(missingKey.split(',').map((date) => loadBrowserJson<ChangelogDay>(`changelog-days/${date}.json`)))
-      .then((loaded) => {
-        if (cancelled) return;
-        setDays((prev) => {
-          const next = new Map(prev);
-          for (const day of loaded) next.set(day.entry.date, day);
-          return next;
-        });
-      })
-      .catch(() => {
-        if (!cancelled) setFailedKey(missingKey);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [missingKey, failedKey]);
+    return dates.slice(0, 1); // 'latest' is inlined
+  }, [dates, selectedDate, rangeFrom, rangeTo, rangePending]);
+  const { shards: days, failed, retry } = useResultShards<ChangelogDay>(
+    'changelog-days', neededDates, latest ? [latest.entry.date, latest] : undefined, versions,
+  );
+  const daysFailed = neededDates.some((date) => failed.has(date));
+  const daysLoading = !daysFailed && neededDates.some((date) => !days.has(date));
+  const scopeReady = !rangePending && !daysLoading && !daysFailed;
 
-  const entries = useMemo(() => dates.flatMap((date) => days.get(date)?.entry ?? []), [dates, days]);
+  const cleanedEntries = useMemo(() => dates.flatMap((date) => days.get(date)?.entry ?? []), [dates, days]);
   const settingsById = useMemo(() => {
     const byId = new Map<string, ChangelogSettingSummary>();
     for (const day of days.values()) {
@@ -180,17 +164,6 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
     }
     return byId;
   }, [days]);
-  const cleanedEntries = useMemo(() => entries.map((e) => ({
-    ...e,
-    added: dedupeSettingRefs(e.added, settingsById),
-    removed: dedupeSettingRefs(e.removed, settingsById),
-    changed: dedupeSettingRefs(
-      e.changed
-      .map((c) => ({ ...c, fields: c.fields.filter((f) => f.field !== 'version') }))
-      .filter((c) => c.fields.length > 0),
-      settingsById,
-    ),
-  })), [entries, settingsById]);
 
   const categoriesById = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
   const categoryRollups = useMemo(() => buildCategoryRollupMap(categoriesById), [categoriesById]);
@@ -342,18 +315,11 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
       : selectedDate.replace(/^date:/, '');
 
   const dateScopedItems = useMemo(() => {
-    if (selectedDate === 'range') {
-      // ISO dates compare lexicographically; rangeFrom/rangeTo are clamped so
-      // from <= to. Either end may be left open (missing = unbounded).
-      return feedItems.filter((item) =>
-        (!rangeFrom || item.date >= rangeFrom) && (!rangeTo || item.date <= rangeTo));
-    }
-    if (monthScope) {
-      return feedItems.filter((item) => item.date.startsWith(`${monthScope}-`));
-    }
-    if (!activeDate) return feedItems;
-    return feedItems.filter((item) => item.date === activeDate);
-  }, [selectedDate, rangeFrom, rangeTo, monthScope, activeDate, feedItems]);
+    if (!scopeReady) return [];
+    if (selectedDate === 'all') return feedItems;
+    const included = new Set(neededDates);
+    return feedItems.filter((item) => included.has(item.date));
+  }, [scopeReady, selectedDate, neededDates, feedItems]);
 
   // Filling either date input switches the dropdown to Custom range; clearing
   // both reverts it to Latest update.
@@ -368,6 +334,7 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
     }
     setRangeFrom(from);
     setRangeTo(to);
+    setRangeApplied(false);
     if (from || to) {
       if (selectedDate !== 'range') {
         setSelectedDate('range');
@@ -381,6 +348,8 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
     }
   };
 
+  // Never label a partial month (or the latest day's fallback) as the selected update.
+  const statsScope = scopeReady ? selectedDate : 'latest';
   const stats = useMemo(() => {
     // Most recent entry with actual changes (version-only entries excluded via cleanedEntries)
     const lastEntry = cleanedEntries.find(
@@ -393,8 +362,8 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
 
     // Picking a specific date/month in the dropdown re-scopes the whole card.
     // 'all'/'range' keep the latest update card.
-    const pickedDate = selectedDate.startsWith('date:') ? selectedDate.slice(5) : null;
-    const pickedMonth = selectedDate.startsWith('month:') ? selectedDate.slice(6) : null;
+    const pickedDate = statsScope.startsWith('date:') ? statsScope.slice(5) : null;
+    const pickedMonth = statsScope.startsWith('month:') ? statsScope.slice(6) : null;
     const scopedEntries = pickedDate
       ? cleanedEntries.filter((e) => e.date === pickedDate)
       : pickedMonth
@@ -464,7 +433,7 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
       platformCounts: Array.from(platformCounts.entries()).sort((a, b) => b[1] - a[1]),
       platformTotal,
     };
-  }, [cleanedEntries, selectedDate]);
+  }, [cleanedEntries, statsScope]);
 
   // AI summary for the scope the card describes: a day (keyed YYYY-MM-DD) or
   // a whole month (keyed YYYY-MM). Hidden for 'all'/'custom range' (no single
@@ -472,7 +441,7 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
   const summaryKey =
     monthScope ??
     (selectedDate === 'latest' || selectedDate.startsWith('date:') ? stats.lastChangeDate : null);
-  const activeSummary = summaryKey ? summaries[summaryKey] : undefined;
+  const activeSummary = scopeReady && summaryKey ? summaries[summaryKey] : undefined;
   const summaryExpanded = summaryKey != null && expandedSummaryDate === summaryKey;
 
   // The selected month is still in progress: its summary is only generated
@@ -481,7 +450,7 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
   const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const nextMonthName = new Date(now.getFullYear(), now.getMonth() + 1, 1)
     .toLocaleDateString('en-US', { month: 'long' });
-  const showPendingMonthNote = !activeSummary && monthScope === currentMonthKey;
+  const showPendingMonthNote = scopeReady && !activeSummary && monthScope === currentMonthKey;
 
   const filteredItems = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -516,8 +485,9 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
 
   // Export the currently visible changes (all filters applied). Setting-group
   // grouping is display-only, so individual filteredItems are exported.
+  const exportDisabled = !scopeReady || filteredItems.length === 0;
   const downloadExport = (format: ExportFormat) => {
-    if (filteredItems.length === 0) return;
+    if (exportDisabled) return;
     const content = format === 'csv'
       ? generateChangelogCsv({ items: filteredItems, scopeLabel: exportScopeLabel })
       : generateChangelogHtml({ items: filteredItems, scopeLabel: exportScopeLabel });
@@ -553,15 +523,6 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
     () => groupRelatedFeedItems(filteredItems, settingsById),
     [filteredItems, settingsById],
   );
-
-  // Any change to the filtered list re-caps the feed at ROW_CAP rows (state
-  // adjusted during render — setState-in-effect trips the react-hooks lint).
-  const [prevDisplayedItems, setPrevDisplayedItems] = useState(displayedItems);
-  if (prevDisplayedItems !== displayedItems) {
-    setPrevDisplayedItems(displayedItems);
-    setShowAllRows(false);
-  }
-  const visibleItems = showAllRows ? displayedItems : displayedItems.slice(0, ROW_CAP);
 
   if (dates.length === 0) {
     return (
@@ -678,6 +639,7 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
               <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35m1.35-5.15a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z" />
             </svg>
             <input
+              disabled={!hydrated}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search changes"
@@ -689,10 +651,12 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
             <label className="relative">
               <span className="sr-only">Change date</span>
               <select
+                disabled={!hydrated}
                 value={selectedDate}
                 onChange={(event) => {
                   const value = event.target.value as DateFilter;
                   setSelectedDate(value);
+                  setRangeApplied(false);
                   if (value === 'range') {
                     setRangeFrom((prev) => prev ?? oldestDate);
                     setRangeTo((prev) => prev ?? latestDate);
@@ -786,11 +750,21 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
           )}
           {/* Always visible; filling either one switches the date dropdown to
               Custom range (see handleRangeChange). */}
-          <div className="ml-auto flex items-center gap-2">
+          <form
+            className="ml-auto flex flex-wrap items-center gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!rangePending) return;
+              setSelectedCategory(null);
+              setExpandedItems(new Set());
+              setRangeApplied(true);
+            }}
+          >
             <label className="inline-flex items-center gap-1.5">
               <span className="text-fluent-sm text-fluent-text-secondary">From</span>
               <input
                 type="date"
+                disabled={!hydrated}
                 value={rangeFrom ?? ''}
                 min={oldestDate ?? undefined}
                 max={latestDate ?? undefined}
@@ -802,6 +776,7 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
               <span className="text-fluent-sm text-fluent-text-secondary">To</span>
               <input
                 type="date"
+                disabled={!hydrated}
                 value={rangeTo ?? ''}
                 min={oldestDate ?? undefined}
                 max={latestDate ?? undefined}
@@ -809,7 +784,12 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
                 className="h-[30px] rounded border border-fluent-border bg-white px-2 text-fluent-sm text-fluent-text outline-none transition-colors focus:border-fluent-blue dark:bg-[#2c2c2e] dark:border-[#636366] dark:[color-scheme:dark]"
               />
             </label>
-          </div>
+            {selectedDate === 'range' && (
+              <button type="submit" disabled={!rangePending} className="fluent-btn-secondary text-fluent-sm disabled:opacity-50">
+                Apply range
+              </button>
+            )}
+          </form>
           {selectedPlatforms.includes('windowsServer') && (
             <p className="mt-2 text-fluent-sm text-fluent-text-secondary">
               Shows changes with recorded Windows Server applicability. Older entries without SKU information may be missing.
@@ -819,7 +799,7 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
       </section>
 
       <section className="grid grid-cols-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
-        <aside className="space-y-4 pt-8 lg:sticky lg:top-36 lg:self-start lg:pt-11">
+        <aside className={`space-y-4 pt-8 lg:sticky lg:top-36 lg:self-start lg:pt-11 ${scopeReady ? '' : 'hidden lg:invisible lg:block'}`}>
           <div className="fluent-card p-4">
             <div>
               <h2 className="text-fluent-base font-semibold text-fluent-text">Hotspots</h2>
@@ -912,32 +892,38 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
           </div>
         </aside>
 
-        <div>
+        <div role="region" aria-label="Change feed">
           <div className="mb-3 flex items-center justify-between gap-3">
             <h2 className="text-fluent-base font-semibold text-fluent-text">Change feed</h2>
             <div className="flex items-center gap-3">
-              <span className="text-fluent-sm text-fluent-text-secondary">
-                {displayedItems.length.toLocaleString()} results
-                {displayedItems.length !== filteredItems.length && (
-                  <> · {filteredItems.length.toLocaleString()} changes</>
-                )}
-              </span>
+              {scopeReady && (
+                <span className="text-fluent-sm text-fluent-text-secondary">
+                  {displayedItems.length.toLocaleString()} results
+                  {displayedItems.length !== filteredItems.length && (
+                    <> · {filteredItems.length.toLocaleString()} changes</>
+                  )}
+                </span>
+              )}
               <ExportMenu
                 onExport={downloadExport}
-                disabled={filteredItems.length === 0}
+                disabled={exportDisabled}
                 ariaLabel="Export the filtered changes"
               />
             </div>
           </div>
 
-          {daysLoading ? (
+          {rangePending ? (
+            <div role="status" className="fluent-card px-4 py-10 text-center text-fluent-base text-fluent-text-secondary">
+              Choose dates and apply the range to load changes.
+            </div>
+          ) : daysLoading ? (
             <div role="status" className="fluent-card px-4 py-10 text-center text-fluent-base text-fluent-text-secondary">
               Loading changes…
             </div>
           ) : daysFailed ? (
             <div role="alert" className="fluent-card px-4 py-10 text-center text-fluent-text-secondary">
               <p className="mb-3 text-fluent-base">Could not load these changes. Check your connection.</p>
-              <button type="button" className="fluent-btn-secondary" onClick={() => setFailedKey(null)}>Retry</button>
+              <button type="button" className="fluent-btn-secondary" onClick={retry}>Retry</button>
             </div>
           ) : displayedItems.length === 0 ? (
             <div className="fluent-card px-4 py-10 text-center text-fluent-text-secondary">
@@ -945,32 +931,23 @@ export default function ChangelogViewer({ dates, latest, categories, summaries =
             </div>
           ) : (
             <div className="space-y-2">
-              {visibleItems.map((item) => item.children ? (
-                <ChangeFeedGroupRow
-                  key={item.key}
-                  item={item}
-                  expanded={expandedItems.has(item.key)}
-                  onToggle={() => toggleItem(item.key)}
-                  expandedItems={expandedItems}
-                  onToggleItem={toggleItem}
-                />
-              ) : (
-                <ChangeFeedRow
-                  key={item.key}
-                  item={item}
-                  expanded={expandedItems.has(item.key)}
-                  onToggle={() => toggleItem(item.key)}
-                />
-              ))}
-              {!showAllRows && displayedItems.length > ROW_CAP && (
-                <button
-                  type="button"
-                  onClick={() => setShowAllRows(true)}
-                  className="fluent-btn-secondary w-full text-fluent-sm"
-                >
-                  Show all {displayedItems.length.toLocaleString()} results
-                </button>
-              )}
+              <ResultPages results={displayedItems}>
+                {({ start, end }) => displayedItems.slice(start, end).map((item) => item.children ? (
+                  <ChangeFeedGroupRow
+                    key={item.key}
+                    item={item}
+                    expandedItems={expandedItems.has(item.key) ? expandedItems : undefined}
+                    onToggle={toggleItem}
+                  />
+                ) : (
+                  <ChangeFeedRow
+                    key={item.key}
+                    item={item}
+                    expanded={expandedItems.has(item.key)}
+                    onToggle={toggleItem}
+                  />
+                ))}
+              </ResultPages>
             </div>
           )}
         </div>
@@ -1074,20 +1051,19 @@ function MiniCount({ label, value, tone }: { label: string; value: number; tone:
   );
 }
 
-function ChangeFeedGroupRow({ item, expanded, onToggle, expandedItems, onToggleItem }: {
+const ChangeFeedGroupRow = memo(function ChangeFeedGroupRow({ item, onToggle, expandedItems }: {
   item: ChangeFeedItem;
-  expanded: boolean;
-  onToggle: () => void;
-  expandedItems: Set<string>;
-  onToggleItem: (key: string) => void;
+  onToggle: (key: string) => void;
+  expandedItems?: Set<string>;
 }) {
+  const expanded = !!expandedItems;
   const actionStyles = getActionStyles(item.action);
   const children = item.children ?? [];
 
   return (
     <div className={`fluent-card overflow-hidden border-l-4 ${actionStyles.border}`}>
       <button
-        onClick={onToggle}
+        onClick={() => onToggle(item.key)}
         className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-fluent-bg"
         aria-expanded={expanded}
       >
@@ -1114,7 +1090,7 @@ function ChangeFeedGroupRow({ item, expanded, onToggle, expandedItems, onToggleI
         </span>
 
         <span className="flex shrink-0 flex-col items-end gap-2">
-          <span className="text-fluent-sm text-fluent-text-secondary">{formatDate(item.date, { month: 'short', day: 'numeric' })}</span>
+          <span className="text-fluent-sm text-fluent-text-secondary">{rowDate.format(new Date(`${item.date}T00:00:00`))}</span>
           <svg className={`h-4 w-4 text-fluent-text-secondary transition-transform ${expanded ? 'rotate-90' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
           </svg>
@@ -1132,7 +1108,7 @@ function ChangeFeedGroupRow({ item, expanded, onToggle, expandedItems, onToggleI
                 key={child.key}
                 item={child}
                 expanded={expandedItems.has(child.key)}
-                onToggle={() => onToggleItem(child.key)}
+                onToggle={onToggle}
               />
             ))}
           </div>
@@ -1140,9 +1116,11 @@ function ChangeFeedGroupRow({ item, expanded, onToggle, expandedItems, onToggleI
       )}
     </div>
   );
-}
+});
 
-function ChangeFeedRow({ item, expanded, onToggle }: { item: ChangeFeedItem; expanded: boolean; onToggle: () => void }) {
+const ChangeFeedRow = memo(function ChangeFeedRow({ item, expanded, onToggle }: {
+  item: ChangeFeedItem; expanded: boolean; onToggle: (key: string) => void;
+}) {
   const actionStyles = getActionStyles(item.action);
   const hasDetails = (item.fields?.length ?? 0) > 0;
   const showSettingDetail = item.action === 'added' && Boolean(item.setting);
@@ -1175,7 +1153,7 @@ function ChangeFeedRow({ item, expanded, onToggle }: { item: ChangeFeedItem; exp
   return (
     <div className={`fluent-card overflow-hidden border-l-4 ${actionStyles.border}`}>
       <button
-        onClick={onToggle}
+        onClick={() => onToggle(item.key)}
         className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-fluent-bg"
         aria-expanded={expanded}
       >
@@ -1199,7 +1177,7 @@ function ChangeFeedRow({ item, expanded, onToggle }: { item: ChangeFeedItem; exp
         </span>
 
         <span className="flex shrink-0 flex-col items-end gap-2">
-          <span className="text-fluent-sm text-fluent-text-secondary">{formatDate(item.date, { month: 'short', day: 'numeric' })}</span>
+          <span className="text-fluent-sm text-fluent-text-secondary">{rowDate.format(new Date(`${item.date}T00:00:00`))}</span>
           <svg className={`h-4 w-4 text-fluent-text-secondary transition-transform ${expanded ? 'rotate-90' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
           </svg>
@@ -1244,7 +1222,7 @@ function ChangeFeedRow({ item, expanded, onToggle }: { item: ChangeFeedItem; exp
       )}
     </div>
   );
-}
+});
 
 function ActionIcon({ action }: { action: ActionType }) {
   const path =

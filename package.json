@@ -45,6 +45,7 @@
     "check-compliance": "tsx scripts/compliance-check.ts",
     "check-windows-compatibility": "tsx scripts/windows-compatibility-check.ts",
     "check-browser": "playwright test",
+    "benchmark": "node tests/performance.mjs",
     "check-selection": "node --test scripts/check-selection.test.mjs",
     "refresh": "npm run fetch-settings && npm run generate-changelog && npm run generate-changelog-settings && npm run build-search-index && npm run fetch-compliance-templates",
     "postinstall": "echo 'Run npm run refresh to fetch settings data'"

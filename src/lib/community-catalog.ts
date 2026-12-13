@@ -1,4 +1,5 @@
 import { basePath } from './basePath';
+import type { CommunityPackIndex } from './community-constants';
 import type { SettingDefinition } from './types';
 
 // Settings catalog data for the community pack editor, written by scripts/build-policy-pack-downloads.ts.
@@ -8,6 +9,8 @@ import type { SettingDefinition } from './types';
 /** [id, displayName, category index, platforms, technologies] */
 export type EditorRoot = [string, string, number, string, string];
 export type EditorCatalog = { version: string; categories: string[]; roots: EditorRoot[]; endpointRootIds: string[] };
+export type EditorDefinitionIndex = { version: string; packs: Record<string, string> };
+type PackIndex = CommunityPackIndex & { editor?: EditorDefinitionIndex };
 
 /** Endpoint profiles also contain MDM-only settings; Sense alone is not a membership test. */
 export function isEndpointSecuritySetting(
@@ -30,8 +33,9 @@ export function editorBucket(rootId: string): number {
   return hash % EDITOR_BUCKETS;
 }
 
-/** Fields the editor and validator need. Everything else is dropped to keep buckets small. */
-export function editorDefinition(setting: SettingDefinition): SettingDefinition {
+/** Prelabel wrappers so editing and validating a pack don't require the picker catalog. */
+export function editorDefinition(setting: SettingDefinition, rootCategory?: string): SettingDefinition {
+  if (isWrapperGroup(setting)) setting = relabelWrapper(setting, rootCategory);
   const slim = {
     '@odata.type': setting['@odata.type'],
     id: setting.id,
@@ -78,50 +82,81 @@ export function relabelWrapper(definition: SettingDefinition, categoryName?: str
 
 // ─── Browser loader ───────────────────────────────────────────────────────────
 
+let indexRequest: Promise<PackIndex> | null = null;
 let catalogRequest: Promise<EditorCatalog> | null = null;
-const bucketRequests = new Map<number, Promise<void>>();
+const definitionRequests = new Map<string, Promise<void>>();
 const definitions = new Map<string, SettingDefinition>();
 
-async function fetchJson<T>(file: string): Promise<T> {
-  const response = await fetch(`${basePath}/${file}`);
+async function fetchJson<T>(file: string, cache: RequestCache = 'default'): Promise<T> {
+  const response = await fetch(`${basePath}/${file}`, { cache });
   if (!response.ok) throw new Error(`${file}: ${response.status}`);
   return response.json() as Promise<T>;
 }
 
 export function loadEditorCatalog(): Promise<EditorCatalog> {
-  catalogRequest ??= fetchJson<EditorCatalog>(`${EDITOR_DIRECTORY}/roots.json`).catch((error) => {
-    catalogRequest = null;
-    throw error;
-  });
+  catalogRequest ??= fetchJson<EditorCatalog>(`${EDITOR_DIRECTORY}/roots.json`, 'no-cache')
+    .then((catalog) => {
+      if (!catalog.version || !Array.isArray(catalog.roots) || !Array.isArray(catalog.categories)) throw new Error('Invalid editor catalog.');
+      return catalog;
+    }).catch((error) => {
+      catalogRequest = null;
+      throw error;
+    });
   return catalogRequest;
 }
 
-/** Loads the definition buckets for these root ids. Unknown ids are ignored. */
-export async function ensureDefinitions(rootIds: Iterable<string>): Promise<void> {
-  const catalog = await loadEditorCatalog();
-  const buckets = new Set([...rootIds].map(editorBucket));
-  await Promise.all([...buckets].map((bucket) => {
-    let request = bucketRequests.get(bucket);
-    if (!request) {
-      request = fetchJson<SettingDefinition[]>(`${EDITOR_DIRECTORY}/defs-${bucket}.json?v=${catalog.version}`)
-        .then((list) => {
-          for (const definition of list) {
-            const root = isWrapperGroup(definition) && catalog.roots.find(([id]) => id === definition.id);
-            const name = root && catalog.categories[root[2]]?.split(' › ').at(-1);
-            // Only top-level groups are in roots, so a nested group keeps its name unless it is the synthetic wrapper.
-            definitions.set(definition.id, isWrapperGroup(definition) ? relabelWrapper(definition, name || undefined) : definition);
-          }
-        })
-        .catch((error) => {
-          bucketRequests.delete(bucket);
-          throw error;
-        });
-      bucketRequests.set(bucket, request);
-    }
-    return request;
-  }));
+export function loadEditorIndex(): Promise<PackIndex> {
+  indexRequest ??= fetchJson<PackIndex>('community-packs/index.json', 'no-cache')
+    .then((index) => {
+      if (!Array.isArray(index.packs)) throw new Error('Invalid community pack index.');
+      return index;
+    }).catch((error) => {
+      indexRequest = null;
+      throw error;
+    });
+  return indexRequest;
+}
+
+function loadDefinitions(file: string, packVersion?: string): Promise<void> {
+  const cached = definitionRequests.get(file);
+  if (cached) return cached;
+  const request = fetchJson<SettingDefinition[] | { version: string; definitions: SettingDefinition[] }>(`${EDITOR_DIRECTORY}/${file}`)
+    .then((data) => {
+      if (packVersion && (Array.isArray(data) || data.version !== packVersion)) throw new Error(`Stale ${file}`);
+      const list = Array.isArray(data) ? data : data.definitions;
+      if (!Array.isArray(list) || list.some((item) => !item?.id || !item['@odata.type'])) throw new Error(`Invalid ${file}`);
+      for (const definition of list) definitions.set(definition.id, definition);
+    })
+    .catch((error) => {
+      definitionRequests.delete(file);
+      throw error;
+    });
+  definitionRequests.set(file, request);
+  return request;
+}
+
+/** Prefer a published pack's subset, then load buckets only for uncovered roots. */
+export async function ensureDefinitions(rootIds: Iterable<string>, pack?: string): Promise<void> {
+  const ids = [...new Set(rootIds)];
+  if (ids.every((id) => definitions.has(id))) return;
+  const index = await loadEditorIndex().catch(() => null);
+  const editor = index?.editor;
+  const version = editor?.version ?? (await loadEditorCatalog()).version;
+  const hash = pack && editor?.packs?.[pack];
+  if (hash) {
+    // A cached index can outlive a deployment. Missing or stale subsets fall back to the same buckets as imports.
+    await loadDefinitions(`pack-${hash}.json`, version).catch((error) => {
+      console.warn('Loading editor buckets instead of the published subset:', error);
+    });
+  }
+  const buckets = new Set(ids.filter((id) => !definitions.has(id)).map(editorBucket));
+  await Promise.all([...buckets].map((bucket) => loadDefinitions(`defs-${bucket}.json?v=${version}`)));
 }
 
 export function getDefinition(id: string): SettingDefinition | undefined {
   return definitions.get(id);
+}
+
+export function settingName(id?: string) {
+  return id ? getDefinition(id)?.displayName || id : '';
 }

@@ -127,7 +127,7 @@ async function checkRequests() {
     let shardFetches = 0;
     globalThis.fetch = (input) => {
       shardFetches++;
-      const id = String(input).split('/').pop()!.replace('.json', '');
+      const id = new URL(String(input), 'http://localhost').pathname.split('/').pop()!.replace('.json', '');
       return new Promise<Response>((resolve) => pending.set(id, resolve));
     };
     function ensureShard(id: string) {

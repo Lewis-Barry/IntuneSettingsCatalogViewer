@@ -1,11 +1,14 @@
 import type { SearchIndexEntry } from './types';
 import { readSearchCache, writeSearchCache, type CachedSearchIndex } from './search-cache';
 import { compact, idQuery } from './id-query';
+import { unpackSearchIndex } from './catalog-wire';
+import { matchesDeprecatedFilter, matchesPlatformFilter, type SearchFilters } from './catalog-filters';
+import { isEndpointSecuritySetting } from './community-catalog';
 import manifest from '../../data/search-index-manifest.json';
 
 type SearchWorkerRequest =
   | { id: number; type: 'ensureIndex'; basePath: string }
-  | { id: number; type: 'search'; basePath: string; query: string; limit: number; categoryIds?: string[] };
+  | { id: number; type: 'search'; basePath: string; query: string; limit: number; filters?: SearchFilters };
 
 type SearchWorkerResponse =
   | { id: number; type: 'ready' }
@@ -17,16 +20,24 @@ let documents: SearchIndexEntry[] = [];
 let documentMap = new Map<string, SearchIndexEntry>();
 let compactIds: string[] | null = null;
 let loadPromise: Promise<void> | null = null;
-const CACHE_VERSION = `numeric-v1:${manifest.version}`;
+const CACHE_VERSION = `numeric-v2:${manifest.version}`;
+
+async function downloadIndex(basePath: string) {
+  const res = await fetch(`${basePath}/search-index-v2.json?v=${manifest.version}`);
+  if (!res.ok) throw new Error(`Failed to load search index: ${res.status}`);
+  return unpackSearchIndex(await res.json(), manifest.documentCount);
+}
 
 async function ensureIndex(basePath: string): Promise<void> {
   if (index) return;
   if (loadPromise) return loadPromise;
 
   loadPromise = (async () => {
-    const [FlexSearchModule, cached] = await Promise.all([
+    // On a cache miss the download need not wait for the library chunk.
+    const [FlexSearchModule, source] = await Promise.all([
       import('flexsearch'),
-      readSearchCache(basePath, CACHE_VERSION, manifest.documentCount).catch(() => null),
+      readSearchCache(basePath, CACHE_VERSION, manifest.documentCount)
+        .catch(() => null).then(async (cached) => cached ?? downloadIndex(basePath)),
     ]);
     const FlexSearch = FlexSearchModule.default ?? FlexSearchModule;
 
@@ -51,7 +62,8 @@ async function ensureIndex(basePath: string): Promise<void> {
 
     let preparedIndex = createIndex();
     let restored = false;
-    if (cached) {
+    if (!Array.isArray(source)) {
+      const cached = source;
       try {
         const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
         for (const [key, data] of cached.chunks) {
@@ -71,9 +83,7 @@ async function ensureIndex(basePath: string): Promise<void> {
       }
     }
     if (!restored) {
-      const res = await fetch(`${basePath}/search-index.json?v=${manifest.version}`);
-      if (!res.ok) throw new Error(`Failed to load search index: ${res.status}`);
-      documents = (await res.json()) as SearchIndexEntry[];
+      documents = Array.isArray(source) ? source : await downloadIndex(basePath);
       for (const [documentId, doc] of documents.entries()) preparedIndex.add({ ...doc, id: documentId });
     }
     documentMap = new Map(documents.map((doc) => [doc.id, doc]));
@@ -99,10 +109,12 @@ async function ensureIndex(basePath: string): Promise<void> {
   return loadPromise;
 }
 
-function runSearch(query: string, limit: number, categoryIds?: string[]): SearchIndexEntry[] {
+function runSearch(query: string, limit: number, { categoryIds, endpointRootIds, platforms = [], deprecatedOnly = false }: SearchFilters = {}): SearchIndexEntry[] {
   if (!index || !query.trim()) return [];
 
   const categories = categoryIds ? new Set(categoryIds) : null;
+  const endpoints = endpointRootIds ? new Set(endpointRootIds) : null;
+  const filtered = categories || endpoints || platforms.length || deprecatedOnly;
   const terms = query.split(',').map((term) => term.trim()).filter(Boolean);
   const fieldPriority: Record<string, number> = {
     displayName: 4,
@@ -113,7 +125,7 @@ function runSearch(query: string, limit: number, categoryIds?: string[]): Search
   const fieldScores = new Map<string, number>();
 
   for (const term of terms) {
-    const results = index.search(term, { limit: categories ? documents.length : limit, enrich: false });
+    const results = index.search(term, { limit: filtered ? documents.length : limit, enrich: false });
     for (const fieldResult of results) {
       const fieldScore = fieldPriority[fieldResult.field as string] ?? 1;
       for (const documentId of fieldResult.result) {
@@ -138,7 +150,12 @@ function runSearch(query: string, limit: number, categoryIds?: string[]): Search
   const matched: SearchIndexEntry[] = [];
   for (const [id] of fieldScores) {
     const doc = documentMap.get(id);
-    if (doc && (!categories || categories.has(doc.categoryId))) matched.push(doc);
+    if (!doc || (categories && !categories.has(doc.categoryId)) || !matchesPlatformFilter(doc.platform, platforms)
+      || !matchesDeprecatedFilter(doc.displayName, deprecatedOnly)) continue;
+    if (endpoints && !isEndpointSecuritySetting({
+      id: doc.id, rootDefinitionId: doc.rootDefinitionId, applicability: { technologies: doc.technologies },
+    }, endpoints)) continue;
+    matched.push(doc);
   }
 
   const lowerTerms = terms.map((term) => {
@@ -212,7 +229,7 @@ ctx.onmessage = async (event: MessageEvent<SearchWorkerRequest>) => {
     ctx.postMessage({
       id: request.id,
       type: 'results',
-      results: runSearch(request.query, request.limit, request.categoryIds),
+      results: runSearch(request.query, request.limit, request.filters),
     } satisfies SearchWorkerResponse);
   } catch (err) {
     ctx.postMessage({

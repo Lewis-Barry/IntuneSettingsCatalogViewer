@@ -1,11 +1,10 @@
 'use client';
 
 import { groupBy } from '@/lib/group-by';
-import { loadSettingDefinitions } from '@/lib/browser-data';
+import { browserDataUrl, loadSettingDefinitions } from '@/lib/browser-data';
 import { useShards } from '@/lib/useShards';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { pillClass } from '@/lib/pill';
-import { basePath } from '@/lib/basePath';
 import { PLATFORM_ICONS } from './PlatformIcons';
 import SettingRow from './SettingRow';
 import { downloadTextFile, Chevron, SETTING_KIND } from './ExportMenu';
@@ -18,6 +17,7 @@ import { groupByRoot, instanceName } from '@/lib/oib-types';
 import type { OIBValue } from '@/lib/oib-types';
 import type {
   OIBVersionIndex,
+  OIBPlatformVersions,
   OIBVersionShard,
   PolicyChangeKind,
   PolicyDiff,
@@ -113,16 +113,23 @@ export default function OIBChangelogViewer() {
   const [index, setIndex] = useState<OIBVersionIndex | null>(null);
   const [defsMap, setDefsMap] = useState<Map<string, SettingDefinition>>(new Map());
   const { shards, ensure: ensureShard, hasFailed } = useShards<OIBVersionShard>('oib-versions');
-  const [folder, setFolder] = useState<string | null>(null);
+  const [platform, setPlatform] = useState<OIBPlatformVersions | null>(null);
   const [baseTag, setBaseTag] = useState<string | null>(null);
   const [compareTag, setCompareTag] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const view = useDiffView<PolicyChangeKind>(`${folder}|${baseTag}|${compareTag}`);
+  const view = useDiffView<PolicyChangeKind>(`${platform?.folder}|${baseTag}|${compareTag}`);
   const { expanded, kindFilter, query, toggle } = view;
+
+  const selectPlatform = useCallback((next: OIBPlatformVersions) => {
+    setPlatform(next);
+    const [newest, previous] = next.versions;
+    setCompareTag(newest?.tag ?? null);
+    setBaseTag(previous?.tag ?? newest?.tag ?? null);
+  }, []);
 
   // Load index + setting definitions.
   useEffect(() => {
-    fetch(`${basePath}/oib-versions/index.json`)
+    fetch(browserDataUrl('oib-versions/index.json'))
       .then((r) => {
         if (!r.ok) throw new Error(`index.json: ${r.status}`);
         return r.json() as Promise<OIBVersionIndex>;
@@ -130,27 +137,14 @@ export default function OIBChangelogViewer() {
       .then((idx) => {
         setIndex(idx);
         const first = idx.platforms[0];
-        if (first) setFolder(first.folder);
+        if (first) selectPlatform(first);
       })
       .catch((e) => setError(String(e)));
 
     loadSettingDefinitions('oib')
       .then(setDefsMap)
       .catch(() => {/* names degrade to ids */});
-  }, []);
-
-  const platform = useMemo(
-    () => index?.platforms.find((p) => p.folder === folder) ?? null,
-    [index, folder]
-  );
-
-  // Default the two versions when the platform changes: newest vs previous.
-  useEffect(() => {
-    if (!platform) return;
-    const v = platform.versions; // newest first
-    setCompareTag(v[0]?.tag ?? null);
-    setBaseTag(v[1]?.tag ?? v[0]?.tag ?? null);
-  }, [platform]);
+  }, [selectPlatform]);
 
   // Lazily fetch the two selected shards.
   useEffect(() => {
@@ -272,11 +266,11 @@ export default function OIBChangelogViewer() {
         <div className="flex items-center gap-2 flex-wrap" role="group" aria-label="Platform">
           {index.platforms.map((p) => {
             const Icon = PLATFORM_ICONS[FOLDER_ICON[p.folder]];
-            const active = p.folder === folder;
+            const active = p.folder === platform?.folder;
             return (
               <button
                 key={p.folder}
-                onClick={() => setFolder(p.folder)}
+                onClick={() => { if (!active) selectPlatform(p); }}
                 aria-pressed={active}
                 className={`${pillClass(active)} focus:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue`}
               >

@@ -105,6 +105,40 @@ test('community pack drafts require explicit license acceptance', async ({ page 
   await expect(page.getByRole('region', { name: 'Validation checks' }).getByText(/License: Agree to the GPL-3\.0-only license/)).toHaveCount(0);
 });
 
+test('editing a published pack loads its nested definitions without the picker or buckets', async ({ page }) => {
+  const files: string[] = [];
+  page.on('request', (request) => {
+    const { pathname } = new URL(request.url());
+    if (pathname.startsWith('/community-editor/')) files.push(pathname);
+  });
+  await page.goto('/policy-packs/community/editor/?edit=blueprint-for-secure-cloud/1.0');
+  await page.getByRole('button', { name: '3. Review and submit' }).click();
+  const checks = page.getByRole('region', { name: 'Validation checks' });
+  await expect(checks).toBeVisible();
+  await expect(checks).not.toContainText('Not found in the current settings catalog');
+  await page.getByRole('button', { name: '2. Policies' }).click();
+  const policy = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'ASD Edge hardening' }) });
+  await policy.locator('summary').click();
+  await expect(policy.getByText('Ads setting for sites with intrusive ads (Device)', { exact: true })).toBeVisible();
+  expect(files).toEqual([expect.stringMatching(/^\/community-editor\/pack-[a-f0-9]+\.json$/)]);
+  await policy.getByRole('button', { name: 'Edit policy' }).click();
+  await page.getByRole('button', { name: 'Next: Configuration settings' }).click();
+  await expect.poll(() => files).toContain('/community-editor/roots.json');
+});
+
+test('creating a new version falls back to buckets if the published subset is stale', async ({ page }) => {
+  await page.route('**/community-editor/pack-*.json', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ json: { ...await response.json(), version: 'stale' } });
+  });
+  const bucket = page.waitForRequest(/\/community-editor\/defs-\d+\.json/);
+  await page.goto('/policy-packs/community/editor/?from=administrator-protection/1.0');
+  await bucket;
+  await page.getByRole('button', { name: '2. Policies' }).click();
+  await page.locator('summary').filter({ hasText: 'Enable Administrator Protection' }).click();
+  await expect(page.getByText('User Account Control Type Of Admin Approval Mode', { exact: true })).toBeVisible();
+});
+
 test('a community draft downloads as a ZIP with one importable JSON file per policy', async ({ page }) => {
   const setting = (settingDefinitionId: string) => ({ settingInstance: {
     '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance', settingDefinitionId,
@@ -610,7 +644,8 @@ test('community policy builder retains sibling values when adding nested setting
   await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('Config Refresh');
   const cadence = page.locator('[role="row"]').filter({ has: page.getByText('Refresh cadence', { exact: true }) });
   await cadence.getByRole('button', { name: 'Expand setting', exact: true }).click();
-  const cadenceInput = cadence.locator('..').getByRole('spinbutton', { name: 'Refresh cadence', exact: true });
+  const cadenceInput = cadence.locator('..').getByRole('textbox', { name: 'Refresh cadence', exact: true });
+  await expect(cadenceInput).toHaveAttribute('inputmode', 'numeric');
   await cadenceInput.fill('0');
   await cadence.getByRole('button', { name: 'Add Refresh cadence', exact: true }).click();
   await expect(page.locator('main').getByRole('alert')).toContainText('Must be at least');
@@ -638,7 +673,7 @@ test('community policy builder retains sibling values when adding nested setting
   await nestedEditor.locator('summary').click();
   await expect(nestedEditor.getByRole('group', { name: 'Options for Config refresh', exact: true })
     .getByRole('button', { name: /^Disabled\./ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(nestedEditor.getByRole('spinbutton', { name: 'Refresh cadence', exact: true })).toHaveValue('120');
+  await expect(nestedEditor.getByRole('textbox', { name: 'Refresh cadence', exact: true })).toHaveValue('120');
   await nestedEditor.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByRole('tab', { name: 'Settings Catalog', exact: true }).click();
   await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('Allow Bluetooth');
@@ -654,7 +689,7 @@ test('community policy builder retains sibling values when adding nested setting
   await expect(configGroup.locator('details')).toHaveCount(1);
   const provider = configGroup.locator('details');
   await provider.locator('summary').click();
-  await expect(page.getByRole('spinbutton', { name: 'Refresh cadence', exact: true })).toHaveValue('120');
+  await expect(page.getByRole('textbox', { name: 'Refresh cadence', exact: true })).toHaveValue('120');
   const configOptions = provider.getByRole('group', { name: 'Options for Config refresh', exact: true });
   const enabled = configOptions.getByRole('button', { name: 'Enabled.', exact: true });
   const disabled = configOptions.getByRole('button', { name: /^Disabled\./ });
@@ -667,7 +702,7 @@ test('community policy builder retains sibling values when adding nested setting
   await provider.getByRole('button', { name: 'Confirm changes', exact: true }).click();
   await provider.locator('summary').click();
   await expect(enabled).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('spinbutton', { name: 'Refresh cadence', exact: true })).toHaveValue('120');
+  await expect(page.getByRole('textbox', { name: 'Refresh cadence', exact: true })).toHaveValue('120');
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('tab', { name: 'Selected Settings (2)', exact: true })).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

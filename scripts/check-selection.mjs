@@ -58,7 +58,11 @@ export function selectChecks(files) {
     if (name === 'check-search-worker') dependencies('src/lib/search.worker.ts').forEach((file) => inputs.add(file));
     return files.some((file) => inputs.has(file));
   }).map(([name]) => name);
-  const site = files.some((file) =>
+  const benchmark = files.some((file) =>
+    /^tests\/(performance|serve-export)\.mjs$/.test(file) ||
+    /^src\/components\/(SettingsCatalogBrowser|SearchBar|SiteChrome|ChangelogViewer|ResultPages|BaselineBrowser|OIBBrowser|CommunityPackEditor)\.tsx$/.test(file)
+  ) || selected.some((name) => ['check-browser-data', 'check-search-worker', 'check-search-performance'].includes(name));
+  const site = benchmark || files.some((file) =>
     /^(src|public|data)\//.test(file) ||
     (file.startsWith('baseline-packs/') && file !== 'baseline-packs/README.md') ||
     (file.startsWith('community-packs/') && !file.endsWith('.md')) ||
@@ -71,6 +75,7 @@ export function selectChecks(files) {
     checks: selected,
     dataBuild: site || selected.some((name) => ['check-browser-data', 'check-search-worker', 'check-search-performance', 'check-windows-compatibility'].includes(name)),
     site,
+    benchmark,
     mcp: files.some((file) => /^(mcp\/|src\/lib\/|\.github\/workflows\/publish-mcp\.yml)/.test(file)),
     selection: files.some((file) => /^(scripts\/check-selection|community-submit\/|community-packs\/|package(-lock)?\.json|tsconfig\.json|\.github\/workflows\/)/.test(file)),
   };
@@ -83,6 +88,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const result = selectChecks(files);
   console.log(JSON.stringify({ files, ...result }, null, 2));
   if (process.env.GITHUB_OUTPUT) {
-    appendFileSync(process.env.GITHUB_OUTPUT, `checks=${result.checks.join(' ')}\ndata_build=${result.dataBuild}\nsite=${result.site}\nmcp=${result.mcp}\nselection=${result.selection}\n`);
+    appendFileSync(process.env.GITHUB_OUTPUT, `checks=${result.checks.join(' ')}\ndata_build=${result.dataBuild}\nsite=${result.site}\nbenchmark=${result.benchmark}\nmcp=${result.mcp}\nselection=${result.selection}\n`);
   }
 }

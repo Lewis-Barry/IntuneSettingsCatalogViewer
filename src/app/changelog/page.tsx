@@ -1,6 +1,7 @@
 import { loadCategories, loadChangelogDays, loadChangelogSummaries } from '@/lib/data';
 import ChangelogViewer from '@/components/ChangelogViewer';
 import type { Metadata } from 'next';
+import { createHash } from 'node:crypto';
 
 export const metadata: Metadata = {
   title: 'Changelog — Intune Settings Catalog Viewer',
@@ -14,6 +15,9 @@ export default function ChangelogPage() {
   // whole history here made this a 14 MB page; other days are fetched from
   // /changelog-days/{date}.json when picked.
   const days = loadChangelogDays();
+  const versions = Object.fromEntries(days.slice(1).map((day) => [
+    day.entry.date, createHash('sha256').update(JSON.stringify(day)).digest('hex').slice(0, 16),
+  ]));
   const categories = loadCategories().map(({ id, displayName, parentCategoryId, rootCategoryId }) => ({
     id, displayName, parentCategoryId, rootCategoryId,
   }));
@@ -41,7 +45,7 @@ export default function ChangelogPage() {
         </span>
       </div>
 
-      <ChangelogViewer dates={days.map((day) => day.entry.date)} latest={days[0] ?? null} categories={categories} summaries={summaries} />
+      <ChangelogViewer dates={days.map((day) => day.entry.date)} versions={versions} latest={days[0] ?? null} categories={categories} summaries={summaries} />
     </div>
   );
 }

@@ -3,6 +3,7 @@
 // Shared chrome for the OIB, MS Security Baseline and Windows Update browsers.
 
 import { memo, useCallback, useRef, useState } from 'react';
+import { useHydrated } from '@/lib/useHydrated';
 
 // ── Page header (title, intro, load stats; search + filters as children) ─────
 
@@ -58,6 +59,7 @@ export function BrowserSearchBar({
   placeholder = 'Search for a setting',
 }: BrowserSearchBarProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const hydrated = useHydrated();
   return (
     <div>
       <p className="text-fluent-sm text-fluent-text-secondary mb-2">{hint}</p>
@@ -74,6 +76,7 @@ export function BrowserSearchBar({
           </svg>
           <input
             ref={inputRef}
+            disabled={!hydrated}
             type="text"
             value={value}
             onChange={(e) => onChange(e.target.value)}
@@ -304,19 +307,15 @@ export function NoResults({ query }: { query: string }) {
 interface LoadErrorProps {
   title: string;
   error: string;
-  command: string;
-  /** What the command generates, e.g. "data files". */
-  output: string;
+  onRetry: () => void;
 }
 
-export function LoadError({ title, error, command, output }: LoadErrorProps) {
+export function LoadError({ title, error, onRetry }: LoadErrorProps) {
   return (
-    <div className="flex flex-col items-center justify-center h-full text-fluent-text-secondary px-4">
+    <div role="alert" className="flex flex-col items-center justify-center h-full text-fluent-text-secondary px-4">
       <p className="text-fluent-lg font-medium text-fluent-text mb-1">{title}</p>
       <p className="text-fluent-base">{error}</p>
-      <p className="text-fluent-sm mt-2">
-        Run <code className="font-mono bg-fluent-bg-alt px-1 rounded">{command}</code> to generate the {output}.
-      </p>
+      <button type="button" className="fluent-btn-secondary mt-3" onClick={onRetry}>Retry</button>
     </div>
   );
 }

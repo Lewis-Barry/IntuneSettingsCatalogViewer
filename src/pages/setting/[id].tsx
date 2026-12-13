@@ -7,6 +7,7 @@ import type { SettingDefinition } from '@/lib/types';
 import { getAsrRuleInfo, ASR_DOCS_URL } from '@/lib/asr-rules';
 import { PLATFORM_ICONS } from '@/components/PlatformIcons';
 import { settingSlug } from '@/lib/slug';
+import { displayDefinition } from '@/lib/setting-display';
 import Link from 'next/link';
 
 interface SettingPageProps {
@@ -50,7 +51,7 @@ export const getStaticProps = (({ params }) => {
 
   return {
     props: {
-      setting,
+      setting: displayDefinition(setting),
       category: category ? { displayName: category.displayName } : null,
       childSettings,
       breadcrumbs,
@@ -74,7 +75,7 @@ export default function SettingPage({ setting, category, childSettings, breadcru
     <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6">
       {/* Breadcrumbs */}
       <nav className="flex items-center gap-1 text-fluent-sm text-fluent-text-secondary mb-4 flex-wrap">
-        <Link href="/" className="hover:text-fluent-blue hover:underline">
+        <Link href="/" prefetch={false} className="hover:text-fluent-blue hover:underline">
           Home
         </Link>
         {breadcrumbs.map((bc) => (

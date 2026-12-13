@@ -1,4 +1,5 @@
 import type { SearchIndexEntry } from './types';
+import type { SearchFilters } from './catalog-filters';
 import { basePath } from './basePath';
 
 type SearchWorkerResponse =
@@ -61,10 +62,10 @@ export async function ensureIndex(): Promise<void> {
 export async function search(
   query: string,
   limit: number = 50,
-  categoryIds?: string[],
+  filters?: SearchFilters,
 ): Promise<SearchIndexEntry[]> {
   if (!query.trim()) return [];
-  return postWorkerRequest({ type: 'search', query, limit, categoryIds });
+  return postWorkerRequest({ type: 'search', query, limit, filters });
 }
 
 

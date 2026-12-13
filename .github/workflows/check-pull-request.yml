@@ -53,13 +53,19 @@ jobs:
         run: npm run generate-changelog-settings
       - name: Build site
         if: steps.select.outputs.site == 'true'
-        run: npm run build
+        run: npm run build-policy-pack-downloads && npm --ignore-scripts run build
+      - name: Check Pages packaging and verification
+        if: steps.select.outputs.site == 'true'
+        run: node --test scripts/pages.test.mjs
       - name: Install Chromium
         if: steps.select.outputs.site == 'true'
         run: npx playwright install --with-deps chromium
       - name: Browser smoke tests
         if: steps.select.outputs.site == 'true'
         run: npm run check-browser
+      - name: Check production browser budgets
+        if: steps.select.outputs.benchmark == 'true'
+        run: npm run benchmark
       - name: Check MCP
         if: steps.select.outputs.mcp == 'true'
         working-directory: mcp

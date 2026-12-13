@@ -51,9 +51,15 @@ For granular baseline pack development, `npm run capture-baseline-pack-sources -
 
 Generate the downloadable [granular baseline packs](baseline-packs/README.md) with `npm run generate-baseline-packs -- /path/to/sources.json`. New settings without a saved topic mapping use `DEEPSEEK_API_KEY`; unresolved settings are recorded in each pack's manifest.
 
-Search runs in a worker and caches a compact numeric-ID index with its documents in IndexedDB. The cache is replaced when catalog content or the installed FlexSearch version changes; missing, blocked, stale, or invalid caches fall back to rebuilding. Only catalog data is persisted, not search queries. Changes to the indexed fields or tokenization options must also bump the `CACHE_VERSION` format prefix in `src/lib/search.worker.ts`.
+Search runs in a worker using the compact `search-index-v2.json` payload. The public `search-index.json` feed retains its original Graph category IDs. The worker applies active filters before limiting results, then the browser loads ranked categories in batches of eight. IndexedDB caches only the catalog and numeric-ID index, not queries. Changes in content or FlexSearch version invalidate the cache; missing, blocked, stale, or invalid caches fall back to rebuilding. Changes to indexed fields or tokenization options must also bump the `CACHE_VERSION` format prefix in `src/lib/search.worker.ts`.
 
 Run `npm run check-search-worker` to check cold/warm result parity and cache recovery, and `npm run check-search-performance` to check compatibility filtering, lazy match-source calculations, and shared grouping.
+
+### Browser checks and performance
+
+With dependencies installed, run `npm run build-search-index`, `npm run generate-changelog-settings`, `npm run build` and `npx playwright install chromium`. `npm run check-browser` exercises the static export against a local gzip server. `npm run benchmark` runs locally or on relevant pull requests: three samples per case, fresh contexts and a warm search revisit. It reports medians and ranges for desktop and constrained mobile (390×844, 4× CPU slowdown, 100 ms latency, 4/1 Mbps). It checks request, transfer and rendered-row budgets; timings are diagnostic, not field INP or deployed-site results.
+
+Pages workflows reuse generated browser data, then package the static export with a revision marker. Publication and refresh writes are serialized. The post-deployment check compares the public marker, homepage build ID and filter-count hash, warning when only the cache-busted requests are current.
 
 ## License
 

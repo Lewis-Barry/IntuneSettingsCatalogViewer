@@ -1,14 +1,15 @@
 'use client';
 
-import { loadSettingDefinitions } from '@/lib/browser-data';
+import { browserDataUrl, loadSettingDefinitions } from '@/lib/browser-data';
 import { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue, memo } from 'react';
 import type { SettingDefinition, MatchSource } from '@/lib/types';
 import { detectMatchSources } from '@/lib/types';
 import { getAsrRuleInfo } from '@/lib/asr-rules';
 import { WindowsIcon, MacOSIcon } from './PlatformIcons';
 import SettingRow from './SettingRow';
+import ResultPages, { groupCount, pageGroups, type ResultWindow } from './ResultPages';
 import { useIsDesktop } from '@/lib/useMediaQuery';
-import type { OIBOutput, OIBPolicy, FlatSetting } from '@/lib/oib-types';
+import type { OIBOutput, FlatSetting } from '@/lib/oib-types';
 import {
   parsePolicy,
   flattenOIBSettings,
@@ -17,7 +18,6 @@ import {
   instanceName,
   FOLDER_LABELS,
 } from '@/lib/oib-types';
-import { basePath } from '@/lib/basePath';
 import BrowserSidebar, { useBrowserSidebar } from './BrowserSidebar';
 import {
   BrowserHeader,
@@ -35,33 +35,16 @@ import { generateOIBBrowseCsv, generateOIBBrowseHtml, type BrowseExportEntry } f
 
 // ── Search ───────────────────────────────────────────────────────────────────
 
-interface SearchHit {
-  policy: OIBPolicy;
-  parsedCategory: string;
-  parsedFolder: string;
-  matchingSettings: Array<{ flat: FlatSetting; matchSources: MatchSource[] }>;
-}
-
-/** Detect match sources for an OIB setting, returning empty array if no match. */
-function getOIBMatchSources(
-  flat: FlatSetting,
-  def: SettingDefinition | undefined,
-  query: string,
-): MatchSource[] {
+function searchText(id: string, def: SettingDefinition | undefined) {
   const asrInfo = def ? getAsrRuleInfo(def.id) : undefined;
-  // Multi-word queries are AND: every word of some comma-separated term must
-  // appear somewhere in the setting ("password history" ≠ anything with "password").
-  const hay = [flat.definitionId, def?.displayName, def?.name, def?.description, def?.baseUri, def?.offsetUri, asrInfo?.guid, ...(def?.keywords ?? [])]
+  return [id, def?.displayName, def?.name, def?.description, def?.baseUri, def?.offsetUri, asrInfo?.guid, ...(def?.keywords ?? [])]
     .join(' ')
     .toLowerCase();
-  const hasAllWords = query.split(',').some((term) => {
-    const words = term.trim().split(/\s+/).filter(Boolean);
-    return words.length > 0 && words.every((w) => hay.includes(w));
-  });
-  if (!hasAllWords) return [];
-  // hasAllWords already matched, so a setting with no labelled source (no
-  // definition, or the hit was in the raw definitionId) still counts as a hit.
-  if (!def) return ['keywords'];
+}
+
+/** Only compute highlight metadata for matches on the current page. */
+function getOIBMatchSources(def: SettingDefinition, query: string): MatchSource[] {
+  const asrInfo = getAsrRuleInfo(def.id);
   const extraKeywords = asrInfo ? [asrInfo.guid] : undefined;
   const sources = detectMatchSources(def, query, extraKeywords);
   if (sources.length === 0) sources.push('keywords');
@@ -103,22 +86,19 @@ function TierBadge({ tier }: { tier: 'ES' | 'SC' | null }) {
 
 // ── Policy Section (collapsible, matches SettingsList search group style) ────
 
-interface PolicySectionProps {
-  policy: OIBPolicy;
+interface PolicySectionProps extends BrowseExportEntry {
   defsMap: Map<string, SettingDefinition>;
-  /** Map of definitionId → MatchSource[] for search-result highlighting */
-  highlightSettings?: Map<string, MatchSource[]>;
   highlightQuery?: string;
-  breadcrumb?: string;
+  page?: ResultWindow & { count: number };
   defaultCollapsed?: boolean;
 }
 
 const PolicySection = memo(function PolicySection({
   policy,
+  flats,
   defsMap,
-  highlightSettings,
   highlightQuery,
-  breadcrumb,
+  page,
   defaultCollapsed = false,
 }: PolicySectionProps) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
@@ -130,14 +110,10 @@ const PolicySection = memo(function PolicySection({
       return next;
     });
   const parsed = parsePolicy(policy);
-  const allFlat = useMemo(() => flattenOIBSettings(policy.settings), [policy.settings]);
-  const displayed = highlightSettings
-    ? allFlat.filter((s) => highlightSettings.has(s.definitionId))
-    : allFlat;
-
-  // Helper to look up match sources for a given setting
-  const getMatchSources = (defId: string): MatchSource[] | undefined =>
-    highlightSettings?.get(defId);
+  const breadcrumb = highlightQuery
+    ? `${FOLDER_LABELS[policy.oibFolder] ?? policy.oibFolder} › ${parsed.category}`
+    : undefined;
+  const groups = useMemo(() => groupByRoot(flats, defsMap), [flats, defsMap]);
 
   // Render a single setting row (reused for grouped + ungrouped).
   const renderFlat = (flat: FlatSetting, i: number) => {
@@ -146,6 +122,7 @@ const PolicySection = memo(function PolicySection({
       return (
         <div
           key={`${flat.definitionId}-${i}`}
+          role="row"
           className="flex items-center gap-3 px-4 py-2.5 border-b border-fluent-border/50 hover:bg-fluent-bg-alt/50 transition-colors"
         >
           <span className="w-5 flex-shrink-0" />
@@ -175,7 +152,7 @@ const PolicySection = memo(function PolicySection({
         key={`${flat.definitionId}-${i}`}
         setting={def}
         highlightQuery={highlightQuery}
-        matchSources={getMatchSources(flat.definitionId)}
+        matchSources={highlightQuery ? getOIBMatchSources(def, highlightQuery) : undefined}
         activeOptionIds={activeOptionIds}
         activeSimpleValue={activeSimpleValue}
         hideScope
@@ -183,7 +160,7 @@ const PolicySection = memo(function PolicySection({
     );
   };
 
-  if (displayed.length === 0) return null;
+  if (flats.length === 0) return null;
 
   return (
     <div className="border-b border-fluent-border">
@@ -204,7 +181,7 @@ const PolicySection = memo(function PolicySection({
           <ScopeBadge scope={parsed.scope} />
           <TierBadge tier={parsed.tier} />
           <span className="text-fluent-sm text-fluent-text-secondary">
-            ({displayed.length})
+            ({page ? groupCount(page) : flats.length})
           </span>
         </div>
 
@@ -236,13 +213,15 @@ const PolicySection = memo(function PolicySection({
             </div>
           </div>
 
-          {groupByRoot(displayed, defsMap).map((g) => {
+          {pageGroups(groups, (g) => g.members.length, page).map((slice) => {
+            const { group: g, start, end } = slice;
+            const members = g.members.slice(start, end);
             // Singletons (and groups with no known root) render flat.
-            if (!g.label) return g.members.map((flat, i) => renderFlat(flat, i));
+            if (!g.label) return members.map((flat, i) => renderFlat(flat, start + i));
             // ponytail: during search, matched rows must be visible, so groups
             // default open — invert the toggle set (membership = collapsed).
             const inSet = openGroups.has(g.key);
-            const isOpen = highlightSettings ? !inSet : inSet;
+            const isOpen = highlightQuery ? !inSet : inSet;
             const label = instanceName(g.rootId, g.members, (m) => m.value) ?? g.label;
             return (
               <div key={g.key} className="border-b border-fluent-border">
@@ -261,9 +240,9 @@ const PolicySection = memo(function PolicySection({
                     <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
                   </svg>
                   <span className="flex-1 text-fluent-base font-medium text-fluent-text truncate">{label}</span>
-                  <span className="text-fluent-sm text-fluent-text-secondary flex-shrink-0">({g.members.length})</span>
+                  <span className="text-fluent-sm text-fluent-text-secondary flex-shrink-0">({groupCount(slice)})</span>
                 </button>
-                {isOpen && <div className="pl-3">{g.members.map((flat, i) => renderFlat(flat, i))}</div>}
+                {isOpen && <div className="pl-3">{members.map((flat, i) => renderFlat(flat, start + i))}</div>}
               </div>
             );
           })}
@@ -278,8 +257,7 @@ const PolicySection = memo(function PolicySection({
 export default function OIBBrowser() {
   const [oibData, setOibData] = useState<OIBOutput | null>(null);
   const [defsMap, setDefsMap] = useState<Map<string, SettingDefinition>>(new Map());
-  const [oibLoaded, setOibLoaded] = useState(false);
-  const [defsLoaded, setDefsLoaded] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [selectedNode, setSelectedNode] = useState<{ folder: string; category: string } | null>(null);
@@ -294,31 +272,28 @@ export default function OIBBrowser() {
 
   // ── Load data ──
   useEffect(() => {
-    const loadOib = fetch(`${basePath}/oib-data.json`)
+    let cancelled = false;
+    const loadOib = fetch(browserDataUrl('oib-data.json'))
       .then((r) => {
         if (!r.ok) throw new Error(`oib-data.json: ${r.status}`);
         return r.json() as Promise<OIBOutput>;
-      })
-      .then((data) => {
+      });
+
+    Promise.all([loadOib, loadSettingDefinitions('oib')])
+      .then(([data, definitions]) => {
+        if (cancelled) return;
         setOibData(data);
-        setOibLoaded(true);
+        setDefsMap(definitions);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        console.error('OIB load error:', err);
+        setLoadError(String(err));
       });
+    return () => { cancelled = true; };
+  }, [loadAttempt]);
 
-    const loadDefs = loadSettingDefinitions('oib')
-      .then((map) => {
-        setDefsMap(map);
-        setDefsLoaded(true);
-      });
-
-    Promise.all([loadOib, loadDefs]).catch((err) => {
-      console.error('OIB load error:', err);
-      setLoadError(String(err));
-      setOibLoaded(true);
-      setDefsLoaded(true);
-    });
-  }, []);
-
-  const isLoading = !oibLoaded || !defsLoaded;
+  const isLoading = !oibData && !loadError;
 
   // ── Sidebar tree ──
   const sidebarTree = useMemo(() => {
@@ -332,65 +307,47 @@ export default function OIBBrowser() {
     }));
   }, [oibData, selectedFolder]);
 
-  // ── Category policies ──
-  const categoryPolicies = useMemo(() => {
-    if (!oibData || !selectedNode) return [];
+  // Flatten once per scope, retaining each repeated collection instance.
+  const policies = useMemo(() => {
+    if (!oibData) return [];
     return oibData.policies.filter((p) => {
-      const parsed = parsePolicy(p);
-      return p.oibFolder === selectedNode.folder && parsed.category === selectedNode.category;
-    });
-  }, [oibData, selectedNode]);
+      if (!selectedNode) return !selectedFolder || p.oibFolder === selectedFolder;
+      return p.oibFolder === selectedNode.folder && parsePolicy(p).category === selectedNode.category;
+    }).map((policy) => ({ policy, flats: flattenOIBSettings(policy.settings) }));
+  }, [oibData, selectedNode, selectedFolder]);
 
   // ── Search results ──
-  const searchHits = useMemo((): SearchHit[] | null => {
-    if (!oibData || !deferredQuery.trim()) return null;
-    const q = deferredQuery.trim().toLowerCase();
-    const hits: SearchHit[] = [];
-    const policies = selectedNode ? categoryPolicies : selectedFolder
-      ? oibData.policies.filter((p) => p.oibFolder === selectedFolder)
-      : oibData.policies;
-    for (const policy of policies) {
-      const flat = flattenOIBSettings(policy.settings);
-      const matching: Array<{ flat: FlatSetting; matchSources: MatchSource[] }> = [];
-      for (const s of flat) {
-        const sources = getOIBMatchSources(s, defsMap.get(s.definitionId), q);
-        if (sources.length > 0) matching.push({ flat: s, matchSources: sources });
-      }
-      if (matching.length > 0) {
-        const parsed = parsePolicy(policy);
-        hits.push({
-          policy,
-          parsedCategory: parsed.category,
-          parsedFolder: policy.oibFolder,
-          matchingSettings: matching,
-        });
+  const hasQuery = deferredQuery.trim() !== '';
+  const searchIndex = useMemo(() => {
+    if (!hasQuery) return null;
+    const text = new Map<string, string>();
+    for (const { flats } of policies) {
+      for (const { definitionId: id } of flats) {
+        if (!text.has(id)) text.set(id, searchText(id, defsMap.get(id)));
       }
     }
-    return hits;
-  }, [oibData, defsMap, deferredQuery, selectedFolder, selectedNode, categoryPolicies]);
+    return text;
+  }, [hasQuery, policies, defsMap]);
 
-  // ── Export ── (reflects what's on screen: search hits → matching settings only;
-  // a selected category → its policies; otherwise everything in the platform filter)
-  const exportEntries = useMemo((): BrowseExportEntry[] => {
-    if (!oibData) return [];
-    if (searchHits) {
-      return searchHits.map((h) => ({
-        policy: h.policy,
-        flats: h.matchingSettings.map((m) => m.flat),
-      }));
+  const searchHits = useMemo(() => {
+    if (!searchIndex) return null;
+    // Every word of at least one comma-separated term must match.
+    const terms = deferredQuery.toLowerCase().split(',').map((term) => term.trim().split(/\s+/).filter(Boolean));
+    const matched = new Set<string>();
+    for (const [id, text] of searchIndex) {
+      if (terms.some((words) => words.length && words.every((word) => text.includes(word)))) matched.add(id);
     }
-    if (selectedNode) {
-      return categoryPolicies.map((p) => ({ policy: p, flats: flattenOIBSettings(p.settings) }));
-    }
-    const policies = selectedFolder
-      ? oibData.policies.filter((p) => p.oibFolder === selectedFolder)
-      : oibData.policies;
-    return policies.map((p) => ({ policy: p, flats: flattenOIBSettings(p.settings) }));
-  }, [oibData, searchHits, selectedNode, categoryPolicies, selectedFolder]);
+    return policies.flatMap(({ policy, flats }) => {
+      const matches = flats.filter((flat) => matched.has(flat.definitionId));
+      return matches.length ? [{ policy, flats: matches }] : [];
+    });
+  }, [searchIndex, deferredQuery, policies]);
 
+  const exportEntries = searchHits ?? policies;
+  const exportDisabled = !oibData || isSearchPending || exportEntries.length === 0;
   const downloadExport = useCallback(
     (format: 'csv' | 'html') => {
-      if (exportEntries.length === 0) return;
+      if (exportDisabled) return;
       const scope = [
         selectedNode ? `${selectedNode.folder} ${selectedNode.category}` : (selectedFolder ?? 'all'),
         searchHits ? `search ${deferredQuery}` : '',
@@ -408,7 +365,7 @@ export default function OIBBrowser() {
           : generateOIBBrowseHtml(exportEntries, defsMap, title);
       downloadTextFile(`oib-baseline-${scope.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.${format}`, content, format);
     },
-    [exportEntries, defsMap, selectedNode, selectedFolder, searchHits, deferredQuery],
+    [exportDisabled, exportEntries, defsMap, selectedNode, selectedFolder, searchHits, deferredQuery],
   );
 
   // ── Handlers ──
@@ -443,8 +400,7 @@ export default function OIBBrowser() {
     { folder: 'WINDOWS365', label: FOLDER_LABELS.WINDOWS365, Icon: WindowsIcon },
   ];
 
-  const hasSearchResults = searchHits !== null;
-  const totalSearchMatches = searchHits?.reduce((n, h) => n + h.matchingSettings.length, 0) ?? 0;
+  const totalSearchMatches = searchHits?.reduce((n, h) => n + h.flats.length, 0) ?? 0;
 
   return (
     <div className="flex flex-col h-[calc(100dvh-56px)] md:h-[calc(100dvh-96px)]">
@@ -522,7 +478,7 @@ export default function OIBBrowser() {
           {/* Export — click dropdown (native <details>), mirrors the changelog screen */}
           <ExportMenu
             className="relative group/export ml-auto"
-            disabled={isLoading || exportEntries.length === 0}
+            disabled={exportDisabled}
             onExport={downloadExport}
           />
         </div>
@@ -550,33 +506,39 @@ export default function OIBBrowser() {
       >
         {/* ── Settings panel ── */}
         <div ref={mainScrollRef} className="flex-1 overflow-y-auto fluent-scroll bg-white dark:bg-[#1c1c1e]">
-          {hasSearchResults ? (
-            searchHits!.length === 0 ? (
+          {isLoading ? (
+            <PanelLoading />
+          ) : loadError ? (
+            <LoadError
+              title="Failed to load OIB data"
+              error={loadError}
+              onRetry={() => {
+                setLoadError(null);
+                setLoadAttempt((n) => n + 1);
+              }}
+            />
+          ) : searchHits ? (
+            searchHits.length === 0 ? (
               <NoResults query={deferredQuery} />
             ) : (
               // key: search and category views must not share PolicySection state (collapsed/open groups)
               <div key="search">
                 <div className="flex items-center justify-between px-4 py-3 border-b border-fluent-border bg-white dark:bg-[#1c1c1e] sticky top-0 z-10">
                   <div className="text-fluent-base font-semibold text-fluent-blue">
-                    {totalSearchMatches.toLocaleString()} matching {totalSearchMatches === 1 ? 'setting' : 'settings'} across {searchHits!.length} {searchHits!.length === 1 ? 'policy' : 'policies'}
+                    {totalSearchMatches.toLocaleString()} matching {totalSearchMatches === 1 ? 'setting' : 'settings'} across {searchHits.length} {searchHits.length === 1 ? 'policy' : 'policies'}
                   </div>
                 </div>
-                {searchHits!.map((hit) => {
-                  const highlightMap = new Map<string, MatchSource[]>(
-                    hit.matchingSettings.map((s) => [s.flat.definitionId, s.matchSources])
-                  );
-                  const breadcrumb = `${FOLDER_LABELS[hit.parsedFolder] ?? hit.parsedFolder} \u203a ${hit.parsedCategory}`;
-                  return (
+                <ResultPages results={searchHits} total={totalSearchMatches} scrollRef={mainScrollRef}>
+                  {(page) => pageGroups(searchHits, (hit) => hit.flats.length, page).map((slice) => (
                     <PolicySection
-                      key={hit.policy.name}
-                      policy={hit.policy}
+                      key={slice.group.policy.name}
+                      {...slice.group}
                       defsMap={defsMap}
-                      highlightSettings={highlightMap}
                       highlightQuery={deferredQuery}
-                      breadcrumb={breadcrumb}
+                      page={slice}
                     />
-                  );
-                })}
+                  ))}
+                </ResultPages>
               </div>
             )
           ) : selectedNode ? (
@@ -589,27 +551,18 @@ export default function OIBBrowser() {
                   {selectedNode.category}
                 </span>
                 <span className="text-fluent-sm text-fluent-text-secondary">
-                  ({categoryPolicies.length} {categoryPolicies.length === 1 ? 'policy' : 'policies'})
+                  ({policies.length} {policies.length === 1 ? 'policy' : 'policies'})
                 </span>
               </div>
-              {categoryPolicies.map((policy) => (
+              {policies.map((entry) => (
                 <PolicySection
-                  key={policy.name}
-                  policy={policy}
+                  key={entry.policy.name}
+                  {...entry}
                   defsMap={defsMap}
                   defaultCollapsed
                 />
               ))}
             </div>
-          ) : isLoading ? (
-            <PanelLoading />
-          ) : loadError ? (
-            <LoadError
-              title="Failed to load OIB data"
-              error={loadError}
-              command="npm run fetch-oib"
-              output="data file"
-            />
           ) : (
             <EmptyState title="Select a category to view policies" />
           )}

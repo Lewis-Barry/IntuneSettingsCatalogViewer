@@ -76,7 +76,8 @@ Static Next.js 16 (App Router and Pages Router for setting details) + TypeScript
 | `src/lib/slug.ts` | URL slug generation |
 | `src/lib/settings-grouping.ts` | `groupSettings` + `getCspPath` — the **only** place a CSP path is built (most `offsetUri`s start with `/`, so never join `baseUri`/`offsetUri` by hand) |
 | `src/lib/group-by.ts` | `groupBy` — use instead of `Map.groupBy` in browser code (needs Safari 17.4 / Chrome 117) |
-| `src/lib/useShards.ts` | Lazy per-version JSON loader (`shards`, `ensure`, `hasFailed`) shared by `BaselineBrowser` and both version-compare pages |
+| `src/lib/useShards.ts` | Lazy per-version JSON loader for both version-compare pages |
+| `src/lib/useResultShards.ts` + `src/components/ResultPages.tsx` | Batched, retryable MS browse and changelog loading; paged changelog and MS/OIB search results, with full filtered exports |
 
 ### MCP server (`mcp/`)
 
@@ -97,7 +98,7 @@ Reuses `src/lib` read-only (types, `baseline-diff`, `oib-diff`, `compliance-type
 
 ### Performance
 
-- Web Worker search (Flexsearch off main thread)
+- Web Worker search (Flexsearch off main thread) uses `public/search-index-v2.json`, not the committed Graph feed. `catalog-wire.ts` restores the original search and SKU order after compression-friendly sorting.
 - Virtual scrolling for large lists
 - Per-category JSON shards (lazy-loaded, not the full 62MB)
 - Platform / deprecated filters prune the category tree from `public/filter-counts.json` (~60KB, per-category `[visible, total]` counts keyed by `platform|deprecated`, built by `build-search-index.ts`) — the browser never downloads `settings-browse.json` (28MB); that file is only a build input
@@ -125,7 +126,8 @@ npm run check-usage-filter   # Self-check for the configuration/compliance catal
 npm run fetch-compliance-templates  # Rebuild the classic compliance catalog (no credentials needed)
 npm run check-compliance     # Self-check for the classic compliance catalog (parsing, enum values, no tenant data)
 npm run check-selection      # Check the PR test-selection rules
-npm run check-browser        # Smoke tests against out/; requires Python 3 and npx playwright install chromium
+npm run check-browser        # Smoke tests against out/; requires npx playwright install chromium
+npm run benchmark            # Chromium lab against the gzip static export; selected PRs, not push builds
 cd mcp && npm install && npm run check   # MCP server self-check (reads live data from GitHub raw)
 npm run check-mcp-coverage   # Every site page has an MCP tool or a stated reason it has none
 npm run scan-community-packs # Writes a new minor pack version for deprecated settings with a safe replacement and reports the rest; --report-only writes nothing

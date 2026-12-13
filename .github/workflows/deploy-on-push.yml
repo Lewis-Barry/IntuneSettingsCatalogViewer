@@ -23,20 +23,24 @@ on:
       - 'public/oib-data.json'
 
 permissions:
+  contents: read
   pages: write
   id-token: write
 
-concurrency:
-  group: 'pages'
-  cancel-in-progress: false
-
 jobs:
-  deploy:
+  build:
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      # A manual rerun retains the original push event and SHA. Only first
+      # attempts of new pushes should be able to cancel one another.
+      group: pages-build-${{ github.event_name == 'push' && github.run_attempt == '1' && 'push' || github.run_id }}
+      cancel-in-progress: true
     runs-on: ubuntu-latest
     environment:
       name: github-pages
     outputs:
       artifact_name: github-pages-${{ github.run_attempt }}
+      marker: ${{ steps.prepare.outputs.marker }}
 
     steps:
       - name: Checkout
@@ -64,32 +68,43 @@ jobs:
       - name: Build search index
         run: npx tsx scripts/build-search-index.ts
 
-      # Offline self-checks — a broken diff engine, exporter or filter must not deploy.
-      - name: Self-checks
-        run: |
-          npm run check-oib-diff
-          npm run check-baseline-diff
-          npm run check-custom-baseline
-          npm run check-changelog-export
-          npm run check-changelog-summary
-          npm run check-data-pipeline
-          npm run check-usage-filter
-          npm run check-compliance
-          npm run check-windows-compatibility
-          npm run check-browser-data
-          npm run check-search-worker
-          npm run check-search-performance
+      - name: Generate changelog and pack assets
+        run: npm run generate-changelog-settings && npm run build-policy-pack-downloads
 
-      - name: Generate per-setting changelog JSON
-        run: npx tsx scripts/generate-changelog-settings.ts
-
-      - name: Build site
+      # Both tasks now read the same immutable inputs. Wait for both, even on failure.
+      - name: Build site and run offline self-checks
+        shell: bash
         env:
           NEXT_PUBLIC_COMMUNITY_API: ${{ vars.NEXT_PUBLIC_COMMUNITY_API }}
-        run: npm run build
+        run: |
+          (
+            set -e
+            npm run check-oib-diff
+            npm run check-baseline-diff
+            npm run check-custom-baseline
+            npm run check-changelog-export
+            npm run check-changelog-summary
+            npm run check-data-pipeline
+            npm run check-usage-filter
+            npm run check-compliance
+            npm run check-windows-compatibility
+            npm run check-browser-data
+            npm run check-search-worker
+            npm run check-search-performance
+            echo "Self-checks passed in ${SECONDS}s"
+          ) &
+          checks=$!
+          status=0
+          npm --ignore-scripts run build || status=$?
+          wait "$checks" || status=$?
+          exit "$status"
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
+
+      - name: Prepare Pages export
+        id: prepare
+        run: node scripts/pages.mjs prepare "$(git rev-parse HEAD)"
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
@@ -98,14 +113,8 @@ jobs:
           path: ./out
 
   publish:
-    needs: deploy
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v4
-        with:
-          artifact_name: ${{ needs.deploy.outputs.artifact_name }}
+    needs: build
+    uses: ./.github/workflows/publish-pages.yml
+    with:
+      artifact_name: ${{ needs.build.outputs.artifact_name }}
+      marker: ${{ needs.build.outputs.marker }}

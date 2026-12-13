@@ -23,7 +23,7 @@ test('setting pages render details and metadata without JavaScript', async ({ br
 test('catalogue and child links navigate to setting pages without missing payloads', async ({ page }) => {
   const missingSettingRequests: string[] = [];
   page.on('response', (response) => {
-    if (response.status() === 404 && new URL(response.url()).pathname.startsWith('/setting/')) {
+    if (response.status() === 404 && /^\/(setting|_next\/data)\//.test(new URL(response.url()).pathname)) {
       missingSettingRequests.push(response.url());
     }
   });

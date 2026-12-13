@@ -2,7 +2,7 @@
  * build-search-index.ts
  *
  * Reads data/settings.json and data/categories.json, builds:
- * 1. A Flexsearch-compatible search index exported to public/search-index.json
+ * 1. The public Graph search document list and a compact, browse-aligned worker index
  * 2. A category tree structure saved to data/category-tree.json
  *
  * The search index is a simple JSON array of searchable documents that
@@ -17,6 +17,8 @@ import * as path from 'path';
 import { createHash } from 'node:crypto';
 import { hasUsage, getSettingScope, type SettingDefinition, type SettingCategory, type CategoryTreeNode, type SearchIndexEntry } from '../src/lib/types';
 import { getAsrRuleInfo } from '../src/lib/asr-rules';
+import { packByPath, packSearchIndex } from '../src/lib/catalog-wire';
+import { displayDefinition } from '../src/lib/setting-display';
 import { getCspPath } from '../src/lib/settings-grouping';
 import { collectSettingIds } from '../src/lib/policy-pack-combine';
 
@@ -203,35 +205,17 @@ function windowsSkus(s: SettingDefinition): string[] {
  * Slim setting shape used by the SKU report payloads. Includes both root and child settings so the
  * groupSettings rendering logic can nest them correctly at runtime.
  */
-function slimSkuReportSetting(s: SettingDefinition, mergeMap: Record<string, string>) {
-  // Apply category merge map
-  const effectiveCatId = mergeMap[s.categoryId] || s.categoryId;
-  const slim: Record<string, unknown> = {
-    '@odata.type': s['@odata.type'],
-    id: s.id,
-    name: s.name,
-    displayName: s.displayName,
-    description: s.description || undefined,
+function slimSkuReportSetting(s: SettingDefinition, mergeMap: Record<string, string>): SettingDefinition {
+  return {
+    ...displayDefinition(s),
+    categoryId: mergeMap[s.categoryId] || s.categoryId,
     helpText: s.helpText || undefined,
-    categoryId: effectiveCatId,
-    baseUri: s.baseUri || undefined,
-    offsetUri: s.offsetUri || undefined,
     rootDefinitionId: s.rootDefinitionId || undefined,
     uxBehavior: s.uxBehavior || undefined,
-    settingUsage: s.settingUsage || undefined,
-    infoUrls: s.infoUrls?.length ? s.infoUrls : undefined,
+    settingUsage: usageOrDefault(s.settingUsage),
     keywords: s.keywords?.length ? s.keywords : undefined,
-    applicability: s.applicability || undefined,
-    dependedOnBy: s.dependedOnBy || undefined,
-    dependentOn: s.dependentOn || undefined,
-    defaultOptionId: s.defaultOptionId || undefined,
-    defaultValue: s.defaultValue !== undefined ? s.defaultValue : undefined,
-    valueDefinition: s.valueDefinition || undefined,
-    options: s.options || undefined,
-    childIds: s.childIds || undefined,
+    dependedOnBy: s.dependedOnBy?.length ? s.dependedOnBy : undefined,
   };
-  // Strip undefined values to shrink JSON
-  return JSON.parse(JSON.stringify(slim));
 }
 
 function buildDefinitionSubsets(settings: SettingDefinition[]) {
@@ -323,16 +307,45 @@ function buildFilterCounts(settings: SettingDefinition[]) {
   fs.writeFileSync(path.join(PUBLIC_DIR, 'filter-counts.json'), JSON.stringify(counts), 'utf-8');
 }
 
-function buildSearchManifest() {
-  const json = fs.readFileSync(SEARCH_INDEX_FILE);
+function buildSearchManifest(entries: SearchIndexEntry[], browse: SettingDefinition[]) {
+  // Keep the committed public feed's original Graph IDs for existing consumers.
+  const definitions = new Map(browse.map((setting) => [setting.id, setting]));
+  const json = JSON.stringify(packSearchIndex(entries.map((entry) => {
+    const setting = definitions.get(entry.id);
+    if (!setting?.categoryId) throw new Error(`No browse category for ${entry.id}`);
+    return {
+      ...entry, categoryId: setting.categoryId,
+      rootDefinitionId: setting.rootDefinitionId === entry.id ? undefined : setting.rootDefinitionId,
+      technologies: setting.applicability?.technologies,
+    };
+  })));
+  fs.writeFileSync(path.join(PUBLIC_DIR, 'search-index-v2.json'), json);
   const libraryVersion: string = JSON.parse(fs.readFileSync(require.resolve('flexsearch/package.json'), 'utf-8')).version;
   const version = `${libraryVersion}-${createHash('sha256').update(json).digest('hex').slice(0, 16)}`;
-  const documentCount = JSON.parse(json.toString('utf-8')).length;
+  const documentCount = entries.length;
   fs.writeFileSync(path.join(DATA_DIR, 'search-index-manifest.json'), JSON.stringify({ version, documentCount }), 'utf-8');
 }
 
+function buildBrowserVersions() {
+  const versions: Record<string, string> = {};
+  const files = ['filter-counts.json', 'pro-exclusive.json', 'avd-multisession.json', 'windows-server.json', 'oib-data.json'];
+  for (const dir of ['baselines', 'oib-versions']) {
+    const folder = path.join(PUBLIC_DIR, dir);
+    if (fs.existsSync(folder)) {
+      for (const file of fs.readdirSync(folder)) if (file.endsWith('.json')) files.push(`${dir}/${file}`);
+    }
+  }
+  for (const file of files) {
+    const source = path.join(PUBLIC_DIR, file);
+    if (fs.existsSync(source)) versions[file] = createHash('sha256').update(fs.readFileSync(source)).digest('hex').slice(0, 16);
+  }
+  // One version for the detail set instead of shipping thousands of slug hashes.
+  versions['changelog-settings'] = createHash('sha256').update(fs.readFileSync(SETTINGS_FILE)).digest('hex').slice(0, 16);
+  fs.writeFileSync(path.join(DATA_DIR, 'browser-versions.json'), JSON.stringify(versions));
+}
+
 function generatedOutputsAreFresh(): boolean {
-  const inputs = [SETTINGS_FILE, CATEGORIES_FILE];
+  const inputs = [SETTINGS_FILE, CATEGORIES_FILE, __filename, require.resolve('../src/lib/setting-display'), require.resolve('../src/lib/catalog-wire')];
   const outputs = [
     SEARCH_INDEX_FILE,
     CATEGORY_TREE_FILE,
@@ -356,7 +369,8 @@ function main() {
     buildDefinitionSubsets(settings);
     buildFilterCounts(settings);
     buildCategoryBundles(settings, tree);
-    buildSearchManifest();
+    buildSearchManifest(JSON.parse(fs.readFileSync(SEARCH_INDEX_FILE, 'utf-8')), settings);
+    buildBrowserVersions();
     return;
   }
   console.log('Search Index & Category Tree Builder');
@@ -444,7 +458,6 @@ function main() {
   }
 
   fs.writeFileSync(SEARCH_INDEX_FILE, JSON.stringify(searchEntries), 'utf-8');
-  buildSearchManifest();
   const sizeMB = (fs.statSync(SEARCH_INDEX_FILE).size / 1024 / 1024).toFixed(2);
   console.log(`Search index: ${searchEntries.length} entries (${sizeMB} MB) → ${SEARCH_INDEX_FILE}`);
 
@@ -514,6 +527,7 @@ function main() {
     return JSON.parse(JSON.stringify(slim));
   });
   fs.writeFileSync(BROWSE_FILE, JSON.stringify(browseSettings), 'utf-8');
+  buildSearchManifest(searchEntries, browseSettings);
   const browseSizeMB = (fs.statSync(BROWSE_FILE).size / 1024 / 1024).toFixed(2);
   console.log(`Browse data: ${browseSettings.length} settings (${browseSizeMB} MB) → ${BROWSE_FILE}`);
   buildDefinitionSubsets(browseSettings);
@@ -547,7 +561,7 @@ function main() {
     })
     .map((s) => slimSkuReportSetting(s, mergeMap));
 
-  fs.writeFileSync(PRO_EXCLUSIVE_FILE, JSON.stringify({ settings: proExclusiveSettings }), 'utf-8');
+  fs.writeFileSync(PRO_EXCLUSIVE_FILE, JSON.stringify(packByPath(proExclusiveSettings)), 'utf-8');
   const proSizeMB = (fs.statSync(PRO_EXCLUSIVE_FILE).size / 1024 / 1024).toFixed(2);
   console.log(`Pro-exclusive: ${proExclusiveSettings.length} settings (${proSizeMB} MB) → ${PRO_EXCLUSIVE_FILE}`);
 
@@ -561,15 +575,16 @@ function main() {
     .filter((s) => windowsSkus(s).includes('windowsMultiSession'))
     .map((s) => slimSkuReportSetting(s, mergeMap));
 
-  fs.writeFileSync(AVD_MULTISESSION_FILE, JSON.stringify({ settings: avdMultiSessionSettings }), 'utf-8');
+  fs.writeFileSync(AVD_MULTISESSION_FILE, JSON.stringify(packByPath(avdMultiSessionSettings)), 'utf-8');
   const avdSizeMB = (fs.statSync(AVD_MULTISESSION_FILE).size / 1024 / 1024).toFixed(2);
   console.log(`AVD multi-session: ${avdMultiSessionSettings.length} settings (${avdSizeMB} MB) → ${AVD_MULTISESSION_FILE}`);
 
   const serverSettings = settings
     .filter((s) => s.applicability?.windowsSkus?.includes('windowsServer'))
     .map((s) => slimSkuReportSetting(s, mergeMap));
-  fs.writeFileSync(path.join(PUBLIC_DIR, 'windows-server.json'), JSON.stringify({ settings: serverSettings }), 'utf-8');
+  fs.writeFileSync(path.join(PUBLIC_DIR, 'windows-server.json'), JSON.stringify(packByPath(serverSettings)), 'utf-8');
   console.log(`Windows Server: ${serverSettings.length} settings`);
+  buildBrowserVersions();
 
   console.log('\nDone!');
 }

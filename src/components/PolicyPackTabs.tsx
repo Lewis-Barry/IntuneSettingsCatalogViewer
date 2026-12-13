@@ -12,6 +12,7 @@ export default function PolicyPackTabs({ active }: { active: (typeof tabs)[numbe
         <Link
           key={tab.id}
           href={tab.href}
+          prefetch={false}
           aria-current={tab.id === active ? 'page' : undefined}
           className={`-mb-px inline-flex min-h-10 items-center border-b-2 px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-fluent-blue ${tab.id === active ? 'border-fluent-blue text-fluent-text' : 'border-transparent text-fluent-text-secondary hover:text-fluent-text'}`}
         >

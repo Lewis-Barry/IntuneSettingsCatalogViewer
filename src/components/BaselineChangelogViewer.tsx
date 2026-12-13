@@ -1,11 +1,10 @@
 'use client';
 
 import { groupBy } from '@/lib/group-by';
-import { loadSettingDefinitions } from '@/lib/browser-data';
+import { browserDataUrl, loadSettingDefinitions } from '@/lib/browser-data';
 import { useShards } from '@/lib/useShards';
 import { useEffect, useMemo, useState } from 'react';
 import { selectClass } from '@/lib/pill';
-import { basePath } from '@/lib/basePath';
 import SettingRow from './SettingRow';
 import { downloadTextFile, SETTING_KIND } from './ExportMenu';
 import VersionDiffView, { useDiffView, LoadStatus, ChangeBadge, CategorySection, ChangeCard } from './VersionDiffView';
@@ -48,7 +47,7 @@ export default function BaselineChangelogViewer() {
 
   // Load index + setting definitions.
   useEffect(() => {
-    fetch(`${basePath}/baselines/index.json`)
+    fetch(browserDataUrl('baselines/index.json'))
       .then((r) => {
         if (!r.ok) throw new Error(`index.json: ${r.status}`);
         return r.json() as Promise<BaselineIndex>;

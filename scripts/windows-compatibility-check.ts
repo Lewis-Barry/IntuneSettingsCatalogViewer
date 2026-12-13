@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { matchesWindowsCompatibility, type WindowsCompatibility } from '../src/lib/sku-labels';
+import { restoreOrder } from '../src/lib/catalog-wire';
 import type { SettingDefinition } from '../src/lib/types';
 
 const settings: SettingDefinition[] = JSON.parse(readFileSync(new URL('../data/settings.json', import.meta.url), 'utf8'));
@@ -11,9 +12,9 @@ const reports: [WindowsCompatibility, string][] = [
 ];
 
 for (const [filter, file] of reports) {
-  const report: { settings: SettingDefinition[] } = JSON.parse(readFileSync(new URL(`../public/${file}.json`, import.meta.url), 'utf8'));
+  const report: { settings: SettingDefinition[]; order: number[] } = JSON.parse(readFileSync(new URL(`../public/${file}.json`, import.meta.url), 'utf8'));
   const matches = settings.filter((setting) => matchesWindowsCompatibility(setting.applicability?.windowsSkus, filter));
-  assert.deepEqual(matches.map((setting) => setting.id).sort(), report.settings.map((setting) => setting.id).sort());
+  assert.deepEqual(restoreOrder(report.settings, report.order).map((setting) => setting.id), matches.map((setting) => setting.id));
   assert.ok(matches.every((setting) => setting.applicability?.platform?.split(',').includes('windows10')));
   console.log(`${filter}: ${matches.length} definitions match the existing report`);
 }

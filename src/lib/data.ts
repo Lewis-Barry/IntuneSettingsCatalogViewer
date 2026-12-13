@@ -9,6 +9,8 @@ import * as path from 'path';
 import type { SettingDefinition, SettingCategory, CategoryTreeNode, BrowseTreeNode, ChangelogDay, ChangelogEntry, ChangelogSettingSummary, ChangelogSummary } from './types';
 import type { ComplianceTemplate, ComplianceTemplatesFile } from './compliance-types';
 import { settingSlug } from './slug';
+import { dedupeSettingRefs } from './changelog-feed';
+import { packByPath } from './catalog-wire';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
 
@@ -80,24 +82,26 @@ export function loadCatalogStats(): { totalSettings: number } {
   return readJSON<{ totalSettings: number }>('catalog-stats.json') || { totalSettings: 0 };
 }
 
-/** Props for SettingsCatalogBrowser: slim tree + category maps (~1 MB), settings load client-side. */
-export function loadBrowseProps() {
+export function loadCatalogProps() {
   const slim = ({ id, displayName, settingCount, children }: CategoryTreeNode): BrowseTreeNode => ({
     id, displayName, settingCount, children: children.map(slim),
   });
+  return {
+    categoryTree: loadCategoryTree().map(slim),
+    totalSettings: loadCatalogStats().totalSettings,
+    lastUpdated: getLastUpdated(),
+  };
+}
+
+/** The editor also resolves raw Graph categories, including merged-away IDs. */
+export function loadBrowseProps() {
   const categoryMap: Record<string, string> = {};
   const categoryParentMap: Record<string, string> = {};
   for (const c of loadCategories()) {
     categoryMap[c.id] = c.displayName;
     categoryParentMap[c.id] = c.parentCategoryId;
   }
-  return {
-    categoryTree: loadCategoryTree().map(slim),
-    categoryMap,
-    categoryParentMap,
-    totalSettings: loadCatalogStats().totalSettings,
-    lastUpdated: getLastUpdated(),
-  };
+  return { ...loadCatalogProps(), categoryMap, categoryParentMap };
 }
 
 export type BrowseProps = ReturnType<typeof loadBrowseProps>;
@@ -146,7 +150,16 @@ export function loadChangelogDays(): ChangelogDay[] {
       (entry.categoriesAdded?.length ?? 0) > 0 ||
       (entry.categoriesRemoved?.length ?? 0) > 0 ||
       (entry.categoriesChanged?.length ?? 0) > 0)
-    .map((entry) => {
+    .map((raw) => {
+      // Preserve the snapshot, but ship only the references the feed and exports use.
+      const entry = {
+        ...raw,
+        added: dedupeSettingRefs(raw.added, settingsById),
+        removed: dedupeSettingRefs(raw.removed, settingsById),
+        changed: dedupeSettingRefs(raw.changed
+          .map((change) => ({ ...change, fields: change.fields.filter((field) => field.field !== 'version') }))
+          .filter((change) => change.fields.length), settingsById),
+      };
       const ids = new Set<string>();
       // Removed refs too: one that was re-added later still resolves its root.
       for (const ref of [...entry.added, ...entry.changed, ...entry.removed]) {
@@ -177,6 +190,7 @@ export function loadChangelogDays(): ChangelogDay[] {
           offsetUri: setting.offsetUri,
         });
       }
-      return { entry, settings };
+      // Summaries are indexed by ID; only the entry's changes need their original order.
+      return { entry, settings: packByPath(settings).settings };
     });
 }

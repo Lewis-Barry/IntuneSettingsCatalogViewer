@@ -28,7 +28,7 @@ import {
   type DefinitionLookup,
   type SubmissionInput,
 } from '../src/lib/community-pack';
-import { isEndpointSecuritySetting, isWrapperGroup, relabelWrapper } from '../src/lib/community-catalog';
+import { editorDefinition, isEndpointSecuritySetting, isWrapperGroup, relabelWrapper } from '../src/lib/community-catalog';
 import { buildCommunityIndex, loadCommunityPacks } from '../src/lib/community-data';
 import { effectiveId, emptyDraft, parseDraft } from '../src/lib/community-draft';
 import { loadSettings } from '../src/lib/data';
@@ -106,6 +106,12 @@ check('wrapper groups are relabelled, repeatable ones are not', () => {
   assert.deepEqual(relabelWrapper(wrapper, 'Config Refresh'), { id: 'x', displayName: 'Config Refresh', description: undefined, helpText: undefined });
   assert.equal(relabelWrapper(wrapper), wrapper);
   assert.equal(relabelWrapper({ displayName: 'Top Level Setting Group Collection' } as never).displayName, 'Settings group');
+  const dock = definitions.get(MAC_ID)!;
+  const root = editorDefinition(dock, 'Dock');
+  assert.equal(root.displayName, 'Dock');
+  assert.equal(root.description, undefined);
+  assert.deepEqual(root.childIds, dock.childIds);
+  assert.equal(editorDefinition({ ...dock, displayName: 'com.apple.dock' }).displayName, 'com.apple.dock', 'Nested payload groups retain their name');
 });
 check('valid submission parses', () => assert.ok(SubmissionSchema.safeParse(submission()).success));
 check('Windows update display preserves nested settings and readable values', () => {

@@ -2,22 +2,19 @@ import { detectMatchSources, type MatchSource, type SettingDefinition } from './
 import { getCspPath } from './settings-grouping';
 import { getAsrRuleInfo } from './asr-rules';
 
-const normalizedFields = new WeakMap<SettingDefinition, string[]>();
+const normalizedFields = new WeakMap<SettingDefinition, string>();
 
-export function matchesCompatibilitySearch(setting: SettingDefinition, terms: readonly string[]): boolean {
-  if (terms.length === 0) return false;
-  let fields = normalizedFields.get(setting);
-  if (!fields) {
-    fields = [setting.displayName, setting.name, setting.description, setting.helpText, getCspPath(setting), ...(setting.keywords || [])]
-      .map((field) => field?.toLowerCase() || '');
-    normalizedFields.set(setting, fields);
-  }
-  // Every word of some comma-separated term must appear somewhere in the setting.
-  const hay = fields.join(' ');
-  return terms.some((term) => {
-    const words = term.split(/\s+/).filter(Boolean);
-    return words.length > 0 && words.every((w) => hay.includes(w));
-  });
+export function compatibilityMatcher(query: string) {
+  const terms = query.toLowerCase().split(',').map((term) => term.split(/\s+/).filter(Boolean)).filter((words) => words.length);
+  return (setting: SettingDefinition) => {
+    let hay = normalizedFields.get(setting);
+    if (hay === undefined) {
+      hay = [setting.displayName, setting.name, setting.description, setting.helpText, getCspPath(setting), ...(setting.keywords || [])]
+        .join(' ').toLowerCase();
+      normalizedFields.set(setting, hay);
+    }
+    return terms.some((words) => words.every((word) => hay.includes(word)));
+  };
 }
 
 export function createMatchSourceMatcher(query?: string) {

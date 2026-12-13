@@ -17,6 +17,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { z } from 'zod';
 import type {
   BaselineIndex,
   BaselineFamily,
@@ -25,10 +26,6 @@ import type {
 } from '../src/lib/baseline-types';
 
 import { getAccessToken, fetchAllPages } from './graph';
-
-const SETTINGS_FILE = path.resolve(__dirname, '..', 'data', 'settings.json');
-const CATEGORIES_FILE = path.resolve(__dirname, '..', 'data', 'categories.json');
-const OUT_DIR = path.resolve(__dirname, '..', 'public', 'baselines');
 
 // ─── Local catalog (name + option resolution) ───
 
@@ -42,15 +39,15 @@ interface CatalogDef {
   options?: Array<{ itemId: string; displayName: string }>;
 }
 
-function loadCatalog(): Map<string, CatalogDef> {
-  const defs = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf-8')) as Array<Raw>;
+function loadCatalog(root: string): Map<string, CatalogDef> {
+  const defs = JSON.parse(fs.readFileSync(path.join(root, 'data/settings.json'), 'utf-8')) as Array<Raw>;
   const map = new Map<string, CatalogDef>();
   for (const d of defs) map.set(d.id as string, d as unknown as CatalogDef);
   return map;
 }
 
-function loadCategoryNames(): Map<string, string> {
-  const cats = JSON.parse(fs.readFileSync(CATEGORIES_FILE, 'utf-8')) as Array<Raw>;
+function loadCategoryNames(root: string): Map<string, string> {
+  const cats = JSON.parse(fs.readFileSync(path.join(root, 'data/categories.json'), 'utf-8')) as Array<Raw>;
   const map = new Map<string, string>();
   for (const c of cats) map.set(c.id as string, (c.displayName as string) ?? '');
   return map;
@@ -181,34 +178,42 @@ function normalizeSettingTemplates(
 
 // ─── Main ───
 
-export interface RawTemplate {
-  id: string;
-  baseId: string;
-  displayName: string;
-  displayVersion: string;
-  lifecycleState: string;
-  settingTemplateCount: number;
-  platforms: string;
-  technologies: string;
-}
+const templateSchema = z.object({
+  id: z.string().regex(/^[a-z0-9_-]+$/i),
+  baseId: z.string().min(1),
+  displayName: z.string().min(1),
+  displayVersion: z.string().min(1),
+  lifecycleState: z.string().min(1),
+  settingTemplateCount: z.number().int().nonnegative(),
+  platforms: z.string().min(1),
+  technologies: z.string().min(1),
+});
+export type RawTemplate = z.infer<typeof templateSchema>;
 
 /** Normalize + write index/shards. Exported so pre-fetched raw pages can be
  *  replayed offline (itemsFor supplies each version's raw settingTemplates). */
 export async function buildFromRaw(
-  templates: RawTemplate[],
-  itemsFor: (t: RawTemplate) => Promise<Raw[]>
+  raw: Raw[],
+  itemsFor: (t: RawTemplate) => Promise<Raw[]> | Raw[],
+  root = path.resolve(__dirname, '..')
 ): Promise<void> {
   // STIG audit-only templates (technologies=extensibility) are excluded:
   // they aren't shown in the Intune portal, and their settings don't resolve
   // against the settings catalog.
-  templates = templates.filter((t) => t.technologies !== 'extensibility');
+  const templates = z.array(templateSchema).min(1, 'No supported baseline templates.').parse(
+    raw.filter((t) => t.technologies !== 'extensibility')
+  );
+  if (new Set(templates.map((t) => t.id)).size !== templates.length) {
+    throw new Error('Duplicate baseline template ID.');
+  }
 
   console.log('Loading local settings catalog for name resolution...');
-  const catalog = loadCatalog();
-  const categoryNames = loadCategoryNames();
+  const catalog = loadCatalog(root);
+  const categoryNames = loadCategoryNames(root);
   console.log(`  ${catalog.size} definitions, ${categoryNames.size} categories loaded.`);
 
-  fs.mkdirSync(OUT_DIR, { recursive: true });
+  const outDir = path.join(root, 'public/baselines');
+  fs.mkdirSync(outDir, { recursive: true });
 
   const byBase = Map.groupBy(templates, (t) => t.baseId);
 
@@ -240,7 +245,11 @@ export async function buildFromRaw(
     for (const t of versions) {
       process.stdout.write(`   ${t.displayVersion} (${t.lifecycleState}) ... `);
       const items = await itemsFor(t);
+      if (items.length < t.settingTemplateCount) {
+        throw new Error(`Received ${items.length} of ${t.settingTemplateCount} settings for template ${t.id}.`);
+      }
       const settings = normalizeSettingTemplates(items, catalog, categoryNames);
+      if (!settings.length) throw new Error(`No usable settings for template ${t.id}.`);
       console.log(`${settings.length} settings`);
 
       const shard: BaselineShard = {
@@ -251,7 +260,7 @@ export async function buildFromRaw(
         lifecycleState: t.lifecycleState,
         settings,
       };
-      writeIfChanged(path.join(OUT_DIR, `${t.id}.json`), JSON.stringify(shard));
+      writeIfChanged(path.join(outDir, `${t.id}.json`), JSON.stringify(shard));
       metas.push({
         id: t.id,
         displayVersion: t.displayVersion,
@@ -270,7 +279,7 @@ export async function buildFromRaw(
   }
 
   families.sort((a, b) => a.displayName.localeCompare(b.displayName));
-  const indexFile = path.join(OUT_DIR, 'index.json');
+  const indexFile = path.join(outDir, 'index.json');
   const index: BaselineIndex = { generatedAt: new Date().toISOString(), families };
   // Keep the previous timestamp when nothing changed, so index.json stays
   // byte-identical and the nightly run produces no commit.
@@ -284,7 +293,7 @@ export async function buildFromRaw(
 
   console.log(
     changed
-      ? `\n✓ ${families.length} families, ${templates.length} version shards written to ${OUT_DIR}`
+      ? `\n✓ ${families.length} families, ${templates.length} version shards written to ${outDir}`
       : `\n✓ No baseline changes detected — files unchanged.`
   );
 }

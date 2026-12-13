@@ -18,8 +18,8 @@ export function planCategoryLoads(categoryIds: string[], loadedIds: ReadonlySet<
   const loads: CategoryLoad[] = [];
   const bundles = Object.values(manifest.bundles).sort((first, second) => second.categoryIds.length - first.categoryIds.length);
   for (const bundle of bundles) {
-    if (!bundle.categoryIds.every((id) => requested.has(id))) continue;
     const populated = bundle.categoryIds.filter((id) => manifest.files[id]);
+    if (!populated.every((id) => requested.has(id))) continue;
     const missing = populated.filter((id) => remaining.has(id));
     if (missing.length < 16 || missing.length < populated.length / 2) continue;
     loads.push(bundle);

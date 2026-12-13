@@ -18,7 +18,7 @@ import {
   validatePolicy,
   type CommunityPlatform,
 } from '@/lib/community-pack';
-import { getDefinition, isEndpointSecuritySetting, loadEditorCatalog, type EditorCatalog } from '@/lib/community-catalog';
+import { ensureDefinitions, getDefinition, isEndpointSecuritySetting, loadEditorCatalog, settingName, type EditorCatalog } from '@/lib/community-catalog';
 import { humanise } from '@/lib/compliance-types';
 import { newPolicy, type Draft, type DraftPolicy } from '@/lib/community-draft';
 import { buildChildren } from '@/lib/custom-baseline-settings';
@@ -32,7 +32,6 @@ import { isWufbPolicyType, WUFB_POLICY_TYPE } from '@/lib/windows-update-policy'
 import { inputClass, primaryButton, secondaryButton, type DraftUpdate } from './CommunityPackDetailsStep';
 import { BrowserSearchBar } from './BrowserParts';
 import HighlightText from './HighlightText';
-import { settingName } from './CommunityPackReviewStep';
 import CommunitySettingEditor from './CommunitySettingEditor';
 import { PLATFORM_ICONS } from './PlatformIcons';
 import PolicySettingTree from './PolicySettingTree';
@@ -504,8 +503,8 @@ function settingSummary(instance: DraftPolicy['settings'][number]['settingInstan
   return buildChildren({ baselines, settings: new Map() }, [instance]).children![0];
 }
 
-export default function CommunityPackPoliciesStep({ draft, update, loadDefinitions, definitionsVersion, browse, screen, setScreen }: {
-  draft: Draft; update: DraftUpdate; loadDefinitions: (ids: string[]) => Promise<void>; definitionsVersion: number; browse: BrowseProps;
+export default function CommunityPackPoliciesStep({ draft, update, browse, screen, setScreen }: {
+  draft: Draft; update: DraftUpdate; browse: BrowseProps;
   screen: PolicyScreen; setScreen: (screen: PolicyScreen) => void;
 }) {
   const setPolicy = (index: number) => (change: (policy: DraftPolicy) => DraftPolicy) =>
@@ -534,8 +533,6 @@ export default function CommunityPackPoliciesStep({ draft, update, loadDefinitio
       <PolicySettings
         policy={draft.policies[screen.index]}
         setPolicy={setPolicy(screen.index)}
-        loadDefinitions={loadDefinitions}
-        definitionsVersion={definitionsVersion}
         browse={browse}
         onBack={() => setScreen({ kind: 'basics', index: screen.index, policy: draft.policies[screen.index] })}
         onDone={() => setScreen({ kind: 'list' })}
@@ -546,7 +543,7 @@ export default function CommunityPackPoliciesStep({ draft, update, loadDefinitio
   const groupedPolicies = groupBy(draft.policies.map((policy, index) => ({ policy, index })), ({ policy }) => policy.platforms);
 
   return (
-    <div data-definitions={definitionsVersion}>
+    <div>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold text-fluent-text">Policy Configurations in {draft.manifest.title.trim() || 'Untitled pack'}</h2>
@@ -697,16 +694,15 @@ function PolicyBasics({ initial, isNew, onCancel, onNext }: { initial: DraftPoli
   );
 }
 
-function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion, browse, onBack, onDone }: {
+function PolicySettings({ policy, setPolicy, browse, onBack, onDone }: {
   policy: DraftPolicy;
   setPolicy: (change: (policy: DraftPolicy) => DraftPolicy) => void;
-  loadDefinitions: (ids: string[]) => Promise<void>;
-  definitionsVersion: number;
   browse: BrowseProps;
   onBack: () => void;
   onDone: () => void;
 }) {
   const [catalog, setCatalog] = useState<EditorCatalog | null>(null);
+  const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [candidates, setCandidates] = useState<Record<string, SettingInstance>>({});
   const [error, setError] = useState('');
   const isWufbPolicy = isWufbPolicyType(policy.windowsUpdatePolicy?.resourceType ?? '');
@@ -724,8 +720,15 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
   const endpointBrowse = useMemo(() => endpointSecurityBrowse(browse, catalog, policy.platforms), [browse, catalog, policy.platforms]);
 
   useEffect(() => {
-    loadEditorCatalog().then(setCatalog).catch((reason) => setError(String(reason)));
-  }, []);
+    if (catalog || windowsUpdateMode || sourceTab === 'selectedSettings') return;
+    let cancelled = false;
+    loadEditorCatalog().then((value) => {
+      if (!cancelled) setCatalog(value);
+    }).catch((reason) => {
+      if (!cancelled) setError(String(reason));
+    });
+    return () => { cancelled = true; };
+  }, [catalog, windowsUpdateMode, sourceTab, catalogAttempt]);
 
   const stage = useCallback((id: string, instance: SettingInstance | null) => {
     setCandidates((current) => {
@@ -796,7 +799,6 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
         setting={setting}
         rootId={rootId}
         saved={policy.settings.find((entry) => entry.settingInstance.settingDefinitionId === rootId)?.settingInstance}
-        loadDefinitions={loadDefinitions}
         onStage={stage}
         onEdit={present.has(setting.id) ? (next) => { saveSetting(next, true); } : undefined}
       />
@@ -821,7 +823,7 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
   })].sort(([a], [b]) => a.localeCompare(b));
   const navigation = (
     <>
-      <div role="tablist" aria-label="Settings and policy types" className="mt-3 flex gap-3 overflow-x-auto border-b border-fluent-border sm:gap-5">
+      <div role="tablist" aria-label="Settings and policy types" className="mt-3 flex flex-wrap gap-x-3 border-b border-fluent-border sm:gap-x-5">
         {tabs.map(([id, label]) => {
           const disabled = id === 'windowsUpdate' ? !canUseWindowsUpdate : windowsUpdateMode;
           return (
@@ -905,8 +907,13 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
     </div>
   );
   return (
-    <div className="flex h-[calc(100dvh-120px)] min-h-[480px] flex-col" data-definitions={definitionsVersion}>
-      {error && <p className="border border-red-500 p-3 text-sm text-red-600" role="alert">{error}</p>}
+    <div className="flex h-[calc(100dvh-120px)] min-h-[480px] flex-col">
+      {error && <p className="border border-red-500 p-3 text-sm text-red-600" role="alert">
+        {error}
+        {!catalog && sourceTab !== 'selectedSettings' && (
+          <button type="button" className={`${smallSecondary} ml-3`} onClick={() => { setError(''); setCatalogAttempt((attempt) => attempt + 1); }}>Retry</button>
+        )}
+      </p>}
       <SettingPickerContext.Provider value={{ action: renderAction, detail: renderDetail }}>
         <SettingsCatalogBrowser
           key={sourceTab}
@@ -926,9 +933,8 @@ function PolicySettings({ policy, setPolicy, loadDefinitions, definitionsVersion
   );
 }
 
-function CatalogSettingValues({ setting, rootId, saved, loadDefinitions, onStage, onEdit }: {
+function CatalogSettingValues({ setting, rootId, saved, onStage, onEdit }: {
   setting: SettingDefinition; rootId: string; saved?: SettingInstance;
-  loadDefinitions: (ids: string[]) => Promise<void>;
   onStage: (id: string, instance: SettingInstance | null) => void;
   onEdit?: (instance: SettingInstance) => void;
 }) {
@@ -938,7 +944,7 @@ function CatalogSettingValues({ setting, rootId, saved, loadDefinitions, onStage
     let cancelled = false;
     (async () => {
       try {
-        await loadDefinitions([rootId]);
+        await ensureDefinitions([rootId]);
         const definition = getDefinition(rootId);
         if (!definition) throw new Error('The required setting definition could not be loaded.');
         const next = saved && instanceSettingIds(saved).has(setting.id) ? saved
@@ -953,7 +959,7 @@ function CatalogSettingValues({ setting, rootId, saved, loadDefinitions, onStage
       }
     })();
     return () => { cancelled = true; onStage(setting.id, null); };
-  }, [rootId, setting.id, saved, loadDefinitions, onStage]);
+  }, [rootId, setting.id, saved, onStage]);
 
   return (
     <div className="space-y-4 p-4 sm:px-6">

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { performance } from 'node:perf_hooks';
-import { matchesCompatibilitySearch, createMatchSourceMatcher } from '../src/lib/setting-search';
+import { compatibilityMatcher, createMatchSourceMatcher } from '../src/lib/setting-search';
 import { getCspPath, groupSettings } from '../src/lib/settings-grouping';
 import { detectMatchSources, type SettingDefinition } from '../src/lib/types';
 import SettingsList from '../src/components/SettingsList';
@@ -25,15 +25,15 @@ function referenceMatch(setting: SettingDefinition, terms: string[]) {
 
 for (const query of queries) {
   const terms = query.toLowerCase().split(',').map((term) => term.trim()).filter(Boolean);
-  assert.deepEqual(settings.filter((setting) => matchesCompatibilitySearch(setting, terms)), settings.filter((setting) => referenceMatch(setting, terms)));
+  assert.deepEqual(settings.filter(compatibilityMatcher(query)), settings.filter((setting) => referenceMatch(setting, terms)));
 }
 
 let fieldReads = 0;
 const probe = { ...settings[0], get description() { fieldReads++; return 'cached description'; } };
-matchesCompatibilitySearch(probe, ['cached']);
-matchesCompatibilitySearch(probe, ['description']);
+compatibilityMatcher('cached')(probe);
+compatibilityMatcher('description')(probe);
 assert.equal(fieldReads, 1);
-assert.ok(matchesCompatibilitySearch({ ...probe, description: 'replacement' }, ['replacement']));
+assert.ok(compatibilityMatcher('replacement')({ ...probe, description: 'replacement' }));
 
 let nameReads = 0;
 const lazyProbe = { ...settings[0], get displayName() { nameReads++; return 'lazy match'; } };
@@ -65,4 +65,4 @@ function medianTime(callback: () => unknown) {
 const terms = ['windows defender', 'antivirus'];
 console.log(`Compatibility parity: ${queries.length} queries across ${settings.length} settings; field normalization and visible-row matching cached`);
 console.log('Prepared and standalone grouping render identically');
-console.log(`Warm filter median: ${medianTime(() => settings.filter((setting) => referenceMatch(setting, terms)))} ms original, ${medianTime(() => settings.filter((setting) => matchesCompatibilitySearch(setting, terms)))} ms cached`);
+console.log(`Warm filter median: ${medianTime(() => settings.filter((setting) => referenceMatch(setting, terms)))} ms original, ${medianTime(() => settings.filter(compatibilityMatcher(terms.join(','))))} ms cached`);

@@ -49,7 +49,7 @@ export default function PolicyPacksPage() {
     <div className="max-w-7xl mx-auto px-[16px] sm:px-[24px] py-8 sm:py-12">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-fluent-text">Policy packs</h1>
-        <Link href="/policy-packs/combine/" className="inline-flex min-h-10 items-center rounded-md bg-[#0078d4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#106ebe]">
+        <Link href="/policy-packs/combine/" prefetch={false} className="inline-flex min-h-10 items-center rounded-md bg-[#0078d4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#106ebe]">
           Combine packs without conflicts
         </Link>
       </div>

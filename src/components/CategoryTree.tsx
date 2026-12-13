@@ -124,7 +124,7 @@ const CategoryNode = memo(function CategoryNode({
         {/* Setting count badge */}
         {node.settingCount > 0 && (
           <span className="text-fluent-xs text-fluent-text-secondary ml-1 flex-shrink-0">
-            {node.settingCount.toLocaleString()}
+            {node.settingCount.toLocaleString('en-US')}
           </span>
         )}
 

@@ -273,6 +273,9 @@ export interface ChangelogCategoryChange {
 
 export interface SearchIndexEntry {
   id: string;
+  /** Browser-only metadata for grouping and Endpoint Security before loading details. */
+  rootDefinitionId?: string;
+  technologies?: string;
   displayName: string;
   description: string;
   keywords: string;

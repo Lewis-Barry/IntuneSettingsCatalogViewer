@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { COMMUNITY_PLATFORMS, communityDirectory, communityPolicyFile, isCompatible, manifestMarkdown, type CommunityPlatform } from '../src/lib/community-pack';
 import { buildCommunityIndex, loadCommunityPacks } from '../src/lib/community-data';
-import { EDITOR_BUCKETS, EDITOR_DIRECTORY, editorBucket, editorDefinition, type EditorCatalog, type EditorRoot } from '../src/lib/community-catalog';
+import { EDITOR_BUCKETS, EDITOR_DIRECTORY, editorBucket, editorDefinition, type EditorCatalog, type EditorDefinitionIndex, type EditorRoot } from '../src/lib/community-catalog';
 import { loadSettings } from '../src/lib/data';
 import type { SettingDefinition } from '../src/lib/types';
 import { endpointSnapshot } from './generate-endpoint-templates';
@@ -60,7 +60,6 @@ for (const pack of communityPacks) {
     fs.writeFileSync(path.join(communityOutput, pack.id, `${manifest.version}.json`), JSON.stringify(version));
   }
 }
-fs.writeFileSync(path.join(communityOutput, 'index.json'), JSON.stringify(buildCommunityIndex(communityPacks)));
 console.log(`Built ${communityPacks.reduce((sum, pack) => sum + pack.versions.length, 0)} community pack downloads.`);
 
 // Community pack editor: picker list + definition buckets (a root and its descendants share a bucket).
@@ -80,9 +79,10 @@ const categoryPath = (id: string) => {
 };
 const usable = (setting: (typeof settings)[number]) => (Object.keys(COMMUNITY_PLATFORMS) as CommunityPlatform[]).some((platform) => isCompatible(setting, platform));
 const settingIds = new Set(settings.map((setting) => setting.id));
-const isRoot = (setting: (typeof settings)[number]) =>
-  !setting.rootDefinitionId || setting.rootDefinitionId === setting.id || !settingIds.has(setting.rootDefinitionId);
-const editorRoots = settings.filter((setting) => isRoot(setting) && usable(setting));
+const rootOf = (setting: SettingDefinition) =>
+  setting.rootDefinitionId && settingIds.has(setting.rootDefinitionId) ? setting.rootDefinitionId : setting.id;
+const roots = settings.filter((setting) => rootOf(setting) === setting.id);
+const editorRoots = roots.filter(usable);
 const rootIds = new Set(editorRoots.map((setting) => setting.id));
 const endpointTemplates = endpointSnapshot(JSON.parse(fs.readFileSync(path.join(root, 'data', 'endpoint-security-templates.json'), 'utf8')));
 const endpointDefinitionIds = new Set(endpointTemplates.templates.flatMap(({ settingTemplates }) =>
@@ -90,16 +90,51 @@ const endpointDefinitionIds = new Set(endpointTemplates.templates.flatMap(({ set
 ));
 const endpointRootIds = [...new Set(settings
   .filter((setting) => endpointDefinitionIds.has(setting.id))
-  .map((setting) => isRoot(setting) ? setting.id : setting.rootDefinitionId!)
+  .map(rootOf)
   .filter((id) => rootIds.has(id)))].sort();
-const buckets: SettingDefinition[][] = Array.from({ length: EDITOR_BUCKETS }, () => []);
+const groups = new Map(roots.map(({ id }) => [id, new Set<SettingDefinition>()]));
+const definitions = new Map<string, SettingDefinition>();
 for (const setting of settings) {
-  const rootId = isRoot(setting) ? setting.id : setting.rootDefinitionId!;
-  if (rootIds.has(rootId)) buckets[editorBucket(rootId)].push(editorDefinition(setting));
+  const rootId = rootOf(setting);
+  const category = setting.id === rootId ? categoryById.get(setting.categoryId)?.displayName ?? 'Other' : undefined;
+  const definition = editorDefinition(setting, category);
+  definitions.set(setting.id, definition);
+  groups.get(rootId)?.add(definition);
+}
+const buckets: SettingDefinition[][] = Array.from({ length: EDITOR_BUCKETS }, () => []);
+for (const [rootId, group] of groups) {
+  // A few Graph dependencies point to children whose rootDefinitionId belongs to another group.
+  const include = (id: string) => {
+    const child = definitions.get(id);
+    if (child) group.add(child);
+  };
+  for (const definition of group) {
+    definition.childIds?.forEach(include);
+    definition.dependedOnBy?.forEach(({ dependedOnBy }) => include(dependedOnBy));
+    for (const option of definition.options ?? []) option.dependedOnBy?.forEach(({ dependedOnBy }) => include(dependedOnBy));
+  }
+  if (rootIds.has(rootId)) buckets[editorBucket(rootId)].push(...group);
 }
 const bucketJson = buckets.map((bucket) => JSON.stringify(bucket));
 const editorVersion = createHash('sha256').update(bucketJson.join('\n')).update(JSON.stringify(endpointRootIds)).digest('hex').slice(0, 16);
 bucketJson.forEach((json, bucket) => fs.writeFileSync(path.join(editorOutput, `defs-${bucket}.json`), json));
+const editor: EditorDefinitionIndex = { version: editorVersion, packs: {} };
+for (const { id, versions } of communityPacks) {
+  for (const { manifest, policies } of versions) {
+    const subset = new Set<SettingDefinition>();
+    const ids = new Set(policies.flatMap((policy) => policy.settings.map(({ settingInstance }) => settingInstance.settingDefinitionId)));
+    for (const settingId of ids) {
+      const definition = definitions.get(settingId);
+      if (definition) groups.get(rootOf(definition))?.forEach((item) => subset.add(item));
+    }
+    if (!subset.size) continue;
+    const json = JSON.stringify({ version: editorVersion, definitions: [...subset] });
+    const hash = createHash('sha256').update(json).digest('hex').slice(0, 16);
+    fs.writeFileSync(path.join(editorOutput, `pack-${hash}.json`), json);
+    editor.packs[`${id}/${manifest.version}`] = hash;
+  }
+}
+fs.writeFileSync(path.join(communityOutput, 'index.json'), JSON.stringify({ ...buildCommunityIndex(communityPacks), editor }));
 const categoryNames: string[] = [];
 const categoryIndex = new Map<string, number>();
 const pickerRoots: EditorRoot[] = editorRoots
@@ -111,4 +146,4 @@ const pickerRoots: EditorRoot[] = editorRoots
   });
 const catalog: EditorCatalog = { version: editorVersion, categories: categoryNames, roots: pickerRoots, endpointRootIds };
 fs.writeFileSync(path.join(editorOutput, 'roots.json'), JSON.stringify(catalog));
-console.log(`Built community editor catalog: ${pickerRoots.length} settings in ${EDITOR_BUCKETS} buckets.`);
+console.log(`Built community editor catalog: ${pickerRoots.length} settings in ${EDITOR_BUCKETS} buckets, ${Object.keys(editor.packs).length} pack subsets.`);

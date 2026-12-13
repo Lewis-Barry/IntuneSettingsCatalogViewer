@@ -54,7 +54,7 @@ export default function MobileNav() {
             </button>
             {browseOpen && (
               <div className="flex flex-col">
-                <Link href="/" onClick={closeMenu} className={NESTED_ITEM_CLASS}>Settings Catalog</Link>
+                <Link href="/" prefetch={false} onClick={closeMenu} className={NESTED_ITEM_CLASS}>Settings Catalog</Link>
                 <Link href="/windows-update/" onClick={closeMenu} className={NESTED_ITEM_CLASS} prefetch={false}>Windows Update</Link>
                 <Link href="/compliance/" onClick={closeMenu} className={NESTED_ITEM_CLASS} prefetch={false}>Compliance</Link>
               </div>
@@ -93,7 +93,7 @@ export default function MobileNav() {
             <Link href="/policy-packs/" onClick={closeMenu} className={ITEM_CLASS} prefetch={false}>Policy Packs <span className="ml-1 inline-flex rounded bg-[#60cdff] px-1.5 py-0.5 text-[10px] font-bold uppercase leading-none text-[#102a38]">New</span></Link>
             <Link href="/changelog/" onClick={closeMenu} className={ITEM_CLASS} prefetch={false}>Changelog</Link>
             <Link href="/mcp/" onClick={closeMenu} className={ITEM_CLASS} prefetch={false}>MCP</Link>
-            <Link href="/about/" onClick={closeMenu} className={ITEM_CLASS}>About</Link>
+            <Link href="/about/" prefetch={false} onClick={closeMenu} className={ITEM_CLASS}>About</Link>
             <a
               href="https://github.com/Lewis-Barry/IntuneSettingsCatalogViewer"
               target="_blank"

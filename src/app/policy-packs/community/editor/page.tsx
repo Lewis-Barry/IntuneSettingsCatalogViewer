@@ -13,7 +13,7 @@ export const dynamic = 'force-static';
 
 export default function CommunityPackEditorPage() {
   return (
-    <div className="max-w-7xl mx-auto px-[16px] sm:px-[24px] py-8 sm:py-12">
+    <div className="min-h-[calc(100dvh-3.5rem)] max-w-7xl mx-auto px-[16px] sm:px-[24px] py-8 sm:py-12">
       <Suspense fallback={<p className="mt-8 text-sm text-fluent-text-secondary">Loading the editor…</p>}>
         <CommunityPackEditor browse={loadBrowseProps()} />
       </Suspense>

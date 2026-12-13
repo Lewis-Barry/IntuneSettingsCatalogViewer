@@ -1,5 +1,77 @@
 import { expect, test } from '@playwright/test';
 
+test('the static catalog shell contains the search box and tree without JavaScript', async ({ browser }) => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    await page.goto('/');
+    await expect(page.getByRole('textbox', { name: 'Search settings' })).toBeVisible();
+    await expect(page.getByRole('treeitem').first()).toBeVisible();
+  } finally {
+    await page.close();
+  }
+});
+
+test('only eligible categories load; changing scope reruns the search and merged IDs resolve', async ({ page }) => {
+  const shards = new Set<string>();
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/settings-by-category/')) shards.add(path);
+  });
+  await page.goto('/?platform=linux');
+  await expect(page).toHaveURL(/platform=linux/);
+  await expect(page.getByText(/settings available/)).toBeVisible();
+  const search = page.getByRole('textbox', { name: 'Search settings' });
+  await search.fill('password');
+  await expect(page.getByRole('table', { name: 'Settings from Password Policy' })).toBeVisible();
+  await expect(page.getByRole('row').filter({ hasText: 'Minimum Length' })).toBeVisible();
+  expect(shards.size).toBe(1);
+  await page.getByRole('button', { name: 'All', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Load more categories' })).toBeEnabled();
+  expect(shards.size).toBeLessThan(15);
+  await search.fill('Select additional rules for trusting apps');
+  await expect(page.getByRole('row').filter({ hasText: 'Select additional rules for trusting apps' })).toBeVisible();
+  await expect(page.getByRole('table', { name: 'Settings from Password Policy' })).toHaveCount(0);
+});
+
+test('a delayed or failed group does not block other results and can be retried', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  await page.route('**/settings-by-category/*', async (route) => {
+    await gate;
+    await route.abort();
+  }, { times: 1 });
+  await page.goto('/');
+  await page.getByRole('textbox', { name: 'Search settings' }).fill('password');
+  try {
+    await expect(page.getByRole('row').first()).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /matching settings across \d+ categories/ })).toBeVisible();
+  } finally {
+    release();
+  }
+  const retry = page.getByRole('alert').getByRole('button', { name: 'Retry' });
+  await retry.click();
+  await expect(retry).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Load more categories' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Load more categories' }).click();
+  await expect.poll(() => page.getByRole('table').count()).toBeGreaterThan(8);
+});
+
+test('restrictive filters skip the large subtree bundle, widening loads missing settings', async ({ page }) => {
+  const bundles: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/settings-bundles/')) bundles.push(request.url());
+  });
+  await page.goto('/');
+  const deprecated = page.getByRole('button', { name: 'Deprecated', exact: true });
+  await deprecated.click();
+  await page.getByRole('treeitem', { name: /^Administrative Templates / }).click();
+  await expect(page.getByRole('row').first()).toContainText(/deprecated/i);
+  expect(bundles).toHaveLength(0);
+  await deprecated.click();
+  await expect.poll(() => bundles.length).toBeGreaterThan(0);
+  await expect(page.getByRole('row').first()).not.toContainText(/deprecated/i);
+});
+
 test('search, filter and expand a setting', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Windows', exact: true }).click();

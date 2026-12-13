@@ -2,28 +2,20 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { LIMITS, SubmissionSchema, validatePack, type Issue } from '@/lib/community-pack';
-import { getDefinition } from '@/lib/community-catalog';
+import { getDefinition, settingName } from '@/lib/community-catalog';
 import { toSubmission, type Draft, type DraftPolicy } from '@/lib/community-draft';
 import { isWufbPolicyType } from '@/lib/windows-update-policy';
 import { COMMUNITY_API, captureSession, currentUser, getSession, signIn, signOut, submitPack, type CommunityUser } from '@/lib/community-submit-client';
 import { primaryButton } from './CommunityPackDetailsStep';
 
-export function settingName(id?: string) {
-  if (!id) return '';
-  return getDefinition(id)?.displayName || id;
-}
-
-export default function CommunityPackReviewStep({ draft, definitionsVersion, idTaken, titleTaken, onDownload, onSubmitted }: {
+export default function CommunityPackReviewStep({ draft, idTaken, titleTaken, onDownload, onSubmitted }: {
   draft: Draft;
-  definitionsVersion: number;
   idTaken: boolean;
   titleTaken: boolean;
   onDownload: (name: string, value: unknown) => void;
   onSubmitted: (pullRequestUrl: string) => void;
 }) {
-  // definitionsVersion: technologies are derived from the definitions once their buckets arrive.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  const submission = useMemo(() => toSubmission(draft, getDefinition), [draft, definitionsVersion]);
+  const submission = useMemo(() => toSubmission(draft, getDefinition), [draft]);
   const issues = useMemo(() => {
     const list: Issue[] = [];
     const fieldNames: Record<string, string> = {
@@ -44,7 +36,7 @@ export default function CommunityPackReviewStep({ draft, definitionsVersion, idT
     }
     if (idTaken) list.push({ level: 'error', message: 'A community pack with this id already exists.' });
     if (titleTaken) list.push({ level: 'error', message: 'Another community pack already uses this name.' });
-    draft.policies.forEach((policy, index) => {
+    submission.policies.forEach((policy, index) => {
       if (policy.windowsUpdatePolicy && !isWufbPolicyType(policy.windowsUpdatePolicy.resourceType)) {
         list.push({
           level: 'error',
@@ -57,9 +49,7 @@ export default function CommunityPackReviewStep({ draft, definitionsVersion, idT
     if (bytes > LIMITS.submissionBytes) list.push({ level: 'error', message: `The pack is too large (${Math.round(bytes / 1000)} KB, limit ${LIMITS.submissionBytes / 1000} KB).` });
     list.push(...validatePack(submission.policies as DraftPolicy[], getDefinition));
     return list;
-    // definitionsVersion re-runs validation once catalog buckets arrive
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [submission, idTaken, titleTaken, definitionsVersion]);
+  }, [submission, idTaken, titleTaken]);
   const errors = issues.filter((issue) => issue.level === 'error');
 
   return (

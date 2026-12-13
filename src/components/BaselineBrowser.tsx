@@ -1,12 +1,12 @@
 'use client';
 
 import { groupBy } from '@/lib/group-by';
-import { loadSettingDefinitions } from '@/lib/browser-data';
-import { useShards } from '@/lib/useShards';
+import { browserDataUrl, loadSettingDefinitions } from '@/lib/browser-data';
+import { useResultShards } from '@/lib/useResultShards';
 import { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue } from 'react';
-import { basePath } from '@/lib/basePath';
 import { selectClass } from '@/lib/pill';
 import SettingRow from './SettingRow';
+import ResultPages, { groupCount, pageGroups, type ResultWindow } from './ResultPages';
 import BrowserSidebar, { useBrowserSidebar } from './BrowserSidebar';
 import {
   BrowserHeader,
@@ -110,8 +110,8 @@ function filterRows(rows: Row[], q: string): Row[] {
   return out;
 }
 
-const rowCount = (rows: Row[]) =>
-  rows.reduce((n, r) => n + (r.type === 'leaf' ? 1 : r.members.length), 0);
+const rowSize = (row: Row) => row.type === 'leaf' ? 1 : row.members.length;
+const rowCount = (rows: Row[]) => rows.reduce((n, row) => n + rowSize(row), 0);
 
 /** Fallback row for the rare settings without a catalog definition — same
  *  layout as OIB's unresolved rows, plus an expandable description. */
@@ -155,9 +155,10 @@ interface SettingRowsProps {
   defsMap: Map<string, SettingDefinition>;
   versionLabel: string;
   highlightQuery?: string;
+  page?: ResultWindow;
 }
 
-function SettingRows({ rows, defsMap, versionLabel, highlightQuery }: SettingRowsProps) {
+function SettingRows({ rows, defsMap, versionLabel, highlightQuery, page }: SettingRowsProps) {
   const [openGroups, setOpenGroups] = useState<Set<string>>(new Set());
   const toggleGroup = (key: string) =>
     setOpenGroups((prev) => {
@@ -202,8 +203,9 @@ function SettingRows({ rows, defsMap, versionLabel, highlightQuery }: SettingRow
         </div>
       </div>
 
-      {rows.map((row, i) => {
-        if (row.type === 'leaf') return renderLeaf(row.s, i);
+      {pageGroups(rows, rowSize, page).map((slice, i) => {
+        const { group: row, start, end } = slice;
+        if (row.type === 'leaf') return renderLeaf(row.s, (page?.start ?? 0) + i);
         // ponytail: during search, matched rows must be visible, so groups
         // default open — invert the toggle set (membership = collapsed).
         const inSet = openGroups.has(row.key);
@@ -217,9 +219,9 @@ function SettingRows({ rows, defsMap, versionLabel, highlightQuery }: SettingRow
             >
               <Chevron open={isOpen} />
               <span className="flex-1 text-fluent-base font-medium text-fluent-text truncate">{row.label}</span>
-              <span className="text-fluent-sm text-fluent-text-secondary flex-shrink-0">({row.members.length})</span>
+              <span className="text-fluent-sm text-fluent-text-secondary flex-shrink-0">({groupCount(slice)})</span>
             </button>
-            {isOpen && <div className="pl-3">{row.members.map(renderLeaf)}</div>}
+            {isOpen && <div className="pl-3">{row.members.slice(start, end).map((s, j) => renderLeaf(s, start + j))}</div>}
           </div>
         );
       })}
@@ -232,7 +234,7 @@ function SettingRows({ rows, defsMap, versionLabel, highlightQuery }: SettingRow
 interface SectionProps {
   title: string;
   breadcrumb?: string;
-  count: number;
+  count: number | string;
   children: React.ReactNode;
 }
 
@@ -259,8 +261,7 @@ function Section({ title, breadcrumb, count, children }: SectionProps) {
 export default function BaselineBrowser() {
   const [index, setIndex] = useState<BaselineIndex | null>(null);
   const [defsMap, setDefsMap] = useState<Map<string, SettingDefinition>>(new Map());
-  const { shards, ensure: ensureShard, hasFailed } = useShards<BaselineShard>('baselines');
-  const [indexLoaded, setIndexLoaded] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [defsLoaded, setDefsLoaded] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -277,14 +278,15 @@ export default function BaselineBrowser() {
 
   // ── Load data ──
   useEffect(() => {
-    const loadIndex = fetch(`${basePath}/baselines/index.json`)
+    let cancelled = false;
+    const loadIndex = fetch(browserDataUrl('baselines/index.json'))
       .then((r) => {
         if (!r.ok) throw new Error(`baselines/index.json: ${r.status}`);
         return r.json() as Promise<BaselineIndex>;
       })
       .then((idx) => {
+        if (cancelled) return;
         setIndex(idx);
-        setIndexLoaded(true);
         const first = idx.families[0];
         if (first) {
           setBaseId(first.baseId);
@@ -294,44 +296,43 @@ export default function BaselineBrowser() {
 
     const loadDefs = loadSettingDefinitions('baselines')
       .then((map) => {
+        if (cancelled) return;
         setDefsMap(map);
         setDefsLoaded(true);
       });
 
     Promise.all([loadIndex, loadDefs]).catch((err) => {
+      if (cancelled) return;
       console.error('Baselines load error:', err);
       setLoadError(String(err));
-      setIndexLoaded(true);
-      setDefsLoaded(true);
     });
-  }, []);
+    return () => { cancelled = true; };
+  }, [loadAttempt]);
 
-  const isLoading = !indexLoaded || !defsLoaded;
-
-  // A failed download must end the spinner (and must not blame the selected
-  // version when it was another baseline's search fetch that failed).
-  const shardFailed = hasFailed(versionId);
-  const shardLoading = !!versionId && !shards.has(versionId) && !shardFailed;
-
-  // Fetch the selected version's shard.
-  useEffect(() => {
-    ensureShard(versionId);
-  }, [versionId, ensureShard]);
-
-  // Search spans the active version of every family — fetch those lazily on
-  // first search (OIB has all data in one file; baselines are sharded).
-  const hasQuery = deferredQuery.trim() !== '';
-  useEffect(() => {
-    if (!hasQuery || !index || selectedCategory) return;
-    for (const f of index.families) ensureShard(defaultVersion(f)?.id);
-  }, [hasQuery, index, ensureShard, selectedCategory]);
-
+  const isLoading = !loadError && (!index || !defsLoaded);
   const family: BaselineFamily | null = useMemo(
     () => index?.families.find((f) => f.baseId === baseId) ?? null,
     [index, baseId]
   );
   const version = family?.versions.find((v) => v.id === versionId) ?? null;
+  const hasQuery = deferredQuery.trim() !== '';
+  const crossFamily = hasQuery && !selectedCategory;
+  const targets = useMemo(() => {
+    if (!crossFamily) return family && versionId ? [{ family, id: versionId }] : [];
+    return index?.families.flatMap((family) => {
+      const id = defaultVersion(family)?.id;
+      return id ? [{ family, id }] : [];
+    }) ?? [];
+  }, [crossFamily, index, family, versionId]);
+  // A non-active version can still be needed by the sidebar, not by search.
+  const ids = targets.map((target) => target.id);
+  if (versionId && !ids.includes(versionId)) ids.push(versionId);
+  const { shards, failed, retry } = useResultShards<BaselineShard>('baselines', ids);
   const shard = versionId ? shards.get(versionId) : undefined;
+  const shardFailed = !!versionId && failed.has(versionId);
+  const shardLoading = !!versionId && !shard && !shardFailed;
+  const resultsFailed = targets.some(({ id }) => failed.has(id));
+  const resultsReady = !loadError && !isLoading && targets.every(({ id }) => shards.has(id));
 
   const selectFamily = useCallback(
     (id: string) => {
@@ -387,45 +388,43 @@ export default function BaselineBrowser() {
   const categoryRows = useMemo(() => buildRows(categorySettings), [categorySettings]);
 
   // ── Search results: matching settings per family (active version) ──
-  const searchHits = useMemo(() => {
-    if (!hasQuery || !index) return null;
-    const q = deferredQuery.trim().toLowerCase();
-    const hits: Array<{ family: BaselineFamily; shard: BaselineShard; rows: Row[] }> = [];
-    if (selectedCategory) {
-      if (!family || !shard) return hits;
-      const rows = filterRows(buildRows(categorySettings), q);
-      if (rows.length) hits.push({ family, shard, rows });
-      return hits;
-    }
-    for (const f of index.families) {
-      const active = defaultVersion(f);
-      const activeShard = active ? shards.get(active.id) : undefined;
-      if (!activeShard) continue; // still loading — appears when fetched
-      const rows = filterRows(buildRows(activeShard.settings), q);
-      if (rows.length > 0) hits.push({ family: f, shard: activeShard, rows });
-    }
-    return hits;
-  }, [hasQuery, index, shards, deferredQuery, selectedCategory, family, shard, categorySettings]);
+  const searchSections = useMemo(() => {
+    if (!hasQuery || !resultsReady) return null;
+    return targets.map(({ family, id }) => {
+      const shard = shards.get(id)!;
+      return { family, shard, rows: selectedCategory ? categoryRows : buildRows(shard.settings) };
+    });
+  }, [hasQuery, resultsReady, targets, shards, selectedCategory, categoryRows]);
 
-  const totalSearchMatches = searchHits?.reduce((n, h) => n + rowCount(h.rows), 0) ?? 0;
+  const searchHits = useMemo(() => {
+    if (!searchSections) return null;
+    const q = deferredQuery.trim().toLowerCase();
+    return searchSections.flatMap((section) => {
+      const rows = filterRows(section.rows, q);
+      return rows.length ? [{ ...section, rows, count: rowCount(rows) }] : [];
+    });
+  }, [searchSections, deferredQuery]);
+
+  const totalSearchMatches = searchHits?.reduce((n, h) => n + h.count, 0) ?? 0;
 
   // ── Export ── (reflects what's on screen: search hits → matching settings;
   // a selected category → its settings; otherwise the whole version)
-  const exportEntries = useMemo((): BaselineBrowseEntry[] => {
-    if (searchHits) {
-      return searchHits.map((h) => ({
-        shard: h.shard,
-        settings: h.rows.flatMap((r) => (r.type === 'leaf' ? [r.s] : r.members)),
-      }));
-    }
-    if (shard && selectedCategory) return [{ shard, settings: categorySettings }];
-    if (shard) return [{ shard, settings: shard.settings }];
-    return [];
-  }, [searchHits, shard, selectedCategory, categorySettings]);
-
+  const exportDisabled = !resultsReady || isSearchPending || (searchHits ? !totalSearchMatches : !shard);
   const downloadExport = useCallback(
     (format: 'csv' | 'html') => {
-      if (exportEntries.length === 0) return;
+      if (exportDisabled) return;
+      const exportEntries: BaselineBrowseEntry[] = [];
+      if (searchHits) {
+        for (const hit of searchHits) {
+          // Search rows are already flat. Don't recursively export unfiltered
+          // or duplicate children of a matched parent.
+          const settings = hit.rows.flatMap((row) => row.type === 'leaf' ? [row.s] : row.members)
+            .map((s) => s.children ? { ...s, children: undefined } : s);
+          exportEntries.push({ shard: hit.shard, settings });
+        }
+      } else if (shard) {
+        exportEntries.push({ shard, settings: selectedCategory ? categorySettings : shard.settings });
+      }
       const scope = selectedCategory
         ? `${shard?.displayName} ${shard?.displayVersion} ${selectedCategory}${searchHits ? ` search ${deferredQuery}` : ''}`
         : searchHits ? `search ${deferredQuery}` : `${shard?.displayName} ${shard?.displayVersion}`;
@@ -438,7 +437,7 @@ export default function BaselineBrowser() {
           : generateBaselineBrowseHtml(exportEntries, title);
       downloadTextFile(`ms-baseline-${scope.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.${format}`, content, format);
     },
-    [exportEntries, searchHits, deferredQuery, shard, selectedCategory]
+    [exportDisabled, searchHits, deferredQuery, shard, selectedCategory, categorySettings]
   );
 
   // ── Display metadata ──
@@ -515,7 +514,7 @@ export default function BaselineBrowser() {
           {/* Export — click dropdown (native <details>), mirrors the OIB browser */}
           <ExportMenu
             className="relative group/export ml-auto"
-            disabled={isLoading || exportEntries.length === 0}
+            disabled={exportDisabled}
             onExport={downloadExport}
           />
         </div>
@@ -531,6 +530,8 @@ export default function BaselineBrowser() {
         sidebarBody={
           isLoading || shardLoading ? (
             <SidebarLoading />
+          ) : shardFailed && !resultsFailed ? (
+            <button type="button" className="fluent-btn-secondary" onClick={retry}>Retry loading categories</button>
           ) : (
             <FolderSidebarTree
               tree={sidebarTree}
@@ -543,13 +544,23 @@ export default function BaselineBrowser() {
       >
         {/* ── Settings panel ── */}
         <div ref={mainScrollRef} className="flex-1 overflow-y-auto fluent-scroll bg-white dark:bg-[#1c1c1e]">
-          {searchHits ? (
+          {loadError || resultsFailed ? (
+            <LoadError
+              title="Failed to load baseline data"
+              error={loadError ?? (crossFamily ? 'Could not download all baselines for this search.' : 'Could not download this baseline version.')}
+              onRetry={() => {
+                if (loadError) {
+                  setLoadError(null);
+                  setLoadAttempt((n) => n + 1);
+                }
+                retry();
+              }}
+            />
+          ) : !resultsReady ? (
+            <PanelLoading />
+          ) : searchHits ? (
             searchHits.length === 0 ? (
-              // The other baselines download on first search — not "no results" until they are in.
-              index?.families.some((f) => {
-                const id = defaultVersion(f)?.id;
-                return !!id && !shards.has(id) && !hasFailed(id);
-              }) ? <PanelLoading /> : <NoResults query={deferredQuery} />
+              <NoResults query={deferredQuery} />
             ) : (
               <div>
                 <div className="flex items-center justify-between px-4 py-3 border-b border-fluent-border bg-white dark:bg-[#1c1c1e] sticky top-0 z-10">
@@ -557,21 +568,24 @@ export default function BaselineBrowser() {
                     {totalSearchMatches.toLocaleString()} matching {totalSearchMatches === 1 ? 'setting' : 'settings'} across {searchHits.length} {searchHits.length === 1 ? 'baseline' : 'baselines'}
                   </div>
                 </div>
-                {searchHits.map((hit) => (
-                  <Section
-                    key={hit.shard.id}
-                    title={hit.family.displayName}
-                    breadcrumb={hit.shard.displayVersion}
-                    count={rowCount(hit.rows)}
-                  >
-                    <SettingRows
-                      rows={hit.rows}
-                      defsMap={defsMap}
-                      versionLabel={hit.shard.displayVersion}
-                      highlightQuery={deferredQuery}
-                    />
-                  </Section>
-                ))}
+                <ResultPages results={searchHits} total={totalSearchMatches} scrollRef={mainScrollRef}>
+                  {(page) => pageGroups(searchHits, (hit) => hit.count, page).map((slice) => (
+                    <Section
+                      key={slice.group.shard.id}
+                      title={slice.group.family.displayName}
+                      breadcrumb={slice.group.shard.displayVersion}
+                      count={groupCount(slice)}
+                    >
+                      <SettingRows
+                        rows={slice.group.rows}
+                        defsMap={defsMap}
+                        versionLabel={slice.group.shard.displayVersion}
+                        highlightQuery={deferredQuery}
+                        page={slice}
+                      />
+                    </Section>
+                  ))}
+                </ResultPages>
               </div>
             )
           ) : selectedCategory && shard ? (
@@ -593,15 +607,6 @@ export default function BaselineBrowser() {
                 versionLabel={shard.displayVersion}
               />
             </div>
-          ) : isLoading || shardLoading ? (
-            <PanelLoading />
-          ) : loadError || shardFailed ? (
-            <LoadError
-              title="Failed to load baseline data"
-              error={loadError ?? 'Could not download this baseline version. Pick it again to retry.'}
-              command="npm run fetch-baselines"
-              output="data files"
-            />
           ) : (
             <EmptyState title="Select a category to view settings" />
           )}

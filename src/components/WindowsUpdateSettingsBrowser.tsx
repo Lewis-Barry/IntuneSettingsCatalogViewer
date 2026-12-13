@@ -3,7 +3,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { loadCategorySettings } from '@/lib/category-data';
 import { humanise } from '@/lib/compliance-types';
-import { getScopeBadgeClass, type BrowseTreeNode, type SettingDefinition } from '@/lib/types';
+import { getScopeBadgeClass, type SettingDefinition } from '@/lib/types';
 import { matchingWindowsUpdateTemplates, type WindowsUpdateFamily, type WindowsUpdateTemplate } from '@/lib/windows-update-catalog';
 import BrowserSidebar, { useBrowserSidebar } from './BrowserSidebar';
 import { BrowserHeader, BrowserSearchBar } from './BrowserParts';
@@ -12,20 +12,7 @@ import { useIsDesktop } from '@/lib/useMediaQuery';
 import SettingsList from './SettingsList';
 import { pillClass } from '@/lib/pill';
 
-const WINDOWS_UPDATE_CATEGORY_ID = '0e6c9053-73d6-4c56-9147-53513f6eefd8';
 const WINDOWS_UPDATE_CLIENT_POLICY = 'windows-update-client-policy';
-
-function categoryIds(nodes: BrowseTreeNode[], targetId: string): string[] {
-  for (const node of nodes) {
-    if (node.id === targetId) {
-      const collect = (current: BrowseTreeNode): string[] => [current.id, ...current.children.flatMap(collect)];
-      return collect(node);
-    }
-    const found = categoryIds(node.children, targetId);
-    if (found.length) return found;
-  }
-  return [];
-}
 
 function matchesSearch(text: string, query: string): boolean {
   const terms = query.toLowerCase().split(',').map((term) => term.trim()).filter(Boolean);
@@ -34,13 +21,11 @@ function matchesSearch(text: string, query: string): boolean {
 }
 
 interface WindowsUpdateSettingsBrowserProps {
-  categoryTree: BrowseTreeNode[];
   categoryMap: Record<string, string>;
   lastUpdated: string | null;
 }
 
 export default function WindowsUpdateSettingsBrowser({
-  categoryTree,
   categoryMap,
   lastUpdated,
 }: WindowsUpdateSettingsBrowserProps) {
@@ -55,16 +40,9 @@ export default function WindowsUpdateSettingsBrowser({
   const isDesktop = useIsDesktop();
   const { sidebarOpen, setSidebarOpen, sidebarWidth, sidebarHydrated, handleResizeStart } = useBrowserSidebar();
 
-  const ids = useMemo(() => categoryIds(categoryTree, WINDOWS_UPDATE_CATEGORY_ID), [categoryTree]);
-  const policyFieldCount = useMemo(
-    () => matchingWindowsUpdateTemplates(deferredQuery, family === 'All' ? undefined : family)
-      .reduce((count, template) => count + template.fields.length, 0),
-    [deferredQuery, family],
-  );
-
   useEffect(() => {
     let cancelled = false;
-    loadCategorySettings(ids.length ? ids : [WINDOWS_UPDATE_CATEGORY_ID], new Set())
+    loadCategorySettings(Object.keys(categoryMap), new Set())
       .then((byCategory) => {
         if (!cancelled) setCatalogSettings(Object.values(byCategory).flat());
       })
@@ -73,12 +51,13 @@ export default function WindowsUpdateSettingsBrowser({
         if (!cancelled) setLoadError(true);
       });
     return () => { cancelled = true; };
-  }, [ids, retry]);
+  }, [categoryMap, retry]);
 
   const templates = useMemo(
     () => matchingWindowsUpdateTemplates(deferredQuery, family === 'All' ? undefined : family),
     [deferredQuery, family],
   );
+  const policyFieldCount = templates.reduce((count, template) => count + template.fields.length, 0);
   const activeTemplate = selectedResource
     ? templates.find((template) => template.resourceType === selectedResource)
     : undefined;

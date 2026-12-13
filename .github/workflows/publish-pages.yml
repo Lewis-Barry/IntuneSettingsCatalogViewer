@@ -1,0 +1,89 @@
+name: Publish Pages
+
+on:
+  workflow_call:
+    inputs:
+      artifact_name:
+        required: true
+        type: string
+      marker:
+        required: true
+        type: string
+
+jobs:
+  publish:
+    # Share the refresh writers' lock. A late stale build must not evict a newer
+    # pending publication before we can compare its revision with main.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      published_at: ${{ steps.published.outputs.at }}
+    steps:
+      - name: Check revision inside the publication lock
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ fromJSON(inputs.marker).revision }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$head" != "$REVISION" ]]; then
+            # A docs-only push won't start a replacement build. Fail closed for
+            # changed build inputs, diverged history or a truncated comparison.
+            unchanged=$(gh api "repos/$GITHUB_REPOSITORY/compare/$REVISION...$head" --jq '
+              .status == "ahead" and (.files | length) < 300 and
+              all(.files[] | (.filename, (.previous_filename // empty));
+                test("^(docs/|mcp/|tests/|\\.github/|scripts/check-selection|scripts/[^/]*-check\\.ts|playwright\\.config\\.ts$|\\.gitignore$|LICENSE$|(README|AGENTS|CLAUDE|appmap)\\.md$)"))')
+            if [[ "$unchanged" != true ]]; then
+              echo "::notice::Skipping superseded artifact $REVISION; main is $head"
+              exit 0
+            fi
+          fi
+          echo "current=true" >> "$GITHUB_OUTPUT"
+      - name: Deploy to GitHub Pages
+        if: steps.guard.outputs.current == 'true'
+        id: deployment
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: ${{ inputs.artifact_name }}
+      - name: Record publication time
+        id: published
+        if: steps.guard.outputs.current == 'true'
+        run: echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: publish
+    if: needs.publish.outputs.published_at != ''
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ fromJSON(inputs.marker).revision }}
+          sparse-checkout: scripts/pages.mjs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Verify intunesettings.app outside the publication lock
+        shell: bash
+        env:
+          MARKER: ${{ inputs.marker }}
+          PUBLISHED_AT: ${{ needs.publish.outputs.published_at }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if node scripts/pages.mjs verify; then exit 0; fi
+          # Another deployment may have completed while we were polling.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          live=$(curl --max-time 8 -fsS "https://intunesettings.app/revision.json?probe=$(date +%s)" | jq -r .revision)
+          [[ "$head" != "$(jq -r .revision <<< "$MARKER")" && "$live" == "$head" ]] || exit 1
+          echo "::notice::Newer revision $head is already live"
