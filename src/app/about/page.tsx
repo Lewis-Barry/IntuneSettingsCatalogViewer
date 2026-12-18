@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 export const metadata: Metadata = {
-  title: 'About — Intune Settings Catalog Viewer',
+  title: 'About: Intune Settings Catalog Viewer',
   description:
-    'Learn about the Intune Settings Catalog Viewer and its companion tools: the OIB Lookup, the Settings Catalog changelog, and the Windows Pro policy comparison.',
+    'Intune Settings Catalog Viewer reference and companion tools.',
 };
 
 export const dynamic = 'force-static';
@@ -14,7 +14,7 @@ const tools = [
     href: '/baseline/',
     title: 'OIB Lookup',
     description:
-      'Browse every OpenIntuneBaseline policy and see exactly which settings are configured and how. Search across Windows, macOS, and Windows 365 baselines, and compare any two OIB releases side by side.',
+      'Browse OpenIntuneBaseline policies across Windows, macOS, and Windows 365. Compare two releases and inspect configured settings.',
     linkText: 'Open OIB Lookup',
     icon: (
       <path
@@ -28,7 +28,7 @@ const tools = [
     href: '/changelog/',
     title: 'Catalog Changelog',
     description:
-      'Track what Microsoft changes over time. Daily snapshots are diffed automatically, so you can review additions, removals, and field-level updates to settings and categories as they happen.',
+      'Review daily additions, removals, and field-level changes to settings and categories.',
     linkText: 'Open the changelog',
     icon: (
       <path
@@ -42,7 +42,7 @@ const tools = [
     href: '/?platform=windows10&compatibility=enterprise-only',
     title: 'Windows Compatibility',
     description:
-      'Filter the Settings Catalog for Enterprise-only policies or settings available on AVD multi-session, with category browsing, search, and CSV or HTML export.',
+      'Filter for Enterprise-only policies or AVD multi-session settings.',
     linkText: 'Browse Windows settings',
     icon: (
       <path
@@ -64,7 +64,7 @@ export default function AboutPage() {
             Intune Settings Catalog Viewer
           </h1>
           <p className="mt-4 text-[18px] leading-[28px] sm:text-[20px] sm:leading-[30px] text-white/85 max-w-2xl mx-auto">
-            Browse, search, and explore every Microsoft Intune Settings Catalog definition. Free, fast, and no Intune access required. Hosted on GitHub Pages and updated daily.
+            Browse Microsoft Intune Settings Catalog definitions without Intune access. This free reference is hosted on GitHub Pages and updated daily.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
             <Link
@@ -77,7 +77,7 @@ export default function AboutPage() {
               href="/changelog/"
               className="inline-flex items-center px-8 py-3 border border-white/50 text-white text-[15px] font-semibold rounded hover:bg-white/10 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#0078d4]"
             >
-              View changelog
+              View catalog changes
             </Link>
           </div>
         </div>
@@ -90,11 +90,8 @@ export default function AboutPage() {
             id="capabilities-heading"
             className="text-[28px] leading-[36px] font-semibold text-fluent-text text-center"
           >
-            The full Settings Catalog in one place
+            Settings Catalog browser
           </h2>
-          <p className="mt-3 text-[16px] leading-[24px] text-fluent-text-secondary text-center max-w-2xl mx-auto">
-            A free reference for IT administrators, consultants, and anyone working with Microsoft Intune endpoint management.
-          </p>
 
           <div className="mt-12 grid sm:grid-cols-3 gap-8 max-w-4xl mx-auto">
             <div>
@@ -102,7 +99,7 @@ export default function AboutPage() {
                 Browse categories
               </h3>
               <p className="mt-2 text-[14px] leading-[22px] text-fluent-text-secondary">
-                Navigate the full hierarchy of Intune Settings Catalog categories and settings across Windows, macOS, iOS, Android, and Linux.
+                Navigate settings across Windows, macOS, iOS, Android, and Linux.
               </p>
             </div>
             <div>
@@ -110,7 +107,7 @@ export default function AboutPage() {
                 Instant search
               </h3>
               <p className="mt-2 text-[14px] leading-[22px] text-fluent-text-secondary">
-                Search thousands of settings by name, description, or keyword. Everything runs client-side with zero server round-trips.
+                Search by name, description, or keyword. The browser runs search locally.
               </p>
             </div>
             <div>
@@ -118,7 +115,7 @@ export default function AboutPage() {
                 Detailed metadata
               </h3>
               <p className="mt-2 text-[14px] leading-[22px] text-fluent-text-secondary">
-                View allowed values, default options, applicability, OMA-URI paths, and parent/child relationships for every setting.
+                Inspect allowed values, default options, applicability, OMA-URI paths, and setting relationships.
               </p>
             </div>
           </div>
@@ -132,11 +129,8 @@ export default function AboutPage() {
             id="tools-heading"
             className="text-[28px] leading-[36px] font-semibold text-fluent-text text-center"
           >
-            More than a catalog browser
+            Companion tools
           </h2>
-          <p className="mt-3 text-[16px] leading-[24px] text-fluent-text-secondary text-center max-w-2xl mx-auto">
-            Three companion tools built on the same data, each answering a question the raw catalog cannot.
-          </p>
 
           <ul className="mt-12 grid md:grid-cols-3 gap-6">
             {tools.map((tool) => (
@@ -184,10 +178,10 @@ export default function AboutPage() {
         <div className="max-w-[1200px] mx-auto px-6 sm:px-10 py-16 sm:py-20">
           <div className="max-w-3xl mx-auto text-center">
             <h2 className="text-[28px] leading-[36px] font-semibold text-fluent-text">
-              Entirely vibe coded
+              AI-assisted development
             </h2>
             <p className="mt-4 text-[16px] leading-[26px] text-fluent-text-secondary">
-              Every component, script, and line of CSS in this project was vibe coded with AI coding assistants. Claude, GPT, ZAI, DeepSeek, Qwen, and Kimi have all contributed code along the way. The data pipeline that pulls settings from Microsoft Graph, the search indexing, the changelog diffing, and the interface you are looking at right now were all generated through conversational prompting, without a single line of hand-written code.
+              AI coding assistants, including Claude, GPT, ZAI, DeepSeek, Qwen, and Kimi, contributed code for the Microsoft Graph data pipeline, search index, changelog, and interface.
             </p>
           </div>
         </div>
@@ -197,11 +191,8 @@ export default function AboutPage() {
       <section className="bg-[#f5f5f5] dark:bg-[#2c2c2e]">
         <div className="max-w-[1200px] mx-auto px-6 sm:px-10 py-14 sm:py-16 text-center">
           <h2 className="text-[24px] leading-[32px] font-semibold text-fluent-text">
-            Start exploring the catalog
+            Catalog browser
           </h2>
-          <p className="mt-2 text-[15px] leading-[24px] text-fluent-text-secondary">
-            Search, browse, and discover Intune Settings Catalog definitions.
-          </p>
           <div className="mt-6">
             <Link
               href="/"
@@ -217,7 +208,7 @@ export default function AboutPage() {
       <section className="bg-white dark:bg-[#1c1c1e] border-t border-fluent-border">
         <div className="max-w-[1200px] mx-auto px-6 sm:px-10 py-6 text-center">
           <p className="text-[12px] leading-[18px] text-fluent-text-secondary">
-            This tool is not affiliated with, endorsed by, or connected to Microsoft. All data is sourced from publicly available Microsoft Graph API endpoints.
+            This project operates independently of Microsoft. It uses data from publicly available Microsoft Graph API endpoints.
           </p>
         </div>
       </section>
