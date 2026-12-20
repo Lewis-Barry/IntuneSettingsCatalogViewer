@@ -1,11 +1,17 @@
 {
-  "generatedAt": "2026-09-30T18:52:17.366Z",
-  "oibCommitSha": "1cc71a92abdb9d708c9a3358f323f7894ae81163",
+  "generatedAt": "2026-12-20T13:12:30.598Z",
+  "oibCommitSha": "e2e004313103658c1b6280355ae31721673fef37",
   "platforms": [
     {
       "folder": "WINDOWS",
       "label": "Windows",
       "versions": [
+        {
+          "tag": "windows-v4.0.1",
+          "version": "4.0.1",
+          "date": "2026-11-05",
+          "policyCount": 61
+        },
         {
           "tag": "windows-v4.0",
           "version": "4.0",
