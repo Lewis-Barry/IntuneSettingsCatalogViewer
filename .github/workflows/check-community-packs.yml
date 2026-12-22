@@ -1,0 +1,32 @@
+name: Check community packs
+
+# Submissions touch only community-packs/, which check-pull-request.yml ignores. This checks their settings against the
+# catalog and nothing else: no build, no secrets.
+on:
+  pull_request:
+    paths:
+      - 'community-packs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: community-pack-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run check-community-packs
+        env:
+          # Strict only for the pack versions this pull request touches.
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}

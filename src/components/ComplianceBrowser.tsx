@@ -3,6 +3,7 @@
 import { useState, useMemo, useRef } from 'react';
 import { PLATFORM_ICONS } from './PlatformIcons';
 import PlatformFilter from './PlatformFilter';
+import { BrowserHeader, BrowserSearchBar } from './BrowserParts';
 import BrowserSidebar, { useBrowserSidebar } from './BrowserSidebar';
 import { useIsDesktop } from '@/lib/useMediaQuery';
 import HighlightText from './HighlightText';
@@ -79,63 +80,30 @@ export default function ComplianceBrowser({ templates }: ComplianceBrowserProps)
 
   return (
     <div className="flex flex-col h-[calc(100dvh-56px)] md:h-[calc(100dvh-96px)]">
-      {/* Top section: title + search + filters — mirrors SettingsCatalogBrowser */}
-      <div className="flex-none px-4 sm:px-6 py-3 md:py-4 border-b border-fluent-border bg-white dark:bg-[#1c1c1e]">
-        <div className="flex items-start justify-between gap-4 mb-3">
-          <div>
-            <h1 className="text-fluent-2xl font-semibold text-fluent-text">Compliance Settings</h1>
-            <p className="text-fluent-sm text-fluent-text-secondary mt-1">
-              {totalShown.toLocaleString()} settings available
-              <span> · {visibleTemplates.length} policy {visibleTemplates.length === 1 ? 'type' : 'types'}</span>
-              {totalShown !== totalAvailable && <span> · filtered from {totalAvailable.toLocaleString()}</span>}
-            </p>
-          </div>
-        </div>
-
-        {/* Search */}
-        <div>
-          <p className="text-fluent-sm text-fluent-text-secondary mb-2">
-            Search by setting name, description, or possible value; separate multiple terms with commas
-          </p>
-          <div className="flex">
-            <div className="relative flex-1">
-              <svg
-                className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-fluent-text-secondary"
-                fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden="true"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-              <input
-                type="text"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search for a setting"
-                aria-label="Search compliance settings"
-                className="w-full pl-10 pr-8 py-2 text-fluent-base bg-white dark:bg-[#2c2c2e] border border-fluent-border-strong rounded
-                           focus:outline-none focus:border-fluent-blue focus:ring-1 focus:ring-fluent-blue
-                           placeholder:text-fluent-text-disabled"
-              />
-              {query && (
-                <button
-                  onClick={() => setQuery('')}
-                  className="search-clear-btn absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 flex items-center justify-center
-                             text-fluent-text-secondary hover:text-fluent-text rounded-full"
-                  aria-label="Clear search"
-                >
-                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
+      <BrowserHeader
+        title="Compliance Settings"
+        isLoading={false}
+        stats={
+          <>
+            {totalShown.toLocaleString()} settings available
+            <span> · {visibleTemplates.length} policy {visibleTemplates.length === 1 ? 'type' : 'types'}</span>
+            {totalShown !== totalAvailable && <span> · filtered from {totalAvailable.toLocaleString()}</span>}
+          </>
+        }
+      >
+        <BrowserSearchBar
+          hint="Search by setting name, description, or possible value; separate multiple terms with commas"
+          value={query}
+          onChange={setQuery}
+          pending={false}
+          ariaLabel="Search compliance settings"
+        />
 
         {/* Platform filters */}
         <div className="mt-3">
           <PlatformFilter selectedPlatforms={selectedFamilies} onPlatformsChange={setSelectedFamilies} platforms={availableFamilies} />
         </div>
-      </div>
+      </BrowserHeader>
 
       <BrowserSidebar
         isDesktop={isDesktop}

@@ -28,6 +28,7 @@ import {
   type DefinitionLookup,
   type SubmissionInput,
 } from '../src/lib/community-pack';
+import { selfCheck as freshnessSelfCheck } from './community-pack-freshness';
 import { editorDefinition, isEndpointSecuritySetting, isWrapperGroup, relabelWrapper } from '../src/lib/community-catalog';
 import { buildCommunityIndex, loadCommunityPacks } from '../src/lib/community-data';
 import { effectiveId, emptyDraft, parseDraft } from '../src/lib/community-draft';
@@ -527,5 +528,7 @@ for (const [pack, committed] of [...packs.map((pack) => [pack, true] as const), 
     });
   }
 }
+
+check('the monthly freshness scan', freshnessSelfCheck);
 
 console.log(`Community pack checks passed (${checks} checks, ${packs.length} committed packs).`);

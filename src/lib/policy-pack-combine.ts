@@ -578,6 +578,27 @@ export function findSettingConflicts(sources: CombinePolicyFile[]): SettingConfl
   return findSettingGroups(sources).filter((group) => group.candidates.length > 1);
 }
 
+/** Why these packs can never be merged, whatever values are chosen: one message per clashing set of policies. */
+export function mergeBlockers(sources: CombinePolicyFile[], conflicts: SettingConflict[]): string[] {
+  const blockers = new Set<string>();
+  for (const conflict of conflicts) {
+    const policies = [...new Set(conflict.candidates.map((candidate) => `"${candidate.policyName}" (${candidate.baseline} ${candidate.version})`))].join(' and ');
+    if (new Set(conflict.candidates.map((candidate) => candidate.settingDefinitionId)).size !== 1) {
+      blockers.add(`${policies} contain the same child setting under different parent settings, so they cannot be merged safely.`);
+      continue;
+    }
+    const metadata = new Set(conflict.candidates.map((candidate) => {
+      const source = sources.find((item) => item.directory === candidate.key.split('/')[0] && item.file === candidate.file);
+      if (!source) throw new Error(`Missing source policy for ${candidate.policyName}.`);
+      return JSON.stringify([policyScope(source.policy), policyMetadataKey(source.policy)]);
+    }));
+    if (metadata.size > 1) {
+      blockers.add(`${policies} contain the same settings with different scope, platform, technology or template metadata, so they cannot be merged safely.`);
+    }
+  }
+  return [...blockers];
+}
+
 export function resolveSettingConflicts(
   sources: CombinePolicyFile[],
   conflicts: SettingConflict[],
@@ -613,18 +634,8 @@ export function resolveSettingConflicts(
       continue;
     }
 
-    const rootIds = new Set(conflict.candidates.map((candidate) => candidate.settingDefinitionId));
-    if (rootIds.size !== 1) {
-      throw new Error('A repeated child setting appears under different parent settings; this overlap cannot be safely merged yet.');
-    }
-    const metadata = new Set(conflict.candidates.map((candidate) => {
-      const source = sources.find((item) => item.directory === candidate.key.split('/')[0] && item.file === candidate.file);
-      if (!source) throw new Error(`Missing source policy for ${candidate.policyName}.`);
-      return JSON.stringify([policyScope(source.policy), policyMetadataKey(source.policy)]);
-    }));
-    if (metadata.size > 1) {
-      throw new Error('The overlapping values belong to policies with different scope, platform, technology or template metadata and cannot be merged safely.');
-    }
+    const [blocker] = mergeBlockers(sources, [conflict]);
+    if (blocker) throw new Error(blocker);
     const owner = settingConflictOwner(conflict, resolutions);
     if (!owner) throw new Error('Could not determine which policy should contain the merged setting.');
 

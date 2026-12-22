@@ -48,6 +48,15 @@ assert.throws(() => createPolicy({ ...input, settings: [refreshSetting], policyT
 const fileVault = 'com.apple.mcx.filevault2_enable';
 const macPolicy = createPolicy({ name: 'FileVault', platform: 'macOS', settings: [selection(fileVault, `${fileVault}_0`)] }, byId, templates).policy;
 assert.equal(macPolicy.templateReference?.templateDisplayName, 'MacOS Filevault');
+// Apple policies carry both Apple technologies, so settings that support only one of them can share a policy.
+const macSettings = ['com.apple.managedclient.preferences_runallflashinallowmode', 'contentcaching_allowsharedcaching'];
+const macTechnologies = (ids: string[]) => createPolicy({
+  name: 'Mac', platform: 'macOS', policyType: 'settingsCatalog',
+  settings: ids.map((id) => selection(id, byId.get(id)!.options![0].itemId)),
+}, byId, templates).policy.technologies;
+assert.equal(macTechnologies(macSettings), 'mdm,appleRemoteManagement');
+assert.equal(macTechnologies([macSettings[0]]), 'mdm', 'a technology no setting supports is not claimed');
+assert.equal(macTechnologies(['com.apple.managedclient.preferences_disablepersonalsync']), 'mdm,appleRemoteManagement');
 const linuxCloud = 'linux_mdatp_managed_cloudservice_enabled';
 assert.ok(createPolicy({ name: 'Linux AV', platform: 'linux', settings: [selection(linuxCloud, `${linuxCloud}_true`)] }, byId, templates).policy.templateReference);
 

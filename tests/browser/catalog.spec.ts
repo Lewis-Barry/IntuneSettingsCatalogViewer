@@ -152,3 +152,35 @@ test('category loading errors are visible and a retry succeeds', async ({ page }
   await expect(error).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Expand setting' }).first()).toBeVisible();
 });
+
+test('a closed category sidebar cannot take keyboard focus', async ({ page }) => {
+  const focusable = () => page.locator('aside').first().evaluate((aside) => {
+    aside.querySelector('button')!.focus();
+    return aside.contains(document.activeElement);
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Collapse sidebar' }).click();
+  expect(await focusable()).toBe(false);
+  await page.getByRole('button', { name: 'Expand sidebar' }).click();
+  expect(await focusable()).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Open categories' })).toBeVisible();
+  expect(await focusable()).toBe(false);
+});
+
+test('a broad search says how many settings matched, not only how many are shown', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('textbox', { name: 'Search settings' }).fill('windows');
+  await expect(page.getByText(/^Best 200 of \d,\d{3} matching settings across/)).toBeVisible({ timeout: 45_000 });
+});
+
+test('compliance search filters the settings and can be cleared', async ({ page }) => {
+  await page.goto('/compliance/');
+  const search = page.getByRole('textbox', { name: 'Search compliance settings' });
+  await search.fill('tpm');
+  await expect(page.getByText(/filtered from/)).toBeVisible();
+  await page.getByRole('button', { name: 'Clear search' }).click();
+  await expect(search).toHaveValue('');
+  await expect(page.getByText(/filtered from/)).toHaveCount(0);
+});

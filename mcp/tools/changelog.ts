@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { changelog, changelogSummaries } from '../data.ts';
-import type { ChangelogSettingRef, ChangelogChange } from '../../src/lib/types.ts';
+import { categoryById, changelog, changelogSummaries } from '../data.ts';
+import type { ChangelogSettingRef, ChangelogChange, ChangelogCategoryChange } from '../../src/lib/types.ts';
 import { reply, errorReply, capped, moreNote, matchesPlatform, limitArg, readOnly, oneLine } from '../format.ts';
 
 const KINDS = ['added', 'removed', 'changed'] as const;
 type Kind = (typeof KINDS)[number];
+const CATEGORY_LISTS = { added: 'categoriesAdded', removed: 'categoriesRemoved', changed: 'categoriesChanged' } as const;
 
 export async function listChanges(args: { since?: string; until?: string; kind?: Kind; platform?: string; query?: string; limit?: number }) {
   const entries = [...(await changelog())].sort((a, b) => b.date.localeCompare(a.date));
@@ -20,21 +21,34 @@ export async function listChanges(args: { since?: string; until?: string; kind?:
     matchesPlatform(r.platform, args.platform) &&
     (!q || [r.displayName, r.categoryName, r.id].some((x) => x?.toLowerCase().includes(q)));
 
-  // One flat row per setting so the cap applies across all dates and kinds.
+  // Category ids are reissued over time, so a past parent is often known only from the changelog itself.
+  const categoryNames = new Map([
+    ...entries.flatMap((e) => KINDS.flatMap((kind) => e[CATEGORY_LISTS[kind]] ?? [])),
+    ...(await categoryById()).values(),
+  ].map((c) => [`"${c.id}"`, c.displayName]));
+  const fieldLines = (fields: ChangelogChange['fields'] = []) => fields.map((f) => {
+    const show = (value: string) => oneLine((f.field === 'parentCategoryId' && categoryNames.get(value)) || value, 80);
+    return `\n  - ${f.field}: ${show(f.oldValue)} → ${show(f.newValue)}`;
+  }).join('');
+
+  // One flat row per setting or category so the cap applies across all dates and kinds.
   const rows: Array<{ date: string; kind: Kind; text: string }> = [];
   const totals: Record<Kind, number> = { added: 0, removed: 0, changed: 0 };
-  const newCats: Array<{ date: string; names: string[] }> = [];
+  const categoryTotals: Record<Kind, number> = { added: 0, removed: 0, changed: 0 };
   for (const e of inRange) {
     for (const kind of KINDS) {
       if (args.kind && args.kind !== kind) continue;
       for (const r of (e[kind] as Array<ChangelogSettingRef & Partial<ChangelogChange>>).filter(wanted)) {
         totals[kind]++;
         const where = `${r.platform ?? '?'} · ${r.categoryName ?? r.categoryId}`;
-        const fields = r.fields ? r.fields.map((f) => `\n  - ${f.field}: ${oneLine(f.oldValue, 80)} → ${oneLine(f.newValue, 80)}`).join('') : '';
-        rows.push({ date: e.date, kind, text: `- **${r.displayName}** — ${where}\n  \`${r.id}\`${fields}` });
+        rows.push({ date: e.date, kind, text: `- **${r.displayName}** — ${where}\n  \`${r.id}\`${fieldLines(r.fields)}` });
+      }
+      // wanted() drops these when a platform is asked for: the changelog records none for categories.
+      for (const c of ((e[CATEGORY_LISTS[kind]] ?? []) as Array<Omit<ChangelogCategoryChange, 'fields'> & Partial<ChangelogCategoryChange>>).filter(wanted)) {
+        categoryTotals[kind]++;
+        rows.push({ date: e.date, kind, text: `- Category **${c.displayName}**\n  \`${c.id}\`${fieldLines(c.fields)}` });
       }
     }
-    if (!args.kind && e.categoriesAdded?.length) newCats.push({ date: e.date, names: e.categoriesAdded.map((c) => c.displayName) });
   }
 
   if (!rows.length) {
@@ -43,11 +57,10 @@ export async function listChanges(args: { since?: string; until?: string; kind?:
   }
 
   const { shown, more } = capped(rows, args.limit);
-  const out = [`# Intune Settings Catalog changes`, `${totals.added} added · ${totals.removed} removed · ${totals.changed} changed (${inRange.length} date${inRange.length === 1 ? '' : 's'})`];
+  const out = [`# Intune Settings Catalog changes`, `${totals.added} settings added · ${totals.removed} removed · ${totals.changed} changed (${inRange.length} date${inRange.length === 1 ? '' : 's'})`];
+  if (Object.values(categoryTotals).some(Boolean)) out.push(`${categoryTotals.added} categories added · ${categoryTotals.removed} removed · ${categoryTotals.changed} changed`);
   for (const date of [...new Set(shown.map((r) => r.date))]) {
     out.push('', `## ${date}`);
-    const cats = newCats.find((c) => c.date === date);
-    if (cats) out.push(`New categories: ${cats.names.join(', ')}`);
     for (const kind of KINDS) {
       const mine = shown.filter((r) => r.date === date && r.kind === kind);
       if (mine.length) out.push('', `### ${kind[0].toUpperCase()}${kind.slice(1)}`, ...mine.map((r) => r.text));
@@ -77,7 +90,7 @@ export function register(server: McpServer): void {
   const ro = readOnly;
   server.registerTool('list_changes', {
     title: 'List Settings Catalog changes',
-    description: 'Use for "what was added/removed/changed in Intune Settings Catalog" over a period, e.g. "what was released last week": convert to ISO since/until (inclusive). No dates = latest entry only. Filters: kind, platform, query (setting/category name or id).',
+    description: 'Use for "what was added/removed/changed in Intune Settings Catalog" over a period, e.g. "what was released last week": convert to ISO since/until (inclusive). No dates = latest entry only. Includes category changes, except with a platform filter (categories carry no platform). Filters: kind, platform, query (setting/category name or id).',
     inputSchema: {
       since: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('ISO date YYYY-MM-DD, inclusive'),
       until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('ISO date YYYY-MM-DD, inclusive'),
@@ -106,6 +119,15 @@ export function register(server: McpServer): void {
 export async function selfCheck(): Promise<void> {
   const r = await listChanges({ since: '2026-09-22', until: '2026-09-22', limit: 100 });
   assert.match(r, /Agent execution/);
+  // 2026-03-02 holds category changes only.
+  const day0302 = { since: '2026-03-02', until: '2026-03-02', limit: 100 };
+  const cats = await listChanges(day0302);
+  assert.match(cats, /3 categories added · 0 removed · 10 changed/);
+  assert.match(cats, /Category \*\*Microsoft One Note 2016\*\*/);
+  assert.match(cats, /parentCategoryId: [^\n]*→ Microsoft One Note 2016/, 'parent ids are shown by name');
+  assert.doesNotMatch(await listChanges({ ...day0302, kind: 'changed' }), /3 categories added/);
+  assert.match(await listChanges({ ...day0302, query: 'onenote options' }), /0 categories added · 0 removed · 1 changed/);
+  assert.match(await listChanges({ ...day0302, platform: 'windows10' }), /No changes found/, 'category changes carry no platform');
   const none = await listChanges({ since: '1999-01-01', until: '1999-01-02' });
   assert.match(none, /Available dates/);
   const day = await changelogSummary({ date: '2026-09-22' });

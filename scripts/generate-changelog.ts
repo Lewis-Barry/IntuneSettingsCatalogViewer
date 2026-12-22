@@ -70,6 +70,31 @@ function diffCategoryFields(
   return diffs;
 }
 
+/** The option parts that differ, keyed "<option value> <part>"; null means the option or part is absent on that side. */
+function diffOptions(oldS: SettingDefinition, newS: SettingDefinition): { before: Record<string, unknown>; after: Record<string, unknown> } {
+  const byId = (s: SettingDefinition) => new Map((s.options ?? []).map((o) => [o.itemId, o as unknown as Record<string, unknown>]));
+  const oldOptions = byId(oldS);
+  const newOptions = byId(newS);
+  const before: Record<string, unknown> = {};
+  const after: Record<string, unknown> = {};
+  for (const itemId of new Set([...oldOptions.keys(), ...newOptions.keys()])) {
+    const o = oldOptions.get(itemId);
+    const n = newOptions.get(itemId);
+    const key = itemId.replace(`${newS.id}_`, '');
+    if (!o || !n) {
+      before[key] = o ? o.displayName ?? itemId : null;
+      after[key] = n ? n.displayName ?? itemId : null;
+      continue;
+    }
+    for (const part of new Set([...Object.keys(o), ...Object.keys(n)])) {
+      if (JSON.stringify(o[part] ?? null) === JSON.stringify(n[part] ?? null)) continue;
+      before[`${key} ${part}`] = o[part] ?? null;
+      after[`${key} ${part}`] = n[part] ?? null;
+    }
+  }
+  return { before, after };
+}
+
 /** Identify which fields changed between two settings */
 export function diffFields(oldS: SettingDefinition, newS: SettingDefinition): Array<{ field: string; oldValue: string; newValue: string }> {
   const fields: Array<keyof SettingDefinition> = [
@@ -87,12 +112,9 @@ export function diffFields(oldS: SettingDefinition, newS: SettingDefinition): Ar
   }
 
   // Check options changes (for choice settings)
-  if (JSON.stringify(oldS.options) !== JSON.stringify(newS.options)) {
-    diffs.push({
-      field: 'options',
-      oldValue: `${(oldS.options || []).length} options`,
-      newValue: `${(newS.options || []).length} options`,
-    });
+  const options = diffOptions(oldS, newS);
+  if (Object.keys(options.after).length > 0) {
+    diffs.push({ field: 'options', oldValue: JSON.stringify(options.before), newValue: JSON.stringify(options.after) });
   }
 
   // Check valueDefinition (constraints, format, secret flag) changes
@@ -118,6 +140,18 @@ export function diffFields(oldS: SettingDefinition, newS: SettingDefinition): Ar
 
 type FieldDiff = { field: string; oldValue: string; newValue: string };
 
+/** An options diff holds only the parts that changed in its own run, so two runs are merged part by part. */
+function mergeOptionDiffs(earlier: FieldDiff, later: FieldDiff): FieldDiff | null {
+  const before = { ...JSON.parse(later.oldValue), ...JSON.parse(earlier.oldValue) } as Record<string, unknown>;
+  const after = { ...JSON.parse(earlier.newValue), ...JSON.parse(later.newValue) } as Record<string, unknown>;
+  for (const key of Object.keys(after)) {
+    if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) continue;
+    delete before[key];
+    delete after[key];
+  }
+  return Object.keys(after).length > 0 ? { field: 'options', oldValue: JSON.stringify(before), newValue: JSON.stringify(after) } : null;
+}
+
 function mergeChangedById<T extends { id: string; fields: FieldDiff[] }>(earlier: T[] = [], later: T[] = []): T[] {
   const byId = new Map<string, T>();
   for (const item of earlier) byId.set(item.id, item);
@@ -131,7 +165,11 @@ function mergeChangedById<T extends { id: string; fields: FieldDiff[] }>(earlier
     for (const next of item.fields) {
       const existing = fieldMap.get(next.field);
       if (!existing) fieldMap.set(next.field, next);
-      else if (existing.oldValue === next.newValue) fieldMap.delete(next.field);
+      else if (next.field === 'options' && existing.oldValue.startsWith('{')) {
+        const options = mergeOptionDiffs(existing, next);
+        if (options) fieldMap.set('options', options);
+        else fieldMap.delete('options');
+      } else if (existing.oldValue === next.newValue) fieldMap.delete(next.field);
       else fieldMap.set(next.field, { field: next.field, oldValue: existing.oldValue, newValue: next.newValue });
     }
     const fields = [...fieldMap.values()];
@@ -143,20 +181,29 @@ function mergeChangedById<T extends { id: string; fields: FieldDiff[] }>(earlier
 
 /** Merge a second run on the same date into the existing entry without losing earlier field diffs. */
 export function mergeSameDayEntry(today: ChangelogEntry, incoming: ChangelogEntry): ChangelogEntry {
-  const mergeRefs = <T extends { id: string }>(a: T[] = [], b: T[] = []): T[] =>
-    [...new Map([...a, ...b].map((item) => [item.id, item])).values()];
-  const categoriesAdded = mergeRefs(today.categoriesAdded, incoming.categoriesAdded);
-  const categoriesRemoved = mergeRefs(today.categoriesRemoved, incoming.categoriesRemoved);
+  // An item added then removed today (or the reverse) is back where the day started, so it is in neither list.
+  const mergeRefs = <T extends { id: string }>(a: T[] = [], b: T[] = [], undoneLater: T[] = [], undoneEarlier: T[] = []): T[] => {
+    const later = new Set(undoneLater.map((item) => item.id));
+    const earlier = new Set(undoneEarlier.map((item) => item.id));
+    return [...new Map([...a.filter((item) => !later.has(item.id)), ...b.filter((item) => !earlier.has(item.id))].map((item) => [item.id, item])).values()];
+  };
+  const categoriesAdded = mergeRefs(today.categoriesAdded, incoming.categoriesAdded, incoming.categoriesRemoved, today.categoriesRemoved);
+  const categoriesRemoved = mergeRefs(today.categoriesRemoved, incoming.categoriesRemoved, incoming.categoriesAdded, today.categoriesAdded);
   const categoriesChanged = mergeChangedById(today.categoriesChanged, incoming.categoriesChanged);
   return {
     date: incoming.date,
-    added: mergeRefs(today.added, incoming.added),
-    removed: mergeRefs(today.removed, incoming.removed),
+    added: mergeRefs(today.added, incoming.added, incoming.removed, today.removed),
+    removed: mergeRefs(today.removed, incoming.removed, incoming.added, today.added),
     changed: mergeChangedById(today.changed, incoming.changed),
     ...(categoriesAdded.length > 0 && { categoriesAdded }),
     ...(categoriesRemoved.length > 0 && { categoriesRemoved }),
     ...(categoriesChanged.length > 0 && { categoriesChanged }),
   };
+}
+
+export function isEmptyEntry(entry: ChangelogEntry): boolean {
+  return [entry.added, entry.removed, entry.changed, entry.categoriesAdded, entry.categoriesRemoved, entry.categoriesChanged]
+    .every((list) => !list?.length);
 }
 
 function main() {
@@ -336,23 +383,20 @@ function main() {
   console.log(`  Categories removed: ${categoriesRemoved.length}`);
   console.log(`  Categories changed: ${categoriesChanged.length}`);
 
+  const entry: ChangelogEntry = {
+    date: new Date().toISOString().split('T')[0],
+    added,
+    removed,
+    changed,
+    ...(categoriesAdded.length > 0 && { categoriesAdded }),
+    ...(categoriesRemoved.length > 0 && { categoriesRemoved }),
+    ...(categoriesChanged.length > 0 && { categoriesChanged }),
+  };
+
   // Only create entry if there are actual changes
-  if (
-    added.length === 0 && removed.length === 0 && changed.length === 0 &&
-    categoriesAdded.length === 0 && categoriesRemoved.length === 0 && categoriesChanged.length === 0
-  ) {
+  if (isEmptyEntry(entry)) {
     console.log('No changes detected. Changelog not updated.');
   } else {
-    const entry: ChangelogEntry = {
-      date: new Date().toISOString().split('T')[0],
-      added,
-      removed,
-      changed,
-      ...(categoriesAdded.length > 0 && { categoriesAdded }),
-      ...(categoriesRemoved.length > 0 && { categoriesRemoved }),
-      ...(categoriesChanged.length > 0 && { categoriesChanged }),
-    };
-
     // Load existing changelog and prepend new entry
     const changelog: ChangelogEntry[] = fs.existsSync(CHANGELOG_FILE)
       ? JSON.parse(fs.readFileSync(CHANGELOG_FILE, 'utf-8'))
@@ -364,7 +408,7 @@ function main() {
     const today = changelog.find((e) => e.date === entry.date);
     const finalEntry = today ? mergeSameDayEntry(today, entry) : entry;
     const filtered = changelog.filter((e) => e.date !== entry.date);
-    filtered.unshift(finalEntry);
+    if (!isEmptyEntry(finalEntry)) filtered.unshift(finalEntry);
 
     fs.writeFileSync(CHANGELOG_FILE, JSON.stringify(filtered, null, 2), 'utf-8');
     console.log(`Changelog updated: ${CHANGELOG_FILE}`);

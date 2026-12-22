@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { initialGroup, suggestGroups, writeGeneratedFiles } from './generate-baseline-packs';
+import { duplicateReasons, initialGroup, suggestGroups, writeGeneratedFiles } from './generate-baseline-packs';
 
 async function main() {
   const windows = 'Security Baseline for Windows 10 and later';
@@ -13,6 +13,15 @@ async function main() {
   assert.equal(initialGroup('Microsoft 365 Apps for Enterprise Security Baseline', 'Microsoft Office 2016 (Machine)\\Security Settings\\IE Security'), 'Office Shared');
   assert.equal(initialGroup('Security Baseline for Microsoft Edge', 'Microsoft Edge\\SmartScreen settings'), 'Microsoft Edge');
   assert.equal(initialGroup(windows, 'Administrative Templates Windows Components BitLocker Drive Encryption Removable Data Drives'), 'BitLocker');
+  // Microsoft's 24H2 template lists one setting twice; the pack must still contain it.
+  const template = (id: string, option: string, templateId: string) => ({ id: templateId, settingInstanceTemplate: {
+    '@odata.type': '#microsoft.graph.deviceManagementConfigurationChoiceSettingInstanceTemplate', settingDefinitionId: id, settingInstanceTemplateId: templateId,
+    choiceSettingValueTemplate: { settingValueTemplateId: templateId, defaultValue: { settingDefinitionOptionId: option, children: [] } },
+  } });
+  assert.deepEqual(duplicateReasons([template('lsa', 'lsa_1', 't1'), template('other', 'other_1', 't2'), template('lsa', 'lsa_1', 't3')]),
+    [undefined, undefined, 'Repeats an earlier setting with the same value']);
+  const conflicting = duplicateReasons([template('lsa', 'lsa_1', 't1'), template('lsa', 'lsa_2', 't2')]);
+  assert.ok(conflicting.every((reason) => reason?.includes('different values')), 'copies that disagree are both left out');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'baseline-pack-check-'));
   try {
     fs.writeFileSync(path.join(dir, 'Old Name.json'), 'old');

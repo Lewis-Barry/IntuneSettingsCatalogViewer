@@ -101,7 +101,7 @@ The main browse/search feature spans these files:
 | `src/lib/data.ts` | Build-time loaders; `loadBrowseProps()` adds raw Graph category maps for the community editor, including IDs merged away in the browse tree |
 | `src/components/SettingsCatalogBrowser.tsx` | Category selection, platform/deprecated/compatibility filters, lazy shards, exports and editor picker modes. `CatalogSearchResults` progressively loads eight ranked categories at a time with individual retries and a load-more button |
 | `src/components/WindowsUpdateSettingsBrowser.tsx` | Dedicated Windows Update page with shared browser header/sidebar, search and family filters, expandable Graph policy rows, and Settings Catalog client-policy settings |
-| `src/components/BrowserParts.tsx` | Shared browser header and search bar used by baseline and Windows Update pages |
+| `src/components/BrowserParts.tsx` | Shared browser header and search bar used by the baseline, Windows Update and compliance pages |
 | `src/components/SearchBar.tsx` | Debounced worker queries, scope changes and retry |
 | `src/lib/useHydrated.ts` | Keeps prerendered inputs and selectors disabled until React can handle their changes |
 | `src/components/CategoryTree.tsx` | Hierarchical desktop/mobile category tree |
@@ -276,6 +276,7 @@ Data boundaries:
 | `scripts/build-search-index.ts` | Build both search formats, category tree/stats, shards, bundles, definition subsets, filter counts, SKU reports and content manifests |
 | `scripts/generate-changelog.ts` | Generate catalog changelog snapshots |
 | `scripts/generate-changelog-settings.ts` | Generate per-day changelog shards |
+| `scripts/ai-model.ts` | Shared DeepSeek/OpenAI call used by `generate-summaries.ts`, `generate-baseline-packs.ts` and `community-pack-freshness.ts` |
 | `scripts/fetch-oib-data.ts` | Fetch OIB current snapshot and version shards |
 | `scripts/fetch-baselines.ts` | Fetch Microsoft baseline templates into baseline index/shards |
 | `scripts/capture-baseline-pack-sources.ts` | Capture raw baseline and Endpoint Security Graph templates; `--build-baselines` also feeds the same capture into `fetch-baselines.ts` for the daily refresh |
@@ -297,13 +298,14 @@ Use `package.json` for the exact refresh/check/build commands.
 
 ## GitHub Actions and deployment
 
-- `.github/workflows/check-pull-request.yml` — runs affected self-checks on PRs, and builds and smoke-tests the static site for site-affecting changes; MCP changes run its network self-check
+- `.github/workflows/check-community-packs.yml` — checks community pack PRs against the catalog
+- `.github/workflows/check-pull-request.yml` — lints, runs affected self-checks on PRs, and builds and smoke-tests the static site for site-affecting changes; MCP changes run its network self-check
 - `.github/workflows/deploy-on-push.yml` — builds site-affecting main pushes, cancelling only superseded first-attempt push builds. Runs the offline checks alongside Next after generation; both must pass before packaging.
 - `.github/workflows/publish-pages.yml` — shared publication job, serialized with refresh writers. Checks the committed revision against main before deployment; probes the public site outside the lock.
 - `scripts/pages.mjs` — `prepare` checks the export's build ID, writes `out/revision.json`, and removes only `out/settings-browse.json`. `verify` compares the marker, homepage and versioned filter counts with and without a cache-busting query. Offline test: `node --test scripts/pages.test.mjs`.
 - `.github/workflows/refresh-and-deploy.yml` — scheduled/manual catalog refresh, data checks, build and deployment
 - `.github/workflows/refresh-oib-data.yml` — manual OIB refresh, data checks, build and deployment
-- `.github/workflows/publish-mcp.yml` — publishes the standalone MCP package
+- `.github/workflows/publish-mcp.yml` — checks and publishes the standalone MCP package
 
 The push deploy filters exclude repository documentation, agent instructions, `.github/**`, `mcp/**`, test-only files, generated data, and data-refresh-only public assets. Keep application source, generators, `package.json`, and site-facing files under `public/` outside the exclusion list; MCP-only and test-only changes must not trigger a Pages deployment.
 

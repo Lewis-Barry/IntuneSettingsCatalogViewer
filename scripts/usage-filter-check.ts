@@ -15,7 +15,8 @@
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
-import { hasUsage, type SettingDefinition } from '../src/lib/types';
+import { matchesDeprecatedFilter } from '../src/lib/catalog-filters';
+import { getSettingScope, hasUsage, type SettingDefinition } from '../src/lib/types';
 
 // ── Flag semantics ──
 assert.ok(hasUsage('configuration', 'configuration'));
@@ -40,6 +41,19 @@ assert.ok(!hasUsage('noncompliance', 'compliance'));
 assert.ok(hasUsage(' configuration , compliance ', 'compliance'));
 
 console.log('Flag semantics: OK');
+
+// ── Scope: a CSP path without ./Device or ./User applies to the device ──
+assert.strictEqual(getSettingScope('./Device/Vendor/MSFT/Policy'), 'device');
+assert.strictEqual(getSettingScope('./User/Vendor/MSFT/Policy'), 'user');
+assert.strictEqual(getSettingScope('./Vendor/MSFT/Firewall'), 'device');
+assert.strictEqual(getSettingScope('com.apple.mcx'), 'unknown');
+assert.strictEqual(getSettingScope(undefined), 'unknown');
+
+// ── Deprecated filter: Microsoft's own marker, in the name or opening the description ──
+assert.ok(matchesDeprecatedFilter({ displayName: 'Old setting (Deprecated)' }, true));
+assert.ok(matchesDeprecatedFilter({ displayName: 'Old setting', description: 'Deprecated. Use another.' }, true));
+assert.ok(!matchesDeprecatedFilter({ displayName: 'Block deprecated COM objects' }, true));
+assert.ok(matchesDeprecatedFilter({ displayName: 'Block deprecated COM objects' }, false));
 
 // ── Against real data, when it has been fetched ──
 const SETTINGS_FILE = path.resolve(__dirname, '..', 'data', 'settings.json');

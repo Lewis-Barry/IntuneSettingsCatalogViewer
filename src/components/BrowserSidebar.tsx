@@ -1,27 +1,23 @@
 'use client';
 
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback } from 'react';
+import { useHydrated } from '@/lib/useHydrated';
+import { useIsDesktop } from '@/lib/useMediaQuery';
 
 const MIN_SIDEBAR = 200;
 const MAX_SIDEBAR = 600;
 
 /**
  * Sidebar open/width/resize state shared by the catalog and OIB browsers.
- * On first client render the drawer is closed on mobile, then React takes over.
+ * Until the user opens or closes it, the sidebar is open on desktop and closed on mobile.
  */
 export function useBrowserSidebar() {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const isDesktop = useIsDesktop();
+  const [chosenOpen, setSidebarOpen] = useState<boolean | null>(null);
+  const sidebarOpen = chosenOpen ?? isDesktop;
   const [sidebarWidth, setSidebarWidth] = useState(320);
-  const [sidebarHydrated, setSidebarHydrated] = useState(false);
+  const sidebarHydrated = useHydrated();
   const isResizing = useRef(false);
-
-  // We check window.matchMedia directly because the useIsDesktop hook hasn't
-  // updated its state yet when this first effect fires (stale closure).
-  useEffect(() => {
-    const isMobile = !window.matchMedia('(min-width: 768px)').matches;
-    if (isMobile) setSidebarOpen(false);
-    setSidebarHydrated(true);
-  }, []);
 
   const handleResizeStart = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -106,6 +102,7 @@ export default function BrowserSidebar({
       <div className="flex flex-1 overflow-hidden relative">
         {/* Category sidebar — drawer on mobile, inline on desktop */}
         <aside
+          inert={sidebarHydrated && !sidebarOpen}
           className={`${!sidebarHydrated ? 'sidebar-mobile-init ' : ''}${
             isDesktop
               ? 'flex-shrink-0 border-r border-fluent-border bg-white dark:bg-[#1c1c1e] overflow-hidden transition-all duration-200'

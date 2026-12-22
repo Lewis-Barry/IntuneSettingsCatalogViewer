@@ -59,7 +59,8 @@ function createWorker(cached?: CachedSearchIndex, unavailable = false, data = do
   runInContext(code, context);
   return {
     ensure: () => context.api.ensureIndex(''),
-    search: (query: string, limit = 200, filters?: SearchFilters): SearchIndexEntry[] => context.api.runSearch(query, limit, filters),
+    search: (query: string, limit = 200, filters?: SearchFilters): SearchIndexEntry[] => context.api.runSearch(query, limit, filters).results,
+    total: (query: string, limit = 200, filters?: SearchFilters): number => context.api.runSearch(query, limit, filters).total,
     fetches: () => fetches,
     cacheReads: () => cacheReads,
     written,
@@ -84,6 +85,13 @@ async function main() {
     for (const hits of Map.groupBy(cold.search(query), (doc) => doc.categoryId).values()) {
       assert.equal(countSearchRoots(hits), groupSettings(hits.map((hit) => definitions.get(hit.id)!)).rootSettings.length);
     }
+  }
+  // The limit must cut the ranked list, not the list before it is ranked.
+  for (const query of ['windows', 'device', 'allow']) {
+    const everything = cold.search(query, documents.length);
+    assert.ok(everything.length > 200);
+    assert.equal(JSON.stringify(cold.search(query, 200)), JSON.stringify(everything.slice(0, 200)), `best 200 for "${query}"`);
+    assert.equal(cold.total(query, 200), everything.length);
   }
   console.log('Cold/warm ranking parity: 42 query/limit combinations; one cold download, zero warm downloads');
 

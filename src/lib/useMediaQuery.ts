@@ -1,25 +1,19 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 
 /**
  * SSR-safe hook that tracks whether a CSS media query matches.
  * Returns `defaultValue` during SSR / first render, then updates to the real value.
  */
 export function useMediaQuery(query: string, defaultValue = false): boolean {
-  const [matches, setMatches] = useState(defaultValue);
-
-  useEffect(() => {
+  const subscribe = useCallback((onChange: () => void) => {
     const mql = window.matchMedia(query);
-    // Set the initial value immediately
-    setMatches(mql.matches);
-
-    const handler = (e: MediaQueryListEvent) => setMatches(e.matches);
-    mql.addEventListener('change', handler);
-    return () => mql.removeEventListener('change', handler);
+    mql.addEventListener('change', onChange);
+    return () => mql.removeEventListener('change', onChange);
   }, [query]);
 
-  return matches;
+  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => defaultValue);
 }
 
 /** True when viewport is >= 768px (Tailwind `md` breakpoint) */

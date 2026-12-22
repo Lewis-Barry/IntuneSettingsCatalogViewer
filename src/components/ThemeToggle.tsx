@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { applySiteTheme, getNextTheme, getStoredTheme, type SiteTheme } from '@/lib/theme';
+import { useHydrated } from '@/lib/useHydrated';
 
 /**
  * Theme toggle that persists the user's theme choice in localStorage.
@@ -15,11 +16,9 @@ export default function ThemeToggle({
   className?: string;
   showLabel?: boolean;
 }) {
-  const [theme, setTheme] = useState<SiteTheme>('dark');
-
-  useEffect(() => {
-    setTheme(getStoredTheme());
-  }, []);
+  const [chosen, setTheme] = useState<SiteTheme | null>(null);
+  const hydrated = useHydrated();
+  const theme = chosen ?? (hydrated ? getStoredTheme() : 'dark');
 
   const toggle = () => {
     const nextTheme = getNextTheme(theme);

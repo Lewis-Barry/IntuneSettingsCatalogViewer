@@ -2,13 +2,13 @@
 
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { search as flexSearch, ensureIndex } from '@/lib/search';
-import type { SearchIndexEntry } from '@/lib/types';
+import type { SearchResults } from '@/lib/types';
 import type { SearchFilters } from '@/lib/catalog-filters';
 import { useHydrated } from '@/lib/useHydrated';
 
 interface SearchBarProps {
-  /** `null` = the box was cleared; `[]` = a search ran and matched nothing. */
-  onSearchResults?: (results: SearchIndexEntry[] | null) => void;
+  /** `null` = the box was cleared; a total of 0 = a search ran and matched nothing. */
+  onSearchResults?: (search: SearchResults | null) => void;
   onQueryChange?: (query: string) => void;
   placeholder?: string;
   localSearch?: boolean;
@@ -39,8 +39,8 @@ export default function SearchBar({
       setIsLoading(true);
       setFailed(false);
       try {
-        const results = await flexSearch(query, 200, filters);
-        if (!cancelled && sequence === searchSeqRef.current) onSearchResults?.(results);
+        const search = await flexSearch(query, 200, filters);
+        if (!cancelled && sequence === searchSeqRef.current) onSearchResults?.(search);
       } catch (error) {
         if (cancelled) return;
         setFailed(true);

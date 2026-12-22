@@ -57,6 +57,14 @@ function instanceSettingIds(instance: DraftPolicy['settings'][number]['settingIn
   return ids;
 }
 
+function findInstance(instance: SettingInstance, id: string): SettingInstance | undefined {
+  if (instance.settingDefinitionId === id) return instance;
+  for (const child of instanceChildren(instance)) {
+    const found = findInstance(child, id);
+    if (found) return found;
+  }
+}
+
 function endpointSecurityBrowse(browse: BrowseProps, catalog: EditorCatalog | null, platform: CommunityPlatform) {
   if (!catalog) return browse;
   const counts = new Map<string, number>();
@@ -139,12 +147,13 @@ function WufbPolicySummary({ policy }: { policy: DraftPolicy }) {
   ) : <p className="mt-3 text-sm text-fluent-text-secondary">No client settings configured.</p>;
 }
 
-function WufbPolicyBuilder({ initial, browse, navigation, onBack, onSave }: {
+function WufbPolicyBuilder({ initial, browse, navigation, onBack, onChange, onDone }: {
   initial: DraftPolicy;
   browse: BrowseProps;
   navigation: ReactNode;
   onBack: () => void;
-  onSave: (policy: DraftPolicy) => void;
+  onChange: (policy: DraftPolicy) => void;
+  onDone: () => void;
 }) {
   const template = getWindowsUpdateTemplate(WUFB_POLICY_TYPE);
   const fields = useMemo(() => template?.fields.filter((field) => !field.readOnly) ?? [], [template]);
@@ -167,20 +176,29 @@ function WufbPolicyBuilder({ initial, browse, navigation, onBack, onSave }: {
     });
   }, [fields, deferredQuery, template?.resourceType]);
   const configuredCount = fields.filter((field) => settings[field.name] != null).length;
-  const setSetting = (key: string, value: unknown) => setSettings((current) => ({ ...current, [key]: value }));
+  const saveDraft = (values: Record<string, unknown>) => onChange({
+    key: initial.key,
+    name: initial.name,
+    description: initial.description,
+    platforms: 'windows10',
+    technologies: 'mdm',
+    settings: [],
+    windowsUpdatePolicy: { resourceType: WUFB_POLICY_TYPE, graphPolicy: createWufbPolicyGraph(initial.name, initial.description, values) },
+  });
+  const isValid = (key: string, value: unknown) => {
+    try { createWufbPolicyGraph(initial.name, initial.description, { [key]: value }); return true; } catch { return false; }
+  };
+  const setSetting = (key: string, value: unknown) => {
+    const next = { ...settings, [key]: value };
+    setSettings(next);
+    // Only valid values: a saved draft with an invalid one cannot be opened again.
+    saveDraft(Object.fromEntries(Object.entries(next).filter(([name, item]) => isValid(name, item))));
+  };
 
   const save = () => {
     try {
-      const graphPolicy = createWufbPolicyGraph(initial.name, initial.description, settings);
-      onSave({
-        key: initial.key,
-        name: initial.name,
-        description: initial.description,
-        platforms: 'windows10',
-        technologies: 'mdm',
-        settings: [],
-        windowsUpdatePolicy: { resourceType: WUFB_POLICY_TYPE, graphPolicy },
-      });
+      saveDraft(settings);
+      onDone();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     }
@@ -875,10 +893,8 @@ function PolicySettings({ policy, setPolicy, browse, onBack, onDone }: {
         browse={browse}
         navigation={navigation}
         onBack={onBack}
-        onSave={(next) => {
-          setPolicy(() => next);
-          onDone();
-        }}
+        onChange={(next) => setPolicy(() => next)}
+        onDone={onDone}
       />
     );
   }
@@ -940,6 +956,7 @@ function CatalogSettingValues({ setting, rootId, saved, onStage, onEdit }: {
 }) {
   const [instance, setInstance] = useState<SettingInstance | null>(null);
   const [error, setError] = useState('');
+  const edited = useRef<SettingInstance | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -949,7 +966,8 @@ function CatalogSettingValues({ setting, rootId, saved, onStage, onEdit }: {
         if (!definition) throw new Error('The required setting definition could not be loaded.');
         const next = saved && instanceSettingIds(saved).has(setting.id) ? saved
           : setting.id === rootId ? createInstance(definition, getDefinition)
-          : createInstanceWithRequiredChild(definition, setting.id, getDefinition, saved);
+          // Adding another setting under the same parent changes `saved`; the value typed here must survive that.
+          : createInstanceWithRequiredChild(definition, setting.id, getDefinition, saved, 0, edited.current);
         if (!cancelled) {
           setInstance(next);
           onStage(setting.id, next);
@@ -970,7 +988,7 @@ function CatalogSettingValues({ setting, rootId, saved, onStage, onEdit }: {
             instance={instance}
             hideHeading
             optionsAsButtons
-            onChange={(next) => { setInstance(next); onStage(setting.id, next); onEdit?.(next); }}
+            onChange={(next) => { edited.current = findInstance(next, setting.id); setInstance(next); onStage(setting.id, next); onEdit?.(next); }}
           />
         </div>
       ) : <p className="text-sm text-fluent-text-secondary">Loading values…</p>}

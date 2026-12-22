@@ -286,6 +286,12 @@ export interface SearchIndexEntry {
   settingType: string;
 }
 
+/** The best matches, plus how many settings matched in all. */
+export interface SearchResults {
+  results: SearchIndexEntry[];
+  total: number;
+}
+
 /** Catalogs the browser can show. */
 export type CatalogUsage = 'configuration' | 'compliance';
 
@@ -365,11 +371,12 @@ export function detectMatchSources(
 
 // ─── Helpers ───
 
-/** Derive scope from baseUri */
+/** Derive scope from baseUri. A CSP path that starts at ./Vendor, with no ./Device or ./User, is device scope. */
 export function getSettingScope(baseUri?: string): SettingScope {
-  if (!baseUri) return 'unknown';
-  if (baseUri.toLowerCase().includes('/device/')) return 'device';
-  if (baseUri.toLowerCase().includes('/user/')) return 'user';
+  const uri = baseUri?.toLowerCase() ?? '';
+  if (uri.includes('/device/')) return 'device';
+  if (uri.includes('/user/')) return 'user';
+  if (uri.startsWith('./vendor/')) return 'device';
   return 'unknown';
 }
 

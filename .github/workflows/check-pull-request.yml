@@ -6,7 +6,7 @@ on:
       - '**/*.md'
       - 'docs/**'
       - 'LICENSE'
-      # Community pack submissions are reviewed by hand; a pull request that touches only these runs nothing.
+      # check-community-packs.yml checks these; a pull request that touches only them runs nothing here.
       - 'community-packs/**'
 
 permissions:
@@ -28,6 +28,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - run: npm run lint
       - name: Select affected checks
         id: select
         env:
@@ -53,6 +54,9 @@ jobs:
         run: npm run generate-changelog-settings
       - name: Build site
         if: steps.select.outputs.site == 'true'
+        env:
+          # Not a real Worker: it turns the submit panel on so the browser tests can cover it.
+          NEXT_PUBLIC_COMMUNITY_API: http://127.0.0.1:9
         run: npm run build-policy-pack-downloads && npm --ignore-scripts run build
       - name: Check Pages packaging and verification
         if: steps.select.outputs.site == 'true'

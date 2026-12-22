@@ -48,7 +48,7 @@ const wufbFields: WindowsUpdateField[] = [
     ],
   },
   { name: 'qualityUpdatesDeferralPeriodInDays', type: 'Int32', description: 'Defers quality updates by this many days.', minimum: 0, maximum: 30 },
-  { name: 'featureUpdatesDeferralPeriodInDays', type: 'Int32', description: 'Defers feature updates by this many days.', minimum: 0, maximum: 30 },
+  { name: 'featureUpdatesDeferralPeriodInDays', type: 'Int32', description: 'Defers feature updates by this many days.', minimum: 0, maximum: 365 },
   { name: 'qualityUpdatesPaused', type: 'Boolean', description: 'Pauses quality updates for up to 35 days.' },
   { name: 'featureUpdatesPaused', type: 'Boolean', description: 'Pauses feature updates for up to 35 days.' },
   { name: 'qualityUpdatesPauseExpiryDateTime', type: 'DateTimeOffset', description: 'Expiry date of the quality update pause.', readOnly: true },

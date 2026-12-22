@@ -8,7 +8,7 @@ import SettingsList from './SettingsList';
 import SearchBar from './SearchBar';
 import PlatformFilter from './PlatformFilter';
 import { ServerIcon } from './PlatformIcons';
-import type { BrowseTreeNode, SettingDefinition, SearchIndexEntry } from '@/lib/types';
+import type { BrowseTreeNode, SettingDefinition, SearchResults } from '@/lib/types';
 import { countVisibleSettings, groupSettings } from '@/lib/settings-grouping';
 import { matchesWindowsCompatibility, type WindowsCompatibility } from '@/lib/sku-labels';
 import { countSearchRoots, matchesDeprecatedFilter, matchesPlatformFilter, PLATFORM_ALIASES } from '@/lib/catalog-filters';
@@ -121,7 +121,7 @@ export default function SettingsCatalogBrowser({
   const { categoryMap } = maps;
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [selectedCategoryName, setSelectedCategoryName] = useState<string>('');
-  const [searchResults, setSearchResults] = useState<SearchIndexEntry[] | null>(null);
+  const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedPlatforms, setSelectedPlatforms] = useState<string[]>(picker ? [picker.platform] : []);
@@ -291,9 +291,9 @@ export default function SettingsCatalogBrowser({
     [browseIds, loadSettingsForCategories, selectedCategoryId, windowsCompatibility, searchQuery]
   );
 
-  const handleSearchResults = useCallback((results: SearchIndexEntry[] | null) => {
+  const handleSearchResults = useCallback((search: SearchResults | null) => {
     if (windowsCompatibility) return;
-    setSearchResults(results);
+    setSearchResults(search);
     // A category still downloading must not replace these results when it lands.
     pendingCategoryIdRef.current = null;
     setLoadingCategoryId(null);
@@ -339,7 +339,7 @@ export default function SettingsCatalogBrowser({
         matchingCount = countVisibleSettings((settingsByCategory[node.id] || []).filter(
           (s) =>
             (selectedPlatforms.length === 0 || matchesPlatformFilter(s.applicability?.platform, selectedPlatforms)) &&
-            matchesDeprecatedFilter(s.displayName, deprecatedOnly)
+            matchesDeprecatedFilter(s, deprecatedOnly)
         ));
       } else {
         matchingCount = countMatching(filterCounts?.[node.id], selectedPlatforms, deprecatedOnly)[0];
@@ -394,7 +394,7 @@ export default function SettingsCatalogBrowser({
       );
     }
     if (deprecatedOnly) {
-      settings = settings.filter((s) => matchesDeprecatedFilter(s.displayName, deprecatedOnly));
+      settings = settings.filter((s) => matchesDeprecatedFilter(s, deprecatedOnly));
     }
     if (endpointSecurity) settings = settings.filter((setting) => isEndpointSecuritySetting(setting, endpointRootIds));
 
@@ -594,14 +594,14 @@ export default function SettingsCatalogBrowser({
                 categoryMap={categoryMap}
               />
             )
-          ) : searchQuery.trim() && searchResults?.length ? (
+          ) : searchQuery.trim() && searchResults?.total ? (
             <CatalogSearchResults
-              results={searchResults}
+              {...searchResults}
               query={searchQuery}
               maps={maps}
               loaded={loadedSettingsByCategory}
             />
-          ) : searchQuery.trim() && searchResults?.length === 0 ? (
+          ) : searchQuery.trim() && searchResults ? (
             <div role="status" className="p-6 text-fluent-base text-fluent-text-secondary">
               No settings match “{searchQuery}”.
             </div>
@@ -633,8 +633,7 @@ const SEARCH_BATCH = 8;
 
 /** One complete category per request, in the order of its highest-ranked hit.
  * The parent clears results on any query/scope change, cancelling this batch. */
-function CatalogSearchResults({ results, query, maps, loaded }: {
-  results: SearchIndexEntry[];
+function CatalogSearchResults({ results, total, query, maps, loaded }: SearchResults & {
   query: string;
   maps: ReturnType<typeof catalogMaps>;
   loaded: Record<string, SettingDefinition[]>;
@@ -695,7 +694,9 @@ function CatalogSearchResults({ results, query, maps, loaded }: {
   return (
     <div>
       <div role="status" className="px-4 py-3 border-b border-fluent-border bg-white dark:bg-[#1c1c1e] sticky top-0 z-10 text-fluent-base font-semibold text-fluent-blue">
-        {count.toLocaleString()} matching {count === 1 ? 'setting' : 'settings'} across {ranked.length} {ranked.length === 1 ? 'category' : 'categories'}
+        {total > results.length
+          ? `Best ${results.length} of ${total.toLocaleString()} matching settings`
+          : `${count.toLocaleString()} matching ${count === 1 ? 'setting' : 'settings'}`} across {ranked.length} {ranked.length === 1 ? 'category' : 'categories'}
         {ready < ranked.length && ` · ${ready} loaded${missing ? '…' : ''}`}
       </div>
       {visible.map(([id]) => {

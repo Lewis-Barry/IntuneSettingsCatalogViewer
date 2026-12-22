@@ -12,6 +12,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import { hasUsage } from '../src/lib/types';
 import { getAccessToken, graphGet, fetchAllPages } from './graph';
 
 // ─── Config ───
@@ -54,6 +55,27 @@ export function assertNotMassRemoval(currentCount: number, previousCount: number
       `Graph returned ${currentCount} settings, more than 10% fewer than the ${previousCount} on disk — refusing to overwrite. ` +
         'If the drop is real, delete data/settings.json and run again.'
     );
+  }
+}
+
+type Catalog = Record<'settings' | 'categories', Array<Record<string, unknown>>>;
+
+/** Compliance is ~0.2% of the settings, so an empty answer for it would pass the combined check above.
+ *  Half, not 10%: Microsoft has dropped 20% of the categories in one day, and compliance has only a few dozen records. */
+export function assertCatalogsComplete(current: Catalog, previous: Catalog): void {
+  assertNotMassRemoval(current.settings.length, previous.settings.length);
+  for (const { usage } of CATALOGS) {
+    for (const kind of ['settings', 'categories'] as const) {
+      const count = (records: Catalog[typeof kind]) => records.filter((r) => hasUsage(r.settingUsage as string | undefined, usage)).length;
+      const now = count(current[kind]);
+      const before = count(previous[kind]);
+      if (now < before / 2) {
+        throw new Error(
+          `Graph returned ${now} ${usage} ${kind}, fewer than half of the ${before} on disk — refusing to overwrite. ` +
+            `If the drop is real, delete data/${kind}.json and run again.`
+        );
+      }
+    }
   }
 }
 
@@ -150,8 +172,9 @@ async function main() {
 
   // A partial answer from Graph must not be saved: the changelog would log the
   // missing settings as "removed" and the site would deploy without them.
-  const previousSettings: unknown[] = existingSettings ? JSON.parse(existingSettings) : [];
-  assertNotMassRemoval(allSettings.length, previousSettings.length);
+  const previousSettings: Catalog['settings'] = existingSettings ? JSON.parse(existingSettings) : [];
+  const previousCategories: Catalog['categories'] = existingCategories ? JSON.parse(existingCategories) : [];
+  assertCatalogsComplete({ settings: allSettings, categories: allCategories }, { settings: previousSettings, categories: previousCategories });
 
   // settings.json is written without indentation: it is ~69 MB pretty-printed
   // and GitHub rejects files over 100 MB.

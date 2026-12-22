@@ -9,6 +9,7 @@ import { generateCombinedPackCsv, generateCombinedPackHtml } from '@/lib/policy-
 import {
   buildCombinedPolicies,
   findSettingGroups,
+  mergeBlockers,
   planCombinedPolicies,
   resolveSettingConflicts,
   settingConflictRows,
@@ -227,6 +228,8 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
       const loaded = (await Promise.all(selectedPacks.map(loadPack))).flat();
       const found = findSettingGroups(loaded);
       found.forEach(settingConflictRows);
+      const blockers = mergeBlockers(loaded, found);
+      if (blockers.length) throw new Error(['These packs cannot be combined. Deselect one of them:', ...blockers].join('\n'));
       setSources(loaded);
       setGroups(found);
     } catch (reason) {
@@ -443,7 +446,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
         >
           {busy ? 'Comparing…' : sources ? 'Compare again' : 'Compare selected packs'}
         </button>
-        {error && !sources && <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p>}
+        {error && !sources && <p role="alert" className="whitespace-pre-line text-sm text-red-700 dark:text-red-400">{error}</p>}
       </div>
 
       {sources && (

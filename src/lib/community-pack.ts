@@ -630,16 +630,17 @@ function containsDefinition(definition: SettingDefinition, targetId: string, loo
   });
 }
 
-/** Builds the required ancestor path plus required siblings when a user selects a nested setting. */
+/** Builds the required ancestor path plus required siblings when a user selects a nested setting. `target` is that setting's own value, if it already has one. */
 export function createInstanceWithRequiredChild(
   definition: SettingDefinition,
   targetId: string,
   lookup: DefinitionLookup,
   existing?: SettingInstance,
   depth = 0,
+  target?: SettingInstance,
 ): SettingInstance {
   if (depth > LIMITS.depth) throw new Error('Settings are nested too deeply.');
-  if (definition.id === targetId) return existing ?? createInstance(definition, lookup, depth);
+  if (definition.id === targetId) return target ?? existing ?? createInstance(definition, lookup, depth);
 
   let savedChildren = existing?.['@odata.type'] === INSTANCE.groupCollection
     ? existing.groupSettingCollectionValue[0]?.children ?? []
@@ -654,7 +655,7 @@ export function createInstanceWithRequiredChild(
     if (!child) throw new Error(`Required setting ${id} could not be loaded.`);
     const saved = savedChildren.find((item) => item.settingDefinitionId === id);
     return includesTarget(id)
-      ? createInstanceWithRequiredChild(child, targetId, lookup, saved, depth + 1)
+      ? createInstanceWithRequiredChild(child, targetId, lookup, saved, depth + 1, target)
       : saved ?? createInstance(child, lookup, depth + 1);
   };
 

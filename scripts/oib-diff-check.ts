@@ -139,6 +139,16 @@ const N = (cat: string, label: string, v: string) => `Win - OIB - ES - ${cat} - 
   assert.ok(added.every((c) => c.kind === 'added'));
 }
 
+// ── a changed child is reported as itself, not also as its unchanged parent ──
+{
+  const nested = (childOption: string): OIBPolicy => ({
+    ...pol(N('Defender', 'Nested', '3.7'), {}),
+    settings: [{ definitionId: 'parent', value: { type: 'choice', optionId: 'parent_on', children: [{ definitionId: 'child', value: { type: 'choice', optionId: childOption } }] } }],
+  });
+  const d = diffVersions('v3.7', [nested('child_a')], 'v3.8', [nested('child_b')]);
+  assert.deepEqual(d.policies[0].settingChanges.map((c) => [c.kind, c.definitionId]), [['changed', 'child']]);
+}
+
 // ── whitespace-only name difference is not a rename ──
 {
   const d = diffVersions(

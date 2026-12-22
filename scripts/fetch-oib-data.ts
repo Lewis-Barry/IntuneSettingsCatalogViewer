@@ -196,16 +196,14 @@ async function fetchManifestIds(folder: string, ref: string): Promise<Map<string
   return map;
 }
 
-async function fetchPlatformPolicies(
+export async function fetchPlatformPolicies(
   folder: string,
   catalogPath: string,
   ref: string,
   manifest: Map<string, string>
 ): Promise<OIBPolicy[]> {
   const files = await listDirectory(catalogPath, ref);
-  if (!files) return [];
-
-  const jsonFiles = files.filter((f) => f.type === 'file' && f.name.endsWith('.json'));
+  const jsonFiles = (files ?? []).filter((f) => f.type === 'file' && f.name.endsWith('.json'));
   const policies: OIBPolicy[] = [];
 
   for (const file of jsonFiles) {
@@ -232,6 +230,8 @@ async function fetchPlatformPolicies(
       console.error(`   FAILED ${file.name} — ${err}`);
     }
   }
+  // Old release tags may predate this folder; on main its absence means it moved, and saving would drop the platform.
+  if (!policies.length && ref === OIB_BRANCH) throw new Error(`No ${folder} policies found in ${catalogPath} on ${ref} — refusing to save.`);
   return policies;
 }
 

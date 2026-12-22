@@ -8,7 +8,7 @@ import {
   INSTANCE, createInstanceWithRequiredChild, instanceChildren, isCompatible, isIntegerDefinition, isKnownTechnologies, optionChildIds, parseImportedPolicy,
   requiredIds, validatePolicy,
 } from '../../src/lib/community-pack.ts';
-import { COMMUNITY_PLATFORM_IDS, COMMUNITY_TECHNOLOGIES, type CommunityPlatform } from '../../src/lib/community-constants.ts';
+import { COMMUNITY_PLATFORM_IDS, COMMUNITY_PLATFORMS, COMMUNITY_TECHNOLOGIES, type CommunityPlatform } from '../../src/lib/community-constants.ts';
 import { SettingInstanceSchema, type SettingInstance } from '../../src/lib/export-schemas.ts';
 import { hasUsage, isDeprecated, isDeprecatedOption, type SettingDefinition } from '../../src/lib/types.ts';
 import { endpointInstance } from '../../src/lib/endpoint-template.ts';
@@ -221,7 +221,12 @@ export function createPolicy(input: Input, byId: Map<string, SettingDefinition>,
   for (const id of values.keys()) if (!seen.has(id)) throw new Error(`${id} is not available under the selected parent options.`);
 
   const supported = definitions.map((definition) => (definition.applicability?.technologies ?? '').split(',').map((flag) => flag.trim()));
-  const technology = COMMUNITY_TECHNOLOGIES.find((item) => supported.every((flags) => flags.includes(item)));
+  const rootFlags = [...roots.keys()].flatMap((id) => (lookup(id)?.applicability?.technologies ?? '').split(',').map((flag) => flag.trim()));
+  // macOS and iOS policies carry two technologies and a setting needs only one of them; the policy claims those its settings support.
+  const apple = COMMUNITY_PLATFORMS[input.platform].technologies[0].split(',');
+  const technology = apple.length > 1 && supported.every((flags) => apple.some((item) => flags.includes(item)))
+    ? apple.filter((item) => rootFlags.includes(item)).join(',')
+    : COMMUNITY_TECHNOLOGIES.find((item) => supported.every((flags) => flags.includes(item)));
   if (!technology) throw new Error('These settings do not share a supported deployment technology; use separate policies.');
   const policy: PolicyBody = {
     name: input.name.trim(), description: input.description?.trim() ?? '', platforms: input.platform,

@@ -810,3 +810,79 @@ test('policy scopes line up when policy names wrap', async ({ page }) => {
     expect(new Set(positions).size).toBe(1);
   }
 });
+
+test('community editor keeps Windows Update values when the builder is left without Done', async ({ page }) => {
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  await page.getByRole('button', { name: '+ New policy', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('WUfB Ring 2');
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Windows Update', exact: true }).click();
+  const expand = (name: RegExp) => page.getByRole('row').filter({ hasText: name }).getByRole('button', { name: 'Expand setting', exact: true }).click();
+  await expand(/quality updates deferral period in days/i);
+  await page.getByLabel('Quality updates deferral period in days').fill('5');
+  // A value that is not valid yet must not stop the valid ones from being kept.
+  await expand(/feature updates deferral period in days/i);
+  await page.getByLabel('Feature updates deferral period in days').fill('9999');
+  await page.getByRole('button', { name: 'Back: Basics', exact: true }).click();
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Windows Update', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expand(/quality updates deferral period in days/i);
+  await expect(page.getByLabel('Quality updates deferral period in days')).toHaveValue('5');
+});
+
+test('community policy builder keeps a typed value when a sibling setting is added', async ({ page }) => {
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('button', { name: '2. Policies', exact: true }).click();
+  await page.getByRole('button', { name: '+ New policy', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Config Refresh policy');
+  await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
+  await page.getByRole('tab', { name: 'Settings Catalog', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('Config Refresh');
+  const row = (name: string) => page.locator('[role="row"]').filter({ has: page.getByText(name, { exact: true }) });
+  const cadence = row('Refresh cadence');
+  const cadenceInput = cadence.locator('..').getByRole('textbox', { name: 'Refresh cadence', exact: true });
+  await cadence.getByRole('button', { name: 'Expand setting', exact: true }).click();
+  await cadenceInput.fill('120');
+  await row('Config refresh').getByRole('button', { name: 'Expand setting', exact: true }).click();
+  await row('Config refresh').getByRole('button', { name: 'Add Config refresh', exact: true }).click();
+  await expect(row('Config refresh').getByRole('button', { name: 'Edit Config refresh', exact: true })).toBeVisible();
+  await cadence.getByRole('button', { name: 'Add Refresh cadence', exact: true }).click();
+  await expect(cadence.getByRole('button', { name: 'Edit Refresh cadence', exact: true })).toBeVisible();
+  await expect(cadenceInput).toHaveValue('120');
+});
+
+test('packs that can never be merged are named before any choices are asked for', async ({ page }) => {
+  await page.goto('/policy-packs/combine/');
+  await page.getByRole('checkbox', { name: 'Select Advanced Security Baseline for HoloLens 2', exact: true }).check();
+  await page.getByRole('tab', { name: /community/i }).click();
+  await page.getByRole('checkbox', { name: /^Select Blueprint for Secure Cloud/ }).check();
+  await page.getByRole('button', { name: 'Compare selected packs' }).click();
+  await expect(page.locator('main').getByRole('alert')).toContainText(/cannot be combined[\s\S]*"ASD Windows Hardening Guidelines"/);
+  await expect(page.getByLabel('Policy name prefix (optional)')).toHaveCount(0);
+});
+
+test('an expired session shows the sign-in button again after a failed submit', async ({ page }) => {
+  const headers = { 'access-control-allow-origin': '*' };
+  await page.route('**/me', (route) => route.fulfill({ headers, json: { login: 'octocat', id: 1 } }));
+  await page.route('**/submit', (route) => route.fulfill({ status: 401, headers, json: { error: 'Sign in again.' } }));
+  await page.addInitScript(() => {
+    sessionStorage.setItem('community-pack-session', 'expired');
+    localStorage.setItem('community-pack-draft:new', JSON.stringify({
+      kind: 'community-pack-draft', schema: 1, mode: 'new',
+      manifest: { id: 'session-test', version: '1.0', title: 'Session test', description: 'A pack used by the browser tests.', justification: 'This pack only exists so the browser tests can check what happens when a session has expired.' },
+      policies: [{ key: 'a', name: 'Delivery', description: '', platforms: 'windows10', technologies: 'mdm', settings: [{ settingInstance: {
+        '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance', settingDefinitionId: 'device_vendor_msft_policy_config_deliveryoptimization_domaxcacheage',
+        simpleSettingValue: { '@odata.type': '#microsoft.graph.deviceManagementConfigurationIntegerSettingValue', value: 5 },
+      } }] }],
+    }));
+  });
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('checkbox', { name: /GPL-3\.0-only/ }).check();
+  await page.getByRole('button', { name: '3. Review and submit' }).click();
+  await expect(page.getByRole('heading', { name: 'Submit for review' })).toBeVisible();
+  test.skip(await page.getByText('Online submission is not configured').isVisible(), 'built without NEXT_PUBLIC_COMMUNITY_API');
+  await page.getByRole('button', { name: 'Submit pull request' }).click();
+  await expect(page.locator('main').getByRole('alert')).toContainText('Sign in again.');
+  await expect(page.getByRole('button', { name: 'Sign in with GitHub' })).toBeVisible();
+});

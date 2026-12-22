@@ -117,6 +117,7 @@ function SubmitPanel({ submission, disabled, previousUrl, onDownload, onSubmitte
       onSubmitted(result.pullRequestUrl);
       setState({ status: 'done', url: result.pullRequestUrl });
     } catch (error) {
+      if (!getSession()) setUser(null);
       setState({ status: 'error', message: error instanceof Error ? error.message : String(error) });
     }
   };

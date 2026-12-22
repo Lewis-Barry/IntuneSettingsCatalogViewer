@@ -5,6 +5,7 @@ import { baselineIndex, baselineShard } from '../data.ts';
 import { reply, errorReply, capped, moreNote, readOnly } from '../format.ts';
 import { defaultVersion, type BaselineFamily, type BaselineSetting, type BaselineVersionMeta } from '../../src/lib/baseline-types.ts';
 import { diffBaselineVersions, type BaselineSettingChange } from '../../src/lib/baseline-diff.ts';
+import { valueText } from '../../src/lib/baseline-export.ts';
 
 type Resolved<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -64,7 +65,7 @@ export async function getBaseline(args: { family: string; version?: string; quer
 const changeLine = (c: BaselineSettingChange) => {
   const s = c.compare ?? c.base!;
   const name = `${c.parent ? `${c.parent} › ` : ''}**${s.displayName}**`;
-  return c.kind === 'changed' ? `- ${name}: ${c.base?.value ?? '—'} → ${c.compare?.value ?? '—'}` : `- ${name} = ${s.value ?? '—'}`;
+  return c.kind === 'changed' ? `- ${name}: ${valueText(c.base) || '—'} → ${valueText(c.compare) || '—'}` : `- ${name} = ${valueText(s) || '—'}`;
 };
 
 export async function compareBaselineVersions(args: { family: string; from: string; to: string }): Promise<Resolved<string>> {
@@ -135,4 +136,7 @@ export async function selfCheck(): Promise<void> {
   assert.ok(c.ok);
   const m = c.value.match(/(\d+) added · (\d+) removed · (\d+) changed/);
   assert.ok(m && Number(m[1]) + Number(m[2]) + Number(m[3]) > 0, 'diff has changes');
+  // The parent value is the same in both versions; only its child changed.
+  const versioned = (child: string): BaselineSetting => ({ settingDefinitionId: 'p', displayName: 'Encryption', value: 'Enabled', children: [{ settingDefinitionId: 'c', displayName: 'Protocols', value: child }] });
+  assert.equal(changeLine({ kind: 'changed', base: versioned('TLS 1.1'), compare: versioned('TLS 1.2') } as BaselineSettingChange), '- **Encryption**: Enabled; Protocols: TLS 1.1 → Enabled; Protocols: TLS 1.2');
 }

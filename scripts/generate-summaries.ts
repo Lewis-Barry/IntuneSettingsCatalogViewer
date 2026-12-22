@@ -34,6 +34,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { ChangelogEntry, ChangelogSummary } from '../src/lib/types';
+import { callModel, deepSeek, type ProviderCfg } from './ai-model';
 
 type Summary = ChangelogSummary;
 
@@ -158,51 +159,13 @@ function loadEnv() {
   }
 }
 
-interface ProviderCfg {
-  name: string;
-  apiKey: string;
-  model: string;
-  baseUrl: string; // OpenAI-compatible base URL
-  reasoningEffort?: 'low'; // DeepSeek only: thinking defaults to 'high' and can eat the whole token budget
-}
-
 function getProvider(): ProviderCfg | null {
-  if (process.env.DEEPSEEK_API_KEY) {
-    return { name: 'deepseek', baseUrl: 'https://api.deepseek.com', apiKey: process.env.DEEPSEEK_API_KEY, model: process.env.DEEPSEEK_MODEL ?? 'deepseek-flash', reasoningEffort: 'low' };
-  }
+  const cfg = deepSeek();
+  if (cfg) return cfg;
   if (process.env.OPENAI_API_KEY) {
     return { name: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: process.env.OPENAI_API_KEY, model: process.env.OPENAI_MODEL ?? 'gpt-4o-mini' };
   }
   return null;
-}
-
-async function callModel(system: string, user: string, cfg: ProviderCfg, maxTokens: number): Promise<string> {
-  const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${cfg.apiKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      model: cfg.model,
-      max_tokens: maxTokens, // generous: reasoning models burn tokens on thinking before answering
-      response_format: { type: 'json_object' },
-      ...(cfg.reasoningEffort && { reasoning_effort: cfg.reasoningEffort }),
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: user },
-      ],
-    }),
-  });
-  if (!res.ok) throw new Error(`${cfg.name} API ${res.status}: ${(await res.text()).slice(0, 300)}`);
-  const body = await res.json();
-
-  const choice = body.choices?.[0];
-  const text = choice?.message?.content ?? '';
-  if (!text) {
-    throw new Error(
-      `${cfg.model} returned empty content (finish_reason=${choice?.finish_reason ?? '?'}, ` +
-        `reasoning_content=${choice?.message?.reasoning_content ? 'present' : 'none'})`,
-    );
-  }
-  return text;
 }
 
 function extractJson(raw: string): Record<string, unknown> {

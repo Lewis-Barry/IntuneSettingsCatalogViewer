@@ -107,6 +107,8 @@ export async function selfCheck(): Promise<void> {
   assert.equal(policy['@odata.type'], WUFB_POLICY_TYPE);
   assert.equal(policy.qualityUpdatesDeferralPeriodInDays, 0);
   assert.equal((policy.installationSchedule as Record<string, unknown>)['@odata.type'], 'microsoft.graph.windowsUpdateScheduledInstall');
+  assert.equal(createWufbPolicyGraph('Broad ring', '', { featureUpdatesDeferralPeriodInDays: 365 }).featureUpdatesDeferralPeriodInDays, 365);
+  assert.throws(() => createWufbPolicyGraph('Bad policy', '', { featureUpdatesDeferralPeriodInDays: 366 }), /supported integer/);
   assert.throws(() => createWufbPolicyGraph('Bad policy', '', { audience: 'group' }), /not a configurable/);
   assert.throws(() => createWufbPolicyGraph('Bad policy', '', { qualityUpdatesDeferralPeriodInDays: 31 }), /supported integer/);
 }

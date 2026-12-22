@@ -9,7 +9,7 @@ import { useHydrated } from '@/lib/useHydrated';
 
 interface BrowserHeaderProps {
   title: string;
-  intro: React.ReactNode;
+  intro?: React.ReactNode;
   stats: React.ReactNode;
   isLoading: boolean;
   children: React.ReactNode;
@@ -21,7 +21,7 @@ export function BrowserHeader({ title, intro, stats, isLoading, children }: Brow
       <div className="flex items-start justify-between gap-4 mb-3">
         <div>
           <h1 className="text-fluent-2xl font-semibold text-fluent-text">{title}</h1>
-          <p className="text-fluent-sm text-fluent-text-secondary mt-0.5">{intro}</p>
+          {intro && <p className="text-fluent-sm text-fluent-text-secondary mt-0.5">{intro}</p>}
           <p className="text-fluent-sm text-fluent-text-secondary mt-1">
             {isLoading ? (
               <span className="inline-flex items-center gap-1.5">

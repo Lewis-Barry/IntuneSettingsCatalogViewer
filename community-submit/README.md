@@ -58,7 +58,7 @@ Set the repository Actions variable `NEXT_PUBLIC_COMMUNITY_API` to the Worker's 
 
 ## Reviewing submissions
 
-The Worker checks the submission schema only. The editor checks settings against the catalog before submitting. Pull requests that touch only `community-packs/` run no workflows, so check each one by hand: check out its branch and run `npm run check-community-packs`. The Worker skips the catalog check because loading the catalog took up to 64 requests and 25 MB of JSON per submission, over the Workers free plan limits.
+The Worker checks the submission schema only. The editor checks settings against the catalog before submitting. Each pull request then runs `npm run check-community-packs` (`.github/workflows/check-community-packs.yml`); the review itself is by hand. The Worker skips the catalog check because loading the catalog took up to 64 requests and 25 MB of JSON per submission, over the Workers free plan limits.
 
 Contributors accept the repository's `GPL-3.0-only` license in the editor, and the Worker writes that license into each manifest. Merging stays the maintainer's decision.
 

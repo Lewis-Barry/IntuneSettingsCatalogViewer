@@ -182,11 +182,12 @@ function diffInstances(baseLeaves: FlatSetting[], compareLeaves: FlatSetting[]):
   return changes;
 }
 
-/** Order-independent canonical form so collection reordering isn't a "change". */
+/** Order-independent canonical form so collection reordering isn't a "change". A choice's children are
+ *  left out: flattenOIBSettings lists each of them as its own leaf, where the change is reported. */
 function canonical(v: OIBValue): string {
   switch (v.type) {
     case 'choice':
-      return `choice:${v.optionId}` + (v.children ? `[${v.children.map((c) => c.definitionId + '=' + canonical(c.value)).sort().join(',')}]` : '');
+      return `choice:${v.optionId}`;
     case 'simple':
       return `simple:${String(v.value)}`;
     case 'choiceCollection':

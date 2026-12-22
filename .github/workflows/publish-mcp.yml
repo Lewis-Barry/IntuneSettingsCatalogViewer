@@ -61,6 +61,10 @@ jobs:
         working-directory: .
         run: npm ci --ignore-scripts
 
+      - name: Check generated policies
+        working-directory: .
+        run: npm run check-endpoint-policy
+
       - name: Self-check
         run: npm run check
         env:

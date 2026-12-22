@@ -1,3 +1,5 @@
+import { isDeprecated } from './types';
+
 export const PLATFORM_ALIASES: Record<string, string[]> = {
   android: ['android', 'androidEnterprise', 'aosp'],
   windows10: ['windows10'],
@@ -26,6 +28,6 @@ export function matchesPlatformFilter(platform: string | undefined, selected: st
   return !!parts && selected.some((key) => parts.some((part) => (PLATFORM_ALIASES[key] ?? [key]).includes(part)));
 }
 
-export function matchesDeprecatedFilter(name: string | undefined, deprecatedOnly: boolean): boolean {
-  return !deprecatedOnly || !!name?.toLowerCase().includes('deprecated');
+export function matchesDeprecatedFilter(setting: Parameters<typeof isDeprecated>[0], deprecatedOnly: boolean): boolean {
+  return !deprecatedOnly || isDeprecated(setting);
 }

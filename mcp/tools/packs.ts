@@ -16,7 +16,7 @@ import { COMMUNITY_PLATFORMS, communityDirectory, communityHref } from '../../sr
 import type { CommunityManifest } from '../../src/lib/community-pack.ts';
 import { WINDOWS_UPDATE_POLICY_TYPES } from '../../src/lib/windows-update-policy.ts';
 import {
-  collectSettingIds, findSettingGroups, settingConflictRows, settingDisplayName, settingValueText,
+  collectSettingIds, findSettingGroups, mergeBlockers, settingConflictRows, settingDisplayName, settingValueText,
   type CombinePolicyFile, type SettingDisplayInfo,
 } from '../../src/lib/policy-pack-combine.ts';
 import type { SettingDefinition } from '../../src/lib/types.ts';
@@ -253,8 +253,11 @@ export async function combinePolicyPacks(args: { packs: string[]; limit?: number
   })));
 
   let rows;
+  let blockers: string[];
   try {
-    rows = findSettingGroups(sources).flatMap((group) => settingConflictRows(group).map((row) => ({ group, row })));
+    const groups = findSettingGroups(sources);
+    blockers = mergeBlockers(sources, groups);
+    rows = groups.flatMap((group) => settingConflictRows(group).map((row) => ({ group, row })));
   } catch (err) {
     return { ok: false, error: `These packs cannot be compared safely: ${(err as Error).message}` };
   }
@@ -298,7 +301,9 @@ export async function combinePolicyPacks(args: { packs: string[]; limit?: number
     out.push('', `## Identical in several packs (${identical.length})`, ...shown.map(({ group, row: r }) =>
       `- ${name(r)} = ${value(r.instances.find((x) => x !== null))} — in ${[...new Set(group.candidates.filter((_, i) => r.instances[i] !== null).map((c) => `${c.baseline} ${c.version}`))].join(', ')}`), moreNote(more));
   }
-  out.push('', `Choose the values and download the combined, conflict-free policies at ${SITE}/policy-packs/combine/. Different Microsoft baselines are alternatives, not a recommendation to deploy them together.`);
+  out.push('', blockers.length
+    ? `**⚠ These packs cannot be merged into one set of policies:**\n${blockers.map((b) => `- ${b}`).join('\n')}\nDeploy them separately or combine other packs.`
+    : `Choose the values and download the combined, conflict-free policies at ${SITE}/policy-packs/combine/. Different Microsoft baselines are alternatives, not a recommendation to deploy them together.`);
   return { ok: true, value: out.join('\n') };
 }
 
@@ -376,6 +381,11 @@ export async function selfCheck(): Promise<void> {
   assert.ok(combo.ok, combo.ok ? '' : combo.error);
   const m = combo.value.match(/\*\*(\d+) need a choice\*\* .* (\d+) repeated with identical values/);
   assert.ok(m && Number(m[1]) > 0 && Number(m[2]) > 0, 'combine finds both conflicts and identical settings');
+  assert.match(combo.value, /download the combined/);
+  const blocked = await combinePolicyPacks({ packs: ['Advanced Security Baseline for HoloLens 2', 'Blueprint for Secure Cloud'] });
+  assert.ok(blocked.ok, blocked.ok ? '' : blocked.error);
+  assert.match(blocked.value, /cannot be merged into one set of policies[\s\S]*"ASD Windows Hardening Guidelines"/);
+  assert.doesNotMatch(blocked.value, /download the combined/, 'packs that cannot be merged are not sent to the combine page');
   const mixed = await combinePolicyPacks({ packs: [win.value.key, community.key] });
   assert.ok(mixed.ok, mixed.ok ? '' : mixed.error);
   assert.ok(!(await combinePolicyPacks({ packs: [win.value.key, win.value.key] })).ok, 'same pack twice is refused');

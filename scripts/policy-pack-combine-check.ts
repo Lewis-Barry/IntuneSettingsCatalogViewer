@@ -4,6 +4,7 @@ import {
   buildCombinedPolicies,
   findSettingConflicts,
   findSettingGroups,
+  mergeBlockers,
   planCombinedPolicies,
   resolveSettingConflicts,
   settingConflictOwner,
@@ -259,6 +260,20 @@ assert.throws(() => settingConflictRows(findSettingConflicts(duplicatePaths)[0])
 const unkeyed = [source('a', paths([{ children: [] }, { children: [] }])), source('b', paths([{ children: [] }]))];
 assert.throws(() => settingConflictRows(findSettingConflicts(unkeyed)[0]), /multiple unkeyed entries/);
 assert.equal(planCombinedPolicies([groupedInputs[0]])[0].name, 'Device - Local Security');
+
+// Policies that can never be merged are named before anyone is asked to choose values.
+const onTemplate = (item: CombinePolicyFile, templateId: string): CombinePolicyFile => ({ ...item, policy: { ...item.policy, templateReference: { templateId } } });
+const clash = [onTemplate(sources[0], 'template-1'), sources[1]];
+const clashConflicts = findSettingConflicts(clash);
+assert.deepEqual(mergeBlockers(sources, conflicts), []);
+assert.equal(mergeBlockers(clash, clashConflicts).length, 1);
+assert.match(mergeBlockers(clash, clashConflicts)[0], /"pack-a" \(pack-a v1\) and "pack-b" \(pack-b v1\).*template/);
+assert.throws(() => resolveSettingConflicts(clash, clashConflicts, {
+  [settingResolutionKey(clashConflicts[0], firstChildId)]: clashConflicts[0].candidates[0].key,
+  [settingResolutionKey(clashConflicts[0], secondChildId)]: clashConflicts[0].candidates[0].key,
+}), /"pack-a"/);
+const underOtherParent = [sources[0], source('pack-b', { '@odata.type': '#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance', settingDefinitionId: firstChildId, choiceSettingValue: { value: 'off', children: [] } })];
+assert.match(mergeBlockers(underOtherParent, findSettingConflicts(underOtherParent))[0], /different parent settings/);
 
 const singleton = findSettingGroups([sources[2]])[0];
 assert.equal(singleton.candidates.length, 1);

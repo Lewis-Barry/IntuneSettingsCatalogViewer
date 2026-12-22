@@ -1,4 +1,4 @@
-import type { SearchIndexEntry } from './types';
+import type { SearchIndexEntry, SearchResults } from './types';
 import { readSearchCache, writeSearchCache, type CachedSearchIndex } from './search-cache';
 import { compact, idQuery } from './id-query';
 import { unpackSearchIndex } from './catalog-wire';
@@ -12,7 +12,7 @@ type SearchWorkerRequest =
 
 type SearchWorkerResponse =
   | { id: number; type: 'ready' }
-  | { id: number; type: 'results'; results: SearchIndexEntry[] }
+  | ({ id: number; type: 'results' } & SearchResults)
   | { id: number; type: 'error'; message: string };
 
 let index: any = null;
@@ -109,12 +109,11 @@ async function ensureIndex(basePath: string): Promise<void> {
   return loadPromise;
 }
 
-function runSearch(query: string, limit: number, { categoryIds, endpointRootIds, platforms = [], deprecatedOnly = false }: SearchFilters = {}): SearchIndexEntry[] {
-  if (!index || !query.trim()) return [];
+function runSearch(query: string, limit: number, { categoryIds, endpointRootIds, platforms = [], deprecatedOnly = false }: SearchFilters = {}): SearchResults {
+  if (!index || !query.trim()) return { results: [], total: 0 };
 
   const categories = categoryIds ? new Set(categoryIds) : null;
   const endpoints = endpointRootIds ? new Set(endpointRootIds) : null;
-  const filtered = categories || endpoints || platforms.length || deprecatedOnly;
   const terms = query.split(',').map((term) => term.trim()).filter(Boolean);
   const fieldPriority: Record<string, number> = {
     displayName: 4,
@@ -125,7 +124,8 @@ function runSearch(query: string, limit: number, { categoryIds, endpointRootIds,
   const fieldScores = new Map<string, number>();
 
   for (const term of terms) {
-    const results = index.search(term, { limit: filtered ? documents.length : limit, enrich: false });
+    // Every match: the index knows nothing of the ranking and filters below, so its first few are not the best few.
+    const results = index.search(term, { limit: documents.length, enrich: false });
     for (const fieldResult of results) {
       const fieldScore = fieldPriority[fieldResult.field as string] ?? 1;
       for (const documentId of fieldResult.result) {
@@ -151,7 +151,7 @@ function runSearch(query: string, limit: number, { categoryIds, endpointRootIds,
   for (const [id] of fieldScores) {
     const doc = documentMap.get(id);
     if (!doc || (categories && !categories.has(doc.categoryId)) || !matchesPlatformFilter(doc.platform, platforms)
-      || !matchesDeprecatedFilter(doc.displayName, deprecatedOnly)) continue;
+      || !matchesDeprecatedFilter(doc, deprecatedOnly)) continue;
     if (endpoints && !isEndpointSecuritySetting({
       id: doc.id, rootDefinitionId: doc.rootDefinitionId, applicability: { technologies: doc.technologies },
     }, endpoints)) continue;
@@ -211,7 +211,7 @@ function runSearch(query: string, limit: number, { categoryIds, endpointRootIds,
     return a.displayName.localeCompare(b.displayName);
   });
 
-  return matched.slice(0, limit);
+  return { results: matched.slice(0, limit), total: matched.length };
 }
 
 const ctx = self as unknown as Worker;
@@ -229,7 +229,7 @@ ctx.onmessage = async (event: MessageEvent<SearchWorkerRequest>) => {
     ctx.postMessage({
       id: request.id,
       type: 'results',
-      results: runSearch(request.query, request.limit, request.filters),
+      ...runSearch(request.query, request.limit, request.filters),
     } satisfies SearchWorkerResponse);
   } catch (err) {
     ctx.postMessage({

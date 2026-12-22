@@ -15,7 +15,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash } from 'node:crypto';
-import { hasUsage, getSettingScope, type SettingDefinition, type SettingCategory, type CategoryTreeNode, type SearchIndexEntry } from '../src/lib/types';
+import { hasUsage, getSettingScope, isDeprecated, type SettingDefinition, type SettingCategory, type CategoryTreeNode, type SearchIndexEntry } from '../src/lib/types';
 import { getAsrRuleInfo } from '../src/lib/asr-rules';
 import { packByPath, packSearchIndex } from '../src/lib/catalog-wire';
 import { displayDefinition } from '../src/lib/setting-display';
@@ -297,7 +297,7 @@ function buildFilterCounts(settings: SettingDefinition[]) {
   for (const s of settings) {
     const parent = s.rootDefinitionId && s.rootDefinitionId !== s.id ? byId.get(s.rootDefinitionId) : undefined;
     const visible = !parent || getCspPath(s) !== getCspPath(parent);
-    const key = `${s.applicability?.platform ?? ''}|${s.displayName?.toLowerCase().includes('deprecated') ? 1 : 0}`;
+    const key = `${s.applicability?.platform ?? ''}|${isDeprecated(s) ? 1 : 0}`;
     const count = ((counts[s.categoryId] ??= {})[key] ??= [0, 0]);
     if (visible) count[0] += 1;
     count[1] += 1;
@@ -345,7 +345,7 @@ function buildBrowserVersions() {
 }
 
 function generatedOutputsAreFresh(): boolean {
-  const inputs = [SETTINGS_FILE, CATEGORIES_FILE, __filename, require.resolve('../src/lib/setting-display'), require.resolve('../src/lib/catalog-wire')];
+  const inputs = [SETTINGS_FILE, CATEGORIES_FILE, __filename, require.resolve('../src/lib/setting-display'), require.resolve('../src/lib/types'), require.resolve('../src/lib/catalog-wire')];
   const outputs = [
     SEARCH_INDEX_FILE,
     CATEGORY_TREE_FILE,
