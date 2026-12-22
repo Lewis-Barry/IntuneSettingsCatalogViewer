@@ -3,15 +3,11 @@
   "version": "Version 24H2",
   "templateId": "66df8dce-0166-4b82-92f7-1f74e3ca17a3_4",
   "totalSettings": 330,
-  "included": 328,
+  "included": 329,
   "exceptions": [
     {
       "id": "device_vendor_msft_policy_config_localsecurityauthority_configurelsaprotectedprocess",
-      "reason": "Duplicate top-level setting definition"
-    },
-    {
-      "id": "device_vendor_msft_policy_config_localsecurityauthority_configurelsaprotectedprocess",
-      "reason": "Duplicate top-level setting definition"
+      "reason": "Repeats an earlier setting with the same value"
     }
   ],
   "policies": [

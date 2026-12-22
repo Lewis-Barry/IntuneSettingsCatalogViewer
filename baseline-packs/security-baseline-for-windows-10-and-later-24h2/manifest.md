@@ -2,12 +2,11 @@
 
 Source template: `66df8dce-0166-4b82-92f7-1f74e3ca17a3_4`
 
-**328 of 330 top-level settings included; 2 exception(s). Included settings with omitted children are incomplete.**
+**329 of 330 top-level settings included; 1 exception(s). Included settings with omitted children are incomplete.**
 
 ## Exceptions
 
-- `device_vendor_msft_policy_config_localsecurityauthority_configurelsaprotectedprocess`: Duplicate top-level setting definition
-- `device_vendor_msft_policy_config_localsecurityauthority_configurelsaprotectedprocess`: Duplicate top-level setting definition
+- `device_vendor_msft_policy_config_localsecurityauthority_configurelsaprotectedprocess`: Repeats an earlier setting with the same value
 
 ## Policy files
 

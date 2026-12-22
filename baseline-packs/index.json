@@ -96,8 +96,8 @@
       "baseline": "Security Baseline for Windows 10 and later",
       "version": "Version 24H2",
       "directory": "security-baseline-for-windows-10-and-later-24h2",
-      "included": 328,
-      "exceptions": 2
+      "included": 329,
+      "exceptions": 1
     },
     {
       "baseline": "Security Baseline for Windows 10 and later",
