@@ -150,7 +150,10 @@ export default function SiteChrome({
               Try{' '}
               <a href="https://rmmguard.com" className="text-fluent-blue hover:underline">
                 rmmguard.com
-              </a>
+              </a> and
+              <a href="https://ezadt" className="text-fluent-blue hover:underline">
+                ezadt.com
+              </a> 
               {' · '}Last updated: <span className="font-medium">{lastUpdated ? new Date(lastUpdated).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : '—'}</span>
             </p>
           </div>
