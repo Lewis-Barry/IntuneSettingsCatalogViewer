@@ -151,8 +151,8 @@ export default function SiteChrome({
               <a href="https://rmmguard.com" className="text-fluent-blue hover:underline">
                 rmmguard.com
               </a> and
-              <a href="https://ezadt" className="text-fluent-blue hover:underline">
-                ezadt.com
+              <a href="https://ezadt.app" className="text-fluent-blue hover:underline">
+                ezadt.app
               </a> 
               {' · '}Last updated: <span className="font-medium">{lastUpdated ? new Date(lastUpdated).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : '—'}</span>
             </p>
