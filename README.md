@@ -8,6 +8,8 @@ Built with Next.js, TypeScript, and Tailwind CSS. Data is pulled daily from the 
 
 ![Next.js](https://img.shields.io/badge/Next.js-16-black) ![TypeScript](https://img.shields.io/badge/TypeScript-5-blue) ![Tailwind CSS](https://img.shields.io/badge/Tailwind-3.4-38bdf8) ![GitHub Pages](https://img.shields.io/badge/Hosted_on-GitHub_Pages-222) ![License](https://img.shields.io/badge/License-GPL--3.0-blue)
 
+![Intune Settings Catalog Viewer Screenshot](https://images.conditionalaccess.uk/2026/12/image.png)
+
 ## Live Site
 
 > **https://intunesettings.app**
