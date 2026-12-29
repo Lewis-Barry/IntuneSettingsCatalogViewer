@@ -150,7 +150,7 @@ export default function SiteChrome({
               Try{' '}
               <a href="https://rmmguard.com" className="text-fluent-blue hover:underline">
                 rmmguard.com
-              </a> and
+              </a> and 
               <a href="https://ezadt.app" className="text-fluent-blue hover:underline">
                 ezadt.app
               </a> 
