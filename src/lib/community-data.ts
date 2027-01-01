@@ -6,7 +6,7 @@ import {
   PackIdSchema,
   VersionSchema,
   POLICY_FILE_PATTERN,
-  countInstances,
+  communitySummaryProblems,
   zodMessages,
   type CommunityPackIndex,
   type CommunityPackVersion,
@@ -58,17 +58,9 @@ export function readCommunityVersion(directory: string, id: string, version: str
       problems.push(`policies/${summary.file}: ${zodMessages(result.error).join('; ')}`);
       continue;
     }
-    const policy = result.data;
-    const settingCount = policy.settings.reduce((sum, { settingInstance }) => sum + countInstances(settingInstance), 0);
-    const kind = policy.windowsUpdatePolicy ? 'windowsUpdate' : undefined;
-    if (policy.name !== summary.name || policy.platforms !== summary.platforms || policy.technologies !== summary.technologies ||
-        settingCount !== summary.settingCount || kind !== summary.kind) {
-      problems.push(`policies/${summary.file} does not match its manifest summary`);
-    }
-    policies.push({ ...policy, file: summary.file });
+    policies.push({ ...result.data, file: summary.file });
   }
-  const platforms = [...new Set(policies.map((policy) => policy.platforms))].sort();
-  if (platforms.join() !== [...manifest.platforms].sort().join()) problems.push('manifest platforms do not match the policies');
+  problems.push(...communitySummaryProblems(manifest, policies));
   if (problems.length) throw new Error(`${directory}\n  ${problems.join('\n  ')}`);
   return { manifest, policies };
 }

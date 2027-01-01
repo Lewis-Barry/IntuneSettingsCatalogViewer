@@ -29,7 +29,7 @@
   },
   "scripts": {
     "start": "tsx server.ts",
-    "check": "tsx check.ts",
+    "check": "tsx community-pack-check.ts && tsx check.ts",
     "build": "esbuild server.ts --bundle --alias:zod=./node_modules/zod --platform=node --format=esm --target=node22 --outfile=dist/server.js --banner:js=\"#!/usr/bin/env node\nimport { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\"",
     "prepublishOnly": "npm run build"
   },

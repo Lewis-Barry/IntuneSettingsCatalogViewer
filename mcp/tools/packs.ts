@@ -13,7 +13,7 @@ import { buildChildren } from '../../src/lib/custom-baseline-settings.ts';
 import { SettingInstanceSchema } from '../../src/lib/export-schemas.ts';
 import { isWrapperGroup, relabelWrapper } from '../../src/lib/community-catalog.ts';
 import { COMMUNITY_PLATFORMS, communityDirectory, communityHref } from '../../src/lib/community-constants.ts';
-import type { CommunityManifest } from '../../src/lib/community-pack.ts';
+import { communitySummaryProblems, type CommunityManifest } from '../../src/lib/community-pack.ts';
 import { WINDOWS_UPDATE_POLICY_TYPES } from '../../src/lib/windows-update-policy.ts';
 import {
   collectSettingIds, findSettingGroups, mergeBlockers, settingConflictRows, settingDisplayName, settingValueText,
@@ -126,25 +126,29 @@ export async function listPolicyPacks(args: { query?: string; source?: 'microsof
 
 type LoadedPolicy = { file: string; policy: PackPolicy; label: string; note?: string };
 
-async function loadPack(r: PackRef): Promise<{ policies: LoadedPolicy[]; exceptions: PackException[] }> {
+type LoadedPack = { policies: LoadedPolicy[]; exceptions: PackException[] };
+
+async function loadPack(r: PackRef): Promise<Resolved<LoadedPack>> {
   if (r.kind === 'microsoft') {
     const report = await msPackReport(r.key);
     const policies = await Promise.all(report.policyDetails.map(async (d) => ({
       file: d.file, policy: await msPackPolicy(r.key, d.file), label: `${d.type} · ${d.scope} scope`, note: d.note,
     })));
-    return { policies, exceptions: report.exceptions };
+    return { ok: true, value: { policies, exceptions: report.exceptions } };
   }
   const m = r.manifest!;
-  const policies = await Promise.all(m.policies.map(async (p) => {
-    const policy = await communityPolicy(m.id, m.version, p.file) as PackPolicy;
-    return {
-      file: p.file, policy,
-      label: policy.windowsUpdatePolicy
-        ? `${COMMUNITY_PLATFORMS[p.platforms].label} · ${windowsUpdateLabel(policy.windowsUpdatePolicy.resourceType)}`
-        : `${COMMUNITY_PLATFORMS[p.platforms].label} · ${p.technologies}`,
-    };
+  const files = await Promise.all(m.policies.map(async ({ file }) => ({
+    ...await communityPolicy(m.id, m.version, file), file,
+  })));
+  const problems = communitySummaryProblems(m, files);
+  if (problems.length) return { ok: false, error: `community-packs/${m.id}/${m.version}\n${problems.join('\n')}` };
+  const policies = files.map(({ file, ...policy }) => ({
+    file, policy,
+    label: policy.windowsUpdatePolicy
+      ? `${COMMUNITY_PLATFORMS[policy.platforms].label} · ${windowsUpdateLabel(policy.windowsUpdatePolicy.resourceType)}`
+      : `${COMMUNITY_PLATFORMS[policy.platforms].label} · ${policy.technologies}`,
   }));
-  return { policies, exceptions: [] };
+  return { ok: true, value: { policies, exceptions: [] } };
 }
 
 /** Setting definitions as the site shows them: community packs label wrapper groups by their category. */
@@ -189,7 +193,9 @@ export async function getPolicyPack(args: { pack: string; version?: string; poli
   const found = await resolvePack(args.pack, args.version);
   if (!found.ok) return found;
   const r = found.value;
-  const { policies, exceptions } = await loadPack(r);
+  const loaded = await loadPack(r);
+  if (!loaded.ok) return loaded;
+  const { policies, exceptions } = loaded.value;
   const out = packHeader(r, policies.length, exceptions);
   const pq = args.policy?.trim().toLowerCase();
   const q = args.query?.trim().toLowerCase();
@@ -244,7 +250,11 @@ export async function combinePolicyPacks(args: { packs: string[]; limit?: number
     }
     refs.push(found.value);
   }
-  const loaded = await Promise.all(refs.map(loadPack));
+  const loaded: LoadedPack[] = [];
+  for (const result of await Promise.all(refs.map(loadPack))) {
+    if (!result.ok) return result;
+    loaded.push(result.value);
+  }
   if (loaded.some(({ policies }) => policies.some(({ policy }) => policy.windowsUpdatePolicy))) {
     return { ok: false, error: 'Windows update Graph policies cannot be combined with the Settings Catalog overlap combiner. Download and manage those policy files separately.' };
   }

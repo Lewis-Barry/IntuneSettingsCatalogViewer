@@ -5,7 +5,7 @@ import {
   INSTANCE,
   LIMITS,
   ManifestSchema,
-  countInstances,
+  communitySummaries,
   instanceChildren,
   validatePack,
   type CommunityPackVersion,
@@ -172,10 +172,7 @@ export function writeVersion(packDirectory: string, pack: CommunityPackVersion, 
     createdAt: now.toISOString(),
     updatedAt: now.toISOString(),
     basedOn: { id: manifest.id, version: manifest.version },
-    policies: manifest.policies.map((summary, index) => ({
-      ...summary,
-      settingCount: policies[index].settings.reduce((sum, { settingInstance }) => sum + countInstances(settingInstance), 0),
-    })),
+    ...communitySummaries(policies),
   });
   const directory = path.join(packDirectory, version);
   fs.mkdirSync(path.join(directory, 'policies'), { recursive: true });

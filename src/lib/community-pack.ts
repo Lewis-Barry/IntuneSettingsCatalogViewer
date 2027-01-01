@@ -245,6 +245,37 @@ export function instanceChildren(instance: SettingInstance): SettingInstance[] {
   }
 }
 
+export function communitySummaries(policies: CommunityPackVersion['policies']) {
+  return {
+    platforms: [...new Set(policies.map((policy) => policy.platforms))],
+    policies: policies.map((policy) => ({
+      file: policy.file,
+      name: policy.name,
+      platforms: policy.platforms,
+      technologies: policy.technologies,
+      settingCount: policy.settings.reduce((sum, { settingInstance }) => sum + countInstances(settingInstance), 0),
+      ...(policy.windowsUpdatePolicy ? { kind: 'windowsUpdate' as const } : {}),
+    })),
+  };
+}
+
+export function communitySummaryProblems(manifest: CommunityManifest, policies: CommunityPackVersion['policies']): string[] {
+  const actual = communitySummaries(policies);
+  const byFile = new Map(actual.policies.map(summary => [summary.file, summary]));
+  const problems: string[] = [];
+  for (const summary of manifest.policies) {
+    const policy = byFile.get(summary.file);
+    if (!policy) continue; // The reader reports missing or malformed files.
+    const fields = (['name', 'platforms', 'technologies', 'settingCount', 'kind'] as const)
+      .filter(field => policy[field] !== summary[field]);
+    if (fields.length) problems.push(`policies/${summary.file} does not match its manifest summary: ${fields.join(', ')}`);
+  }
+  if (actual.platforms.sort().join() !== [...manifest.platforms].sort().join()) {
+    problems.push('manifest.json platforms do not match the policies');
+  }
+  return problems;
+}
+
 /** Builds the stored manifest. Identity and timestamps come from the caller (the Worker), never the browser. */
 export function buildManifest(submission: Submission, meta: {
   authors: Person[];
@@ -260,15 +291,7 @@ export function buildManifest(submission: Submission, meta: {
     license: COMMUNITY_LICENSE,
     schemaVersion: COMMUNITY_SCHEMA_VERSION,
     ...meta,
-    platforms: [...new Set(submission.policies.map((policy) => policy.platforms))],
-    policies: files.map(({ file, policy }) => ({
-      file,
-      name: policy.name,
-      platforms: policy.platforms,
-      technologies: policy.technologies,
-      settingCount: policy.settings.reduce((sum, { settingInstance }) => sum + countInstances(settingInstance), 0),
-      ...(policy.windowsUpdatePolicy ? { kind: 'windowsUpdate' as const } : {}),
-    })),
+    ...communitySummaries(files.map(({ file, policy }) => ({ ...policy, file }))),
   });
   return { manifest, files };
 }

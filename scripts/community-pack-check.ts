@@ -9,6 +9,7 @@ import {
   buildManifest,
   cleanText,
   communityPolicyFile,
+  communitySummaryProblems,
   createInstance,
   createInstanceWithRequiredChild,
   deploymentKind,
@@ -28,9 +29,9 @@ import {
   type DefinitionLookup,
   type SubmissionInput,
 } from '../src/lib/community-pack';
-import { selfCheck as freshnessSelfCheck } from './community-pack-freshness';
+import { selfCheck as freshnessSelfCheck, writeVersion } from './community-pack-freshness';
 import { editorDefinition, isEndpointSecuritySetting, isWrapperGroup, relabelWrapper } from '../src/lib/community-catalog';
-import { buildCommunityIndex, loadCommunityPacks } from '../src/lib/community-data';
+import { buildCommunityIndex, loadCommunityPacks, readCommunityVersion } from '../src/lib/community-data';
 import { effectiveId, emptyDraft, parseDraft } from '../src/lib/community-draft';
 import { loadSettings } from '../src/lib/data';
 import type { SettingInstance } from '../src/lib/export-schemas';
@@ -509,6 +510,58 @@ check('built packs load back and tampering is caught', () => {
 // ─── Committed community packs (and the fixture used for local previews) ───────
 
 const fixtures = loadCommunityPacks(path.join(__dirname, 'fixtures', 'community-packs'));
+check('publication and refresh summarise nested settings and Windows Update by filename', () => {
+  const { file, ...dock } = fixtures[0].versions[0].policies[2];
+  const ring = parseImportedPolicy({
+    '@odata.type': '#microsoft.graph.windowsUpdateForBusinessConfiguration',
+    displayName: 'Pilot ring', qualityUpdatesDeferralPeriodInDays: 2,
+  }, 'fallback');
+  const now = new Date('2026-01-01');
+  const { manifest, files } = buildManifest(SubmissionSchema.parse(submission({}, { policies: [dock, ring] })), {
+    authors: [{ login: 'octocat', id: 1 }], contributors: [], createdAt: now.toISOString(), updatedAt: now.toISOString(),
+  });
+  assert.deepEqual(manifest.platforms, ['macOS', 'windows10']);
+  assert.deepEqual(manifest.policies[0], { ...fixtures[0].versions[0].manifest.policies.find(p => p.file === file), file: files[0].file });
+  assert.equal(manifest.policies[1].kind, 'windowsUpdate');
+  assert.equal(manifest.policies[1].settingCount, 0);
+  const policies = files.map(({ file, policy }) => ({ ...policy, file }));
+  assert.deepEqual(communitySummaryProblems(manifest, [...policies].reverse()), []);
+  const mismatched = policies.map(policy => ({ ...policy, name: 'Changed', technologies: 'different' }));
+  assert.deepEqual(communitySummaryProblems(manifest, mismatched), files.map(({ file }) =>
+    `policies/${file} does not match its manifest summary: name, technologies`));
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-refresh-'));
+  try {
+    const refreshed = writeVersion(temp, { manifest, policies }, '2025.2', [...policies].reverse(), [], now, '2026-01-01');
+    assert.deepEqual(refreshed.manifest.policies, [...manifest.policies].reverse());
+    assert.deepEqual(refreshed.manifest.platforms, ['windows10', 'macOS']);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+check('local reads identify mismatched summary fields and accept reordered platforms', () => {
+  const { manifest } = fixtures[0].versions[0];
+  const { id, version } = manifest;
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-summary-'));
+  const directory = path.join(temp, id, version);
+  fs.cpSync(path.join(__dirname, 'fixtures', 'community-packs', id, version), directory, { recursive: true });
+  const read = (changes: Partial<typeof manifest>) => {
+    fs.writeFileSync(path.join(directory, 'manifest.json'), JSON.stringify({ ...manifest, ...changes }));
+    return readCommunityVersion(directory, id, version);
+  };
+  try {
+    read({ platforms: [...manifest.platforms].reverse() });
+    const [first, ...rest] = manifest.policies;
+    for (const [field, value] of Object.entries({ name: 'Different', platforms: 'macOS', technologies: 'other', settingCount: 1, kind: 'windowsUpdate' })) {
+      assert.throws(() => read({ policies: [{ ...first, [field]: value }, ...rest] }), new RegExp(version + '.*' + first.file + '.*' + field, 's'));
+    }
+    assert.throws(() => read({ platforms: ['windows10'] }), /manifest.*platforms/);
+    assert.throws(() => read({ platforms: [...manifest.platforms, 'macOS'] }), /manifest.*platforms/);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
 check('fixture pack loads', () => assert.deepEqual(fixtures[0]?.versions.map((version) => version.manifest.version), ['2026.1', '2025.1']));
 const packs = loadCommunityPacks();
 // On a pull request (BASE_SHA set by check-pull-request.yml) only the pack versions it touches must match the catalog.
