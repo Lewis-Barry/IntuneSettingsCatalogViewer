@@ -11,6 +11,9 @@ const manifest: CommunityManifest = fixture('manifest.json');
 const pack = manifest.id;
 const other = 'another-pack';
 const valid = { ...manifest, id: other, platforms: [...manifest.platforms].reverse() };
+const [first, ...rest] = manifest.policies;
+const original = fixture(`policies/${first.file}`);
+let policy = original;
 let current = manifest;
 let policyReads = 0;
 mock.method(source, 'json', async (path: string) => {
@@ -22,25 +25,34 @@ mock.method(source, 'json', async (path: string) => {
   if (folder === 'manifest.json') return id === pack ? current : valid;
   assert.equal(folder, 'policies');
   policyReads++;
-  return fixture(`policies/${file}`);
+  return id === pack && file === first.file ? policy : fixture(`policies/${file}`);
 });
 
 assert.ok((await listPolicyPacks({ source: 'community' })).includes(pack));
 assert.equal(policyReads, 0);
-const [first, ...rest] = manifest.policies;
-for (const [field, value] of Object.entries({ name: 'Different', platforms: 'macOS', technologies: 'other', settingCount: 1, kind: 'windowsUpdate' })) {
-  current = { ...manifest, policies: [{ ...first, [field]: value }, ...rest] };
-  const result = await getPolicyPack({ pack });
-  assert.ok(!result.ok);
-  assert.ok(result.error.includes(`${pack}/2026.1`) && result.error.includes(first.file) && result.error.includes(field));
-  assert.ok(!result.error.includes('Different'));
+async function expectMismatch(field: string) {
+  for (const result of [
+    await getPolicyPack({ pack }),
+    await getPolicyPack({ pack, policy: 'Dock', query: 'size' }),
+    await combinePolicyPacks({ packs: [other, pack] }),
+  ]) {
+    assert.ok(!result.ok);
+    assert.ok(result.error.includes(`${pack}/2026.1`) && result.error.includes(first.file) && result.error.includes(field));
+    assert.ok(!result.error.includes('Different'));
+  }
 }
-for (const result of [
-  await getPolicyPack({ pack, policy: 'Dock', query: 'size' }),
-  await combinePolicyPacks({ packs: [other, pack] }),
-]) {
-  assert.ok(!result.ok && result.error.includes(first.file) && result.error.includes('kind'));
+for (const [field, change] of Object.entries({
+  name: { name: 'Different' },
+  platforms: { platforms: 'macOS' },
+  technologies: { technologies: 'mdm,appleRemoteManagement' },
+  settingCount: { settings: original.settings.slice(1) },
+})) {
+  policy = { ...original, ...change };
+  await expectMismatch(field);
 }
+policy = original;
+current = { ...manifest, policies: [{ ...first, kind: 'windowsUpdate' }, ...rest] };
+await expectMismatch('kind');
 current = { ...manifest, platforms: ['macOS'] };
 const aggregate = await getPolicyPack({ pack });
 assert.ok(!aggregate.ok && aggregate.error.includes('manifest.json') && aggregate.error.includes('platforms'));
