@@ -23,6 +23,12 @@ Every new page or kind of data needs read-only MCP coverage in the same branch. 
 
 Commit any data the MCP needs. It reads GitHub raw and cannot access build-only assets. Keep shared MCP helpers free of React and browser imports. Reserve server stdout for protocol messages. Keep installation instructions in `mcp/README.md` and `src/components/McpInstallGuide.tsx` aligned.
 
+## Resolve GitHub issues
+
+Follow [the issue workflow](docs/agents/issue-tracker.md). Before committing a fix, check the parent and each sub-issue against their own acceptance criteria. Record the verification evidence and leave unmet criteria open.
+
+Use a separate `Closes #N` line in the commit or PR description for every verified issue, including each resolved child. A bare reference only links the issue. After the change lands on the default branch, verify each state on GitHub. Report any issue still open and why.
+
 ## Validate changes
 
 - For presentation-only edits, use a focused component, lint or TypeScript check. Skip the full suite and build.

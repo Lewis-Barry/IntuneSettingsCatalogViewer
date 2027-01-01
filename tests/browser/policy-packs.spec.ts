@@ -917,6 +917,15 @@ test('blocked comparisons retain totals and rows, clear downloads and recover on
   await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
   await build.click();
   await expect(download).toBeVisible();
+
+  const invalid = JSON.stringify({ name: 'Invalid', settings: [{ settingInstance: {} }] });
+  await page.route('**/policy-pack-downloads/*.zip', route =>
+    route.fulfill({ body: Buffer.from(zipSync({ 'policy.json': Buffer.from(invalid) })) }));
+  await page.getByRole('button', { name: 'Compare again' }).click();
+  await expect(page.locator('main').getByRole('alert')).toContainText('Setting definition ID is missing');
+  await expect(download).toHaveCount(0);
+  await expect(page.getByText(/^Unique settings \(/)).toHaveCount(0);
+  await expect(page.getByLabel('Export finalized policies')).toHaveCount(0);
 });
 
 test('blocked comparisons show each parent path even with no setting conflicts', async ({ page }) => {
