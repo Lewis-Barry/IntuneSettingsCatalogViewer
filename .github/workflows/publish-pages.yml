@@ -42,7 +42,7 @@ jobs:
             unchanged=$(gh api "repos/$GITHUB_REPOSITORY/compare/$REVISION...$head" --jq '
               .status == "ahead" and (.files | length) < 300 and
               all(.files[] | (.filename, (.previous_filename // empty));
-                test("^(docs/|mcp/|tests/|\\.github/|scripts/check-selection|scripts/[^/]*-check\\.ts|playwright\\.config\\.ts$|\\.gitignore$|LICENSE$|(README|AGENTS|CLAUDE|appmap)\\.md$)"))')
+                test("^(docs/|mcp/|tests/|\\.github/|scripts/check-selection|scripts/[^/]*-check\\.ts|playwright\\.config\\.ts$|\\.gitignore$|LICENSE$|(README|AGENTS|CLAUDE|appmap|GLOSSARY|GLOSSARY-MAP)\\.md$)"))')
             if [[ "$unchanged" != true ]]; then
               echo "::notice::Skipping superseded artifact $REVISION; main is $head"
               exit 0

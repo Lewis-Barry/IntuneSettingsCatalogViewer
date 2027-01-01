@@ -12,6 +12,8 @@ on:
       - 'CLAUDE.md'
       - 'data/**'
       - 'docs/**'
+      - 'GLOSSARY.md'
+      - 'GLOSSARY-MAP.md'
       - 'LICENSE'
       - 'mcp/**'
       - 'playwright.config.ts'
