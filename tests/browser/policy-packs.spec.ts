@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
-import { unzipSync } from 'fflate';
+import { unzipSync, zipSync } from 'fflate';
 import type { EditorCatalog } from '../../src/lib/community-catalog';
 import type { SettingDefinition } from '../../src/lib/types';
 import { endpointSnapshot } from '../../scripts/generate-endpoint-templates';
@@ -884,6 +884,33 @@ test('blocked comparisons retain totals and rows, clear downloads and recover on
   await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
   await build.click();
   await expect(download).toBeVisible();
+});
+
+test('blocked comparisons show each parent path even with no setting conflicts', async ({ page }) => {
+  await page.route('**/policy-pack-downloads/*.zip', (route) => {
+    const name = route.request().url().includes('community--') ? 'community_parent' : 'baseline_parent';
+    const settingInstance = {
+      '@odata.type': '#microsoft.graph.deviceManagementConfigurationGroupSettingInstance',
+      settingDefinitionId: name,
+      groupSettingValue: { children: [{
+        '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance',
+        settingDefinitionId: 'shared_child',
+        simpleSettingValue: { value: 'same' },
+      }] },
+    };
+    const policy = JSON.stringify({ name, settings: [{ settingInstance }] });
+    return route.fulfill({ body: Buffer.from(zipSync({ 'policy.json': Buffer.from(policy) })) });
+  });
+  await page.goto('/policy-packs/combine/');
+  await page.getByRole('checkbox', { name: /^Select Advanced Security Baseline for HoloLens 2/ }).check();
+  await page.getByRole('tab', { name: /community/i }).click();
+  await page.getByRole('checkbox', { name: /^Select Blueprint for Secure Cloud/ }).check();
+  await page.getByRole('button', { name: 'Compare selected packs' }).click();
+  await expect(page.getByRole('heading', { name: 'No setting conflicts' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Build combined pack' })).toBeDisabled();
+  await page.getByText('Overlaps with matching values (1)', { exact: true }).click();
+  const row = page.getByRole('row').filter({ hasText: 'shared_child' });
+  await expect(row.getByRole('cell')).toHaveText(['baseline_parentsame', 'community_parentsame', 'Merge blocked']);
 });
 
 test('an expired session shows the sign-in button again after a failed submit', async ({ page }) => {

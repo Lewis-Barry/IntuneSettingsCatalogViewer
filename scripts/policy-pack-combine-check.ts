@@ -92,10 +92,10 @@ assert.ok(mergedChildren.some((child) => child.settingDefinitionId === 'device_o
 assert.ok(mergedChildren.some((child) => child.settingDefinitionId === 'device_only_b'));
 
 const identical = [source('pack-a', shared('on', 'off', 'device_only')), source('pack-b', shared('on', 'off', 'device_only'))];
-const identicalConflicts = findSettingConflicts(identical);
-assert.equal(identicalConflicts[0].identical, true);
-assert.equal(settingConflictOwner(identicalConflicts[0], {})?.baseline, 'pack-a');
-assert.equal(resolveSettingConflicts(identical, identicalConflicts, {}).sources.reduce((count, item) => count + item.policy.settings.length, 0), 1);
+const identicalGroups = findSettingConflicts(identical);
+assert.equal(identicalGroups[0].identical, true);
+assert.equal(settingConflictOwner(identicalGroups[0], {})?.baseline, 'pack-a');
+assert.equal(resolveSettingConflicts(identical, identicalGroups, {}).sources.reduce((count, item) => count + item.policy.settings.length, 0), 1);
 
 const policySource = (directory: string, name: string, templateDisplayName?: string) => {
   const item = source(directory, shared('on', 'off', 'same'));
@@ -209,9 +209,9 @@ const paths = (entries: ReturnType<typeof entry>[]) => ({
   groupSettingCollectionValue: entries,
 });
 const reversed = [source('a', paths([entry('SYSVOL', 'secure'), entry('NETLOGON', 'secure')])), source('b', paths([entry('NETLOGON', 'secure'), entry('SYSVOL', 'secure')]))];
-const reversedConflict = findSettingConflicts(reversed)[0];
-assert.equal(reversedConflict.rows.filter((row) => row.needsChoice).length, 0);
-const reversedResult = resolveSettingConflicts(reversed, [reversedConflict], {});
+const reversedGroup = findSettingConflicts(reversed)[0];
+assert.equal(reversedGroup.rows.filter((row) => row.needsChoice).length, 0);
+const reversedResult = resolveSettingConflicts(reversed, [reversedGroup], {});
 assert.deepEqual((reversedResult.sources[0].policy.settings[0].settingInstance as ReturnType<typeof paths>).groupSettingCollectionValue,
   [entry('SYSVOL', 'secure'), entry('NETLOGON', 'secure')]);
 
@@ -285,6 +285,21 @@ const underOtherParent = [sources[0], source('pack-b', { '@odata.type': '#micros
 const differentParents = analyzePolicyPacks(underOtherParent);
 assert.match(differentParents.blockers[0], /pack-a.*pack-b.*different parent settings/);
 assert.equal(differentParents.totals.overlaps, 1);
+const nestedParent = (id: string) => ({
+  '@odata.type': '#microsoft.graph.deviceManagementConfigurationGroupSettingInstance',
+  settingDefinitionId: 'common_root',
+  groupSettingValue: { children: [{ ...shared('on', 'off', 'same'), settingDefinitionId: id }] },
+});
+const nestedMismatch = analyzePolicyPacks([
+  source('pack-a', nestedParent('parent_a')),
+  source('pack-b', nestedParent('parent_b')),
+]);
+assert.equal(nestedMismatch.totals.matching, 3);
+assert.deepEqual(nestedMismatch.matching[0].row.sourceAncestors, [
+  ['common_root', 'parent_a'], ['common_root', 'parent_b'],
+]);
+assert.deepEqual(nestedMismatch.matching[0].row.ancestors, []);
+assert.match(nestedMismatch.blockers[0], /pack-a.*pack-b.*different parent settings/);
 const blockedMatch = analyzePolicyPacks([onTemplate(identical[0], 'other'), identical[1]]);
 assert.equal(blockedMatch.totals.conflicts, 0);
 assert.equal(blockedMatch.totals.matching, 3);

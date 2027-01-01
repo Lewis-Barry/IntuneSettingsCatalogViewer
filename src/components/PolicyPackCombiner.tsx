@@ -132,9 +132,9 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
   const groupBySource = new Map<string, (typeof policyPlan)[number]>(policyPlan.flatMap((group) =>
     group.sources.map((source) => [`${source.directory}/${source.file}`, group] as const)
   ));
-  const ownerByConflict = new Map((blocked ? [] : analysis?.groups ?? []).map((conflict) => [
-    conflict.key,
-    settingConflictOwner(conflict, resolutions),
+  const ownerByGroup = new Map((blocked ? [] : analysis?.groups ?? []).map((group) => [
+    group.key,
+    settingConflictOwner(group, resolutions),
   ]));
   useEffect(() => {
     const cleanups = (Object.keys(expanded) as TableKind[]).flatMap((kind) => {
@@ -152,8 +152,8 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
       cleanups.forEach((cleanup) => cleanup());
     };
   }, [analysis, selectedPacks.length, expanded]);
-  const unresolvedRows = analysis?.conflicting.filter(({ conflict, row }) =>
-    !resolutions[settingResolutionKey(conflict, row.key)]
+  const unresolvedRows = analysis?.conflicting.filter(({ group, row }) =>
+    !resolutions[settingResolutionKey(group, row.key)]
   ) ?? [];
 
   function resetResults() {
@@ -175,8 +175,8 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
     resetResults();
   }
 
-  function chooseResolution(conflict: SettingConflict, id: string, choice: string) {
-    setResolutions((current) => ({ ...current, [settingResolutionKey(conflict, id)]: choice }));
+  function chooseResolution(group: SettingConflict, id: string, choice: string) {
+    setResolutions((current) => ({ ...current, [settingResolutionKey(group, id)]: choice }));
     setDownloadUrl(null);
     setFinalPolicies(null);
     setPolicySummary(null);
@@ -199,9 +199,9 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
 
   function buildArchive() {
     if (!analysis || blocked) return;
-    const { sources, conflicts } = analysis;
+    const { sources, overlappingGroups } = analysis;
     try {
-      const result = resolveSettingConflicts(sources, conflicts, resolutions);
+      const result = resolveSettingConflicts(sources, overlappingGroups, resolutions);
       if (result.unresolved.length) return;
 
       const output: Record<string, Uint8Array> = {};
@@ -214,15 +214,15 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
         return;
       }
 
-      const resolutionLines = conflicts.flatMap((conflict) =>
-        conflict.rows
+      const resolutionLines = overlappingGroups.flatMap((settingGroup) =>
+        settingGroup.rows
           .filter((row) => row.repeated)
           .map((row) => {
-            const owner = settingConflictOwner(conflict, resolutions);
+            const owner = settingConflictOwner(settingGroup, resolutions);
             if (!owner) throw new Error(`Could not determine which policy should contain ${row.id}.`);
             const group = groupBySource.get(owner.key.slice(0, owner.key.lastIndexOf(':')));
             if (!group) throw new Error(`Could not determine the output policy for ${row.id}.`);
-            const candidate = settingConflictValueSource(conflict, row, resolutions);
+            const candidate = settingConflictValueSource(settingGroup, row, resolutions);
             if (!candidate) throw new Error(`Could not determine which source supplies ${row.id}.`);
             const resolution = row.structural
               ? 'merged as a setting container'
@@ -455,9 +455,9 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
           ] as const).map(({ kind, title }) => {
             const initial = analysis[kind];
             const rows = kind === 'unique' && outputRowKeys
-              ? initial.filter(({ conflict, row }) => outputRowKeys.has(outputRowKey(conflict.candidates[0].settingDefinitionId, row.key)))
+              ? initial.filter(({ group, row }) => outputRowKeys.has(outputRowKey(group.candidates[0].settingDefinitionId, row.key)))
               : initial;
-            const policyAreaGroups = [...groupBy(rows, ({ conflict }) => conflict.candidates[0].policyArea)]
+            const policyAreaGroups = [...groupBy(rows, ({ group }) => group.candidates[0].policyArea)]
               .sort(([a], [b]) => a.localeCompare(b));
             const count = rows.length;
             return (
@@ -515,21 +515,21 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                           <span className="sticky left-3 inline-block">{area}</span>
                         </th>
                       </tr>
-                      {rows.map(({ conflict, row }) => {
-                        const resolutionKey = settingResolutionKey(conflict, row.key);
+                      {rows.map(({ group, row }) => {
+                        const resolutionKey = settingResolutionKey(group, row.key);
                         const chosen = resolutions[resolutionKey];
                         const unresolved = row.needsChoice && !chosen;
-                        const owner = ownerByConflict.get(conflict.key);
+                        const owner = ownerByGroup.get(group.key);
                         const outputGroup = owner && groupBySource.get(owner.key.slice(0, owner.key.lastIndexOf(':')));
-                        const rootId = conflict.candidates[0]?.settingDefinitionId;
-                        const rootRow = conflict.rows.find((item) => item.id === rootId);
+                        const rootId = group.candidates[0]?.settingDefinitionId;
+                        const rootRow = group.rows.find((item) => item.id === rootId);
                         const destination = blocked ? 'Merge blocked' : outputGroup
                           ? outputGroup.name
                           : rootRow?.needsChoice
                             ? 'Choose a value for the parent setting'
                             : 'Unavailable';
                         return (
-                          <tr key={`${conflict.key}:${row.key}`} className={`align-top ${unresolved ? 'bg-red-50 dark:bg-[#302022]' : ''}`}>
+                          <tr key={`${group.key}:${row.key}`} className={`align-top ${unresolved ? 'bg-red-50 dark:bg-[#302022]' : ''}`}>
                         <th scope="row" title={row.id} className={`sticky left-0 z-10 overflow-hidden break-all border-r border-fluent-border px-3 py-3 text-left font-medium text-fluent-text ${unresolved ? 'bg-red-50 dark:bg-[#302022]' : 'bg-white dark:bg-[#1c1c1e]'}`} style={{ paddingLeft: `${12 + Math.min(row.depth, 4) * 14}px` }}>
                           {row.ancestors.length > 0 && (
                             <span className="mb-1 block text-xs font-normal text-fluent-text-secondary break-words">
@@ -539,17 +539,17 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                           {row.entryLabel ?? settingDisplayName(row.id, settingDefinitions)}
                         </th>
                         {selectedPacks.map((pack) => {
-                          const values = conflict.candidates.flatMap((candidate, candidateIndex) => {
+                          const values = group.candidates.flatMap((candidate, candidateIndex) => {
                             const instance = row.instances[candidateIndex];
                             return candidate.baseline === pack.baseline && instance !== null && instance !== undefined
-                              ? [{ candidate, instance, matches: row.matchingValues[candidateIndex] }]
+                              ? [{ candidate, instance, ancestors: row.sourceAncestors?.[candidateIndex], matches: row.matchingValues[candidateIndex] }]
                               : [];
                           });
                           return (
                             <td key={pack.baseline} className="px-3 py-3 text-fluent-text">
                               {values.length ? (
                                 <div className="flex min-w-0 flex-col items-start gap-3">
-                                  {values.map(({ candidate, instance, matches }) => {
+                                  {values.map(({ candidate, instance, ancestors, matches }) => {
                                     const isChosen = chosen === candidate.key;
                                     return (
                                       <div key={candidate.key} className="flex w-full min-w-0 flex-col items-start gap-2">
@@ -558,12 +558,17 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                                             {candidate.policyName}
                                           </span>
                                         )}
+                                        {ancestors && ancestors.length > 0 && (
+                                          <span className="break-words text-xs text-fluent-text-secondary">
+                                            {ancestors.map((id) => settingDisplayName(id, settingDefinitions)).join(' › ')}
+                                          </span>
+                                        )}
                                         <span className={`w-full whitespace-pre-wrap break-all ${matches ? 'text-green-700 dark:text-green-400' : ''}`}>{settingValueText(instance, settingDefinitions)}</span>
                                         {!blocked && row.needsChoice && (
                                           <button
                                             type="button"
                                             aria-pressed={isChosen}
-                                            onClick={() => chooseResolution(conflict, row.key, candidate.key)}
+                                            onClick={() => chooseResolution(group, row.key, candidate.key)}
                                             className={`min-h-8 rounded-md border px-2.5 py-1 text-xs font-semibold ${isChosen ? 'border-green-600 bg-green-50 text-green-800 dark:bg-green-950 dark:text-green-300' : 'border-fluent-border text-fluent-blue hover:bg-fluent-bg-alt'}`}
                                           >
                                             {isChosen ? 'Selected' : 'Use this value'}

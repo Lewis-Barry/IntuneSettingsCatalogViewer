@@ -274,6 +274,7 @@ export async function combinePolicyPacks(args: { packs: string[]; limit?: number
     const d = byId.get(id);
     if (d) defs[id] = { displayName: d.displayName, options: Object.fromEntries((d.options ?? []).map((o) => [o.itemId, o.displayName])) };
   }
+  const sourcePath = (ids?: string[]) => ids?.length ? ` · ${ids.map((id) => settingDisplayName(id, defs)).join(' › ')}` : '';
   const name = (r: (typeof conflicting)[number]['row']) =>
     [...r.ancestors.map((id) => settingDisplayName(id, defs)), `**${settingDisplayName(r.id, defs)}**${r.entryLabel ? ` — ${r.entryLabel}` : ''}`].join(' › ');
   const value = (instance: unknown) => oneLine(settingValueText(instance, defs).replace(/\n/g, '; '), 200);
@@ -287,20 +288,26 @@ export async function combinePolicyPacks(args: { packs: string[]; limit?: number
   if (totals.conflicts) {
     const { shown, more } = capped(conflicting, args.limit);
     out.push('', `## Setting conflicts (${totals.conflicts})`);
-    for (const { conflict: group, row: r } of shown) {
+    for (const { group, row: r } of shown) {
       out.push(`- ${name(r)} \`${r.id}\``);
       r.instances.forEach((instance, i) => {
         if (instance === null) return;
         const c = group.candidates[i];
-        out.push(`  - ${c.baseline} ${c.version} · ${c.policyName}: ${value(instance)}`);
+        out.push(`  - ${c.baseline} ${c.version} · ${c.policyName}${sourcePath(r.sourceAncestors?.[i])}: ${value(instance)}`);
       });
     }
     out.push(moreNote(more));
   }
   if (totals.matching) {
     const { shown, more } = capped(matching, args.limit);
-    out.push('', `## Overlaps with matching values (${totals.matching})`, ...shown.map(({ conflict: group, row: r }) =>
-      `- ${name(r)} = ${value(r.instances.find((x) => x !== null))} — in ${[...new Set(group.candidates.filter((_, i) => r.instances[i] !== null).map((c) => `${c.baseline} ${c.version}`))].join(', ')}`), moreNote(more));
+    out.push('', `## Overlaps with matching values (${totals.matching})`);
+    for (const { group, row: r } of shown) {
+      const labels = group.candidates.flatMap((c, i) =>
+        r.instances[i] === null ? [] : [`${c.baseline} ${c.version}${sourcePath(r.sourceAncestors?.[i])}`]
+      );
+      out.push(`- ${name(r)} = ${value(r.instances.find((x) => x !== null))} — in ${[...new Set(labels)].join(', ')}`);
+    }
+    out.push(moreNote(more));
   }
   out.push('', blockers.length
     ? `**⚠ These packs cannot be merged into one set of policies:**\n${blockers.map((b) => `- ${b}`).join('\n')}\nDeploy them separately or combine other packs.`
