@@ -128,8 +128,9 @@ claude mcp add -s local intune-settings-catalog-viewer -- \
 
 `npx -y <file>.tgz` does not work: npx runs a file argument as a command. Use `--package=`.
 
-A new site page fails `npm run check-mcp-coverage` (root) until it is mapped to an MCP tool, or
-to a reason it has none, in `scripts/mcp-coverage-check.ts`.
+From the repo root, install both packages with `npm ci && npm ci --prefix mcp`.
+Run `npm run check-mcp-coverage` to compare the page mappings in `scripts/mcp-coverage-check.ts`
+with the tools the local server exposes over stdio. This check works offline.
 
 The package bundles `../src/lib` (types and diff logic shared with the site) into
 `dist/server.js`, which is why it is built with esbuild before publishing.

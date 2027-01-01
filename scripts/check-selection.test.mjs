@@ -31,7 +31,9 @@ test('selects conservatively for data and build configuration', () => {
   assert.ok(selectChecks(['src/app/new-feature/page.tsx']).checks.includes('check-mcp-coverage'));
   assert.ok(selectChecks(['src/pages/new-route.tsx']).checks.includes('check-mcp-coverage'));
   assert.ok(!selectChecks(['src/pages/_app.tsx']).checks.includes('check-mcp-coverage'));
-  assert.ok(selectChecks(['mcp/tools/packs.ts']).checks.includes('check-mcp-coverage'));
+  for (const file of ['mcp/tools/packs.ts', 'mcp/server.ts', 'mcp/list-tools.ts']) {
+    assert.ok(selectChecks([file]).checks.includes('check-mcp-coverage'), file);
+  }
   assert.ok(!selectChecks(['src/components/SearchBar.tsx']).checks.includes('check-mcp-coverage'));
   assert.equal(selectChecks(['README.md']).site, false);
   assert.deepEqual(selectChecks(['README.md']).checks, []);

@@ -52,9 +52,15 @@ A **Policy Pack** that splits a **Microsoft Security Baseline** into separate po
 **Community Pack**:
 A **Policy Pack** contributed by a community author.
 
+**Community Pack Policy Summary**:
+A description of one policy in a **Community Pack** that gives its name, platform, technologies, kind and setting count. The count includes nested settings and is zero for Windows Update policies.
+
 **Setting Overlap**:
 Two or more policies being combined specify the same setting. Matching values still count as an overlap.
 
 **Setting Conflict**:
 A **Setting Overlap** that requires a choice between competing values, such as one policy enabling a setting and another disabling it.
 _Avoid_: Conflict for every overlap
+
+**Merge Blocker**:
+An incompatibility between policies that prevents a safe merge regardless of which **Configured Values** are chosen. The policies can still be compared.

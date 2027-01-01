@@ -40,6 +40,9 @@ jobs:
       - name: Generate browser data
         if: steps.select.outputs.data_build == 'true'
         run: npm run build-search-index
+      - name: Install MCP dependencies
+        if: steps.select.outputs.mcp == 'true' || contains(steps.select.outputs.checks, 'check-mcp-coverage')
+        run: npm ci --prefix mcp
       - name: Run affected checks
         env:
           CHECKS: ${{ steps.select.outputs.checks }}
@@ -75,4 +78,4 @@ jobs:
         working-directory: mcp
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # community pack listing uses the GitHub API (60/h without a token)
-        run: npm ci && npm run check
+        run: npm run check

@@ -2,6 +2,7 @@
 // A new page without an entry fails CI, so new features cannot silently skip the MCP (mcp/, published to npm).
 // Run: npm run check-mcp-coverage
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -55,13 +56,6 @@ function pagesRouterRoutes(dir = path.join(root, 'src', 'pages')): string[] {
   });
 }
 
-function registeredTools(): Set<string> {
-  const dir = path.join(root, 'mcp', 'tools');
-  const names = fs.readdirSync(dir).filter((f) => f.endsWith('.ts'))
-    .flatMap((f) => [...fs.readFileSync(path.join(dir, f), 'utf8').matchAll(/registerTool\(\s*'([a-z_]+)'/g)].map((m) => m[1]));
-  return new Set(names);
-}
-
 export function problems(routes: string[], tools: Set<string>, coverage: Record<string, Decision> = COVERAGE): string[] {
   const out: string[] = [];
   for (const route of routes) {
@@ -70,7 +64,7 @@ export function problems(routes: string[], tools: Set<string>, coverage: Record<
       out.push(`${route} has no MCP decision. Add or extend a tool in mcp/tools/ and map the page to it in scripts/mcp-coverage-check.ts, or map it to { none: '<why it does not belong in the MCP>' }.`);
     } else if (Array.isArray(decision)) {
       if (!decision.length) out.push(`${route} lists no tools; use { none: '<reason>' } instead.`);
-      for (const tool of decision) if (!tools.has(tool)) out.push(`${route} names MCP tool "${tool}", which no file in mcp/tools/ registers.`);
+      for (const tool of decision) if (!tools.has(tool)) out.push(`${route} names MCP tool "${tool}", which the running server does not expose.`);
     } else if (!decision.none.trim()) {
       out.push(`${route} needs a reason why it has no MCP tool.`);
     }
@@ -83,8 +77,10 @@ export function problems(routes: string[], tools: Set<string>, coverage: Record<
 const control = problems(['/', '/new-feature'], new Set(['search_settings']), { '/': ['search_settings', 'gone_tool'], '/old': { none: 'x' } });
 assert.equal(control.length, 3, control.join('\n'));
 
-const tools = registeredTools();
-assert.ok(tools.size >= 14, `found only ${tools.size} registered MCP tools`);
+const tools = new Set<string>(JSON.parse(execFileSync(process.execPath, ['--import', 'tsx', 'list-tools.ts'], {
+  cwd: path.join(root, 'mcp'),
+  encoding: 'utf8',
+})));
 const found = problems([...pageRoutes(), ...pagesRouterRoutes()], tools);
 if (found.length) {
   console.error(`MCP coverage check failed:\n- ${found.join('\n- ')}`);
