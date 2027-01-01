@@ -93,8 +93,8 @@ test('community pack policies are alphabetical and Windows update settings are r
 
 test('community pack drafts require explicit license acceptance', async ({ page }) => {
   await page.goto('/policy-packs/community/');
-  await page.getByRole('link', { name: 'Add community baseline' }).first().click();
-  await expect(page.getByRole('heading', { name: 'Build a community policy pack' })).toBeVisible();
+  await page.getByRole('link', { name: 'Add community pack' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Build a community pack' })).toBeVisible();
   const license = page.getByRole('checkbox', { name: /GPL-3\.0-only/ });
   await expect(license).not.toBeChecked();
   await page.getByRole('button', { name: '3. Review and submit' }).click();
@@ -332,7 +332,7 @@ test('community policy builder stages values in separate screens and confirms se
   await page.getByRole('textbox', { name: 'Edition (optional)', exact: true }).fill('Montpellier');
   await page.getByRole('textbox', { name: 'Version', exact: true }).fill('2026.1');
   await expect(page.getByRole('textbox', { name: 'Pack ID', exact: true })).toHaveValue('cyber-essentials');
-  await page.getByRole('textbox', { name: 'Description', exact: true }).fill('A community baseline for managing Bluetooth connectivity.');
+  await page.getByRole('textbox', { name: 'Description', exact: true }).fill('A community pack for managing Bluetooth connectivity.');
   await page.getByRole('textbox', { name: 'Why should this pack be added?', exact: true }).fill('Provides a focused Bluetooth configuration for organisations that need a consistent connectivity policy beyond the Microsoft baseline defaults.');
   await page.getByRole('button', { name: '2. Policies', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Policy Configurations in Cyber Essentials', exact: true })).toBeVisible();
@@ -341,7 +341,7 @@ test('community policy builder stages values in separate screens and confirms se
   await expect(page.getByRole('button', { name: '3. Review and submit', exact: true })).toHaveCount(0);
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Bluetooth policy');
   await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Build a community policy pack' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Build a community pack' })).toHaveCount(0);
   await page.getByRole('tab', { name: 'Settings Catalog', exact: true }).click();
   await page.getByRole('textbox', { name: 'Search settings', exact: true }).fill('Allow Bluetooth');
   const row = page.locator('[role="row"]').filter({ has: page.getByText('Allow Bluetooth', { exact: true }) });

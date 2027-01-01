@@ -352,7 +352,7 @@ export default function OIBBrowser() {
         selectedNode ? `${selectedNode.folder} ${selectedNode.category}` : (selectedFolder ?? 'all'),
         searchHits ? `search ${deferredQuery}` : '',
       ].filter(Boolean).join(' ');
-      const title = `OIB Baseline — ${
+      const title = `OpenIntuneBaseline — ${
         selectedNode
           ? `${FOLDER_LABELS[selectedNode.folder] ?? selectedNode.folder} › ${selectedNode.category}`
           : selectedFolder

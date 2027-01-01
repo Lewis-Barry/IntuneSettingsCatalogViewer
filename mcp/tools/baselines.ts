@@ -17,7 +17,7 @@ export async function resolveFamily(q: string): Promise<Resolved<BaselineFamily>
   if (!hits.length) hits.push(...families.filter((f) => f.displayName.toLowerCase().includes(needle)));
   if (hits.length === 1) return { ok: true, value: hits[0] };
   const list = (hits.length ? hits : families).map((f) => `- ${f.displayName} (\`${f.baseId}\`)`).join('\n');
-  return { ok: false, error: `${hits.length ? `"${q}" matches ${hits.length} baselines` : `No baseline matches "${q}"`} — use one of:\n${list}` };
+  return { ok: false, error: `${hits.length ? `"${q}" matches ${hits.length} baseline families` : `No baseline family matches "${q}"`} — use one of:\n${list}` };
 }
 
 /** Version id, or displayVersion ("Version 24H2" / "24H2"); default = active/newest. */
@@ -59,7 +59,7 @@ export async function getBaseline(args: { family: string; version?: string; quer
   const byCat = new Map<string, BaselineSetting[]>();
   for (const s of shown) byCat.set(s.category ?? 'Uncategorised', [...(byCat.get(s.category ?? 'Uncategorised') ?? []), s]);
   const body = [...byCat].map(([cat, list]) => `## ${cat}\n${list.flatMap((s) => row(s)).join('\n')}`).join('\n\n');
-  return { ok: true, value: `# ${shard.displayName} — ${shard.displayVersion} (${shard.lifecycleState})\n${hits.length} of ${shard.settings.length} top-level settings${q ? ` match "${args.query}"` : ''}\n\n${body}${moreNote(more)}` };
+  return { ok: true, value: `# ${shard.displayName} — ${shard.displayVersion} (${shard.lifecycleState})\nBaseline defaults for ${hits.length} of ${shard.settings.length} top-level settings${q ? ` match "${args.query}"` : ''}\n\n${body}${moreNote(more)}` };
 }
 
 const changeLine = (c: BaselineSettingChange) => {
@@ -101,7 +101,7 @@ export function register(server: McpServer): void {
 
   server.registerTool('get_baseline', {
     title: 'Get Microsoft security baseline settings',
-    description: 'Show the settings a Microsoft security baseline configures and the value it sets, grouped by category. Use to answer "what does Microsoft recommend for X" or "what is in the Windows security baseline". Defaults to the newest active version; filter with query (name, description or setting id).',
+    description: 'Show the baseline defaults for one Microsoft security baseline version, grouped by category. Use to answer "what does Microsoft recommend for X" or "what is in the Windows security baseline". Defaults to the newest active version; filter with query (name, description or setting id).',
     inputSchema: {
       family,
       version: z.string().optional().describe('Version, e.g. "24H2" or "Version 24H2" (default: newest active)'),
@@ -113,7 +113,7 @@ export function register(server: McpServer): void {
 
   server.registerTool('compare_baseline_versions', {
     title: 'Compare security baseline versions',
-    description: 'Show what changed between two versions of one Microsoft security baseline: settings added, removed, and changed (old value → new value). Use for "what is new in the 25H2 baseline" or upgrade impact questions.',
+    description: 'Show what changed between two versions of one Microsoft security baseline: settings added, removed, and changed (old baseline default → new baseline default). Use for "what is new in the 25H2 baseline" or upgrade impact questions.',
     inputSchema: {
       family,
       from: z.string().min(1).describe('Older version, e.g. "24H2"'),
@@ -126,7 +126,7 @@ export function register(server: McpServer): void {
 export async function selfCheck(): Promise<void> {
   assert.match(await listBaselines(), /Security Baseline for Windows/);
   const g = await getBaseline({ family: 'Security Baseline for Windows 10 and later' });
-  assert.ok(g.ok && g.value.includes(' = '));
+  assert.ok(g.ok && g.value.includes('Baseline defaults') && g.value.includes(' = '));
   assert.ok(!(await resolveFamily('nonexistent-xyz')).ok);
   const famId = '66df8dce-0166-4b82-92f7-1f74e3ca17a3';
   const f = await resolveFamily(famId);

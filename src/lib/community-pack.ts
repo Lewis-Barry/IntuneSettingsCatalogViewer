@@ -536,7 +536,7 @@ export function validatePack(policies: Array<Pick<CommunityPolicy, 'platforms' |
       const key = `${policy.platforms}|${settingInstance.settingDefinitionId}`;
       const owner = owners.get(key);
       if (owner !== undefined && owner !== index) {
-        issues.push({ level: 'warning', policy: index, settingId: settingInstance.settingDefinitionId, message: `Also configured in policy ${owner + 1}. Assigning both to the same devices causes a conflict.` });
+        issues.push({ level: 'warning', policy: index, settingId: settingInstance.settingDefinitionId, message: `Setting overlap with policy ${owner + 1}. Compare the configured values before assigning both policies to the same devices.` });
       } else owners.set(key, index);
     }
   });
@@ -813,7 +813,7 @@ export function manifestMarkdown({ manifest, policies }: {
   const lines = [
     `# ${manifest.title} — Version ${manifest.version}`,
     '',
-    `Community policy pack \`${manifest.id}\`. ${authors.length ? `Contributed by ${people(authors)}${contributors.length ? `, with changes from ${people(contributors)}` : ''}.` : 'Unpublished draft: not reviewed.'}`,
+    `Community pack \`${manifest.id}\`. ${authors.length ? `Contributed by ${people(authors)}${contributors.length ? `, with changes from ${people(contributors)}` : ''}.` : 'Unpublished draft: not reviewed.'}`,
     '',
     '**Community packs are reviewed for format and catalog validity, not endorsed by Microsoft. Test in a pilot group before broad deployment.**',
     '',

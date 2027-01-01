@@ -72,7 +72,7 @@ export default function ComplianceBrowser({ templates }: ComplianceBrowserProps)
   if (templates.length === 0) {
     return (
       <div role="alert" className="p-6 text-fluent-sm text-fluent-text-secondary">
-        <p className="mb-2 text-fluent-error">No compliance catalog found.</p>
+        <p className="mb-2 text-fluent-error">No classic compliance settings found.</p>
         <p>Run <code className="font-mono">npm run fetch-compliance-templates</code> to generate it.</p>
       </div>
     );
@@ -81,7 +81,7 @@ export default function ComplianceBrowser({ templates }: ComplianceBrowserProps)
   return (
     <div className="flex flex-col h-[calc(100dvh-56px)] md:h-[calc(100dvh-96px)]">
       <BrowserHeader
-        title="Compliance Settings"
+        title="Classic Compliance Settings"
         isLoading={false}
         stats={
           <>
@@ -96,7 +96,7 @@ export default function ComplianceBrowser({ templates }: ComplianceBrowserProps)
           value={query}
           onChange={setQuery}
           pending={false}
-          ariaLabel="Search compliance settings"
+          ariaLabel="Search classic compliance settings"
         />
 
         {/* Platform filters */}
@@ -175,7 +175,7 @@ export default function ComplianceBrowser({ templates }: ComplianceBrowserProps)
                 {/* Column header — identical widths to SettingsList */}
                 <div
                   role="table"
-                  aria-label={`Compliance settings for ${group.template.platform}`}
+                  aria-label={`Classic compliance settings for ${group.template.platform}`}
                 >
                   <div className="flex items-center gap-3 px-4 py-2 border-b border-fluent-border bg-fluent-bg-alt text-fluent-sm font-semibold text-fluent-text-secondary">
                     <span className="w-5" /> {/* Chevron spacer */}

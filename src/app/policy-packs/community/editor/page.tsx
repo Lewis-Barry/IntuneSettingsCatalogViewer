@@ -4,7 +4,7 @@ import CommunityPackEditor from '@/components/CommunityPackEditor';
 import { loadBrowseProps } from '@/lib/data';
 
 export const metadata: Metadata = {
-  title: 'Community Policy Pack Editor — Intune Settings Catalog Viewer',
+  title: 'Community Pack Editor — Intune Settings Catalog Viewer',
   description: 'Build an Intune Settings Catalog policy pack in the browser and submit it to the community.',
   robots: { index: false },
 };

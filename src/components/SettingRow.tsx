@@ -21,9 +21,9 @@ interface SettingRowProps {
   valueBadge?: React.ReactNode;
   /** Option IDs actively selected by a baseline (e.g. OIB) — highlighted in expanded detail */
   activeOptionIds?: string[];
-  /** Resolved simple value configured by a baseline — shown in expanded detail */
+  /** Resolved simple value from a policy or baseline — shown in expanded detail */
   activeSimpleValue?: string;
-  /** Label shown next to the highlighted value in the detail (default "OIB"). */
+  /** Source and meaning of the highlighted value. */
   activeLabel?: string;
   /** Hide the scope badge (useful when scope is shown at a parent level) */
   hideScope?: boolean;

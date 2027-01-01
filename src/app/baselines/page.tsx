@@ -4,7 +4,7 @@ import BaselineBrowser from '@/components/BaselineBrowser';
 export const metadata: Metadata = {
   title: 'Microsoft Security Baselines | Intune Settings Catalog Viewer',
   description:
-    'Browse Microsoft Intune security baseline templates — every setting and its recommended default value, for every published baseline version.',
+    'Browse Microsoft security baselines and see each setting’s baseline default for every published version.',
 };
 
 export const dynamic = 'force-static';

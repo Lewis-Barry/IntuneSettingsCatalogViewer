@@ -18,14 +18,14 @@ Use this file to locate code quickly. Paths are relative to the repository root.
 |---|---|---|---|
 | `/` | `src/app/page.tsx` | `src/components/SettingsCatalogBrowser.tsx` | Full Settings Catalog browse/search and platform/compatibility filters |
 | `/setting/[id]/` | `src/pages/setting/[id].tsx` | `src/components/SettingDetail.tsx`, `src/components/SettingRow.tsx` | Generated page for one catalog setting |
-| `/compliance/` | `src/app/compliance/page.tsx` | `src/components/ComplianceBrowser.tsx` | Classic/typed compliance policy settings, build-time loaded |
+| `/compliance/` | `src/app/compliance/page.tsx` | `src/components/ComplianceBrowser.tsx` | Classic compliance settings, build-time loaded |
 | `/windows-update/` | `src/app/windows-update/page.tsx` | `src/components/WindowsUpdateSettingsBrowser.tsx` | WUfB, Autopatch, Hotpatch, and Windows Update client-policy browser |
 | `/changelog/` | `src/app/changelog/page.tsx` | `src/components/ChangelogViewer.tsx` | Settings Catalog snapshot changelog |
 | `/baseline/` | `src/app/baseline/page.tsx` | `src/components/OIBBrowser.tsx` | OpenIntuneBaseline policy browser |
 | `/baseline/changelog/` | `src/app/baseline/changelog/page.tsx` | `src/components/OIBChangelogViewer.tsx` | Compare two OIB releases |
 | `/baselines/` | `src/app/baselines/page.tsx` | `src/components/BaselineBrowser.tsx` | Microsoft Security Baselines browser |
-| `/baselines/changelog/` | `src/app/baselines/changelog/page.tsx` | `src/components/BaselineChangelogViewer.tsx` | Compare Microsoft baseline versions or imports |
-| `/policy-packs/` | `src/app/policy-packs/page.tsx` | `src/components/PolicyPackGrid.tsx` | Download generated Microsoft baseline policy packs by version |
+| `/baselines/changelog/` | `src/app/baselines/changelog/page.tsx` | `src/components/BaselineChangelogViewer.tsx` | Compare Microsoft security baseline versions or imports |
+| `/policy-packs/` | `src/app/policy-packs/page.tsx` | `src/components/PolicyPackGrid.tsx` | Download baseline packs by version |
 | `/policy-packs/community/` | `src/app/policy-packs/community/page.tsx` | `src/components/CommunityPackGrid.tsx` | Browse approved community packs and their versions; includes a static OpenIntuneBaseline link card |
 | `/policy-packs/community/[id]/[version]/` | `src/app/policy-packs/community/[id]/[version]/page.tsx` | `src/components/PolicySettingTree.tsx`, `src/components/PackVersionSelect.tsx` | Browse a community pack version, description, authors, configured settings and sanitized Windows update Graph policies |
 | `/policy-packs/community/editor/` | `src/app/policy-packs/community/editor/page.tsx` | `src/components/CommunityPackEditor.tsx`, `CommunityPackDetailsStep.tsx`, `CommunityPackPoliciesStep.tsx`, `CommunityPackReviewStep.tsx`, `CommunitySettingEditor.tsx`, `SettingPickerContext.tsx` | Create, edit or version a community pack; add Settings Catalog settings or native Windows Update for Business policies; drafts stay in localStorage until explicit submission |
@@ -87,7 +87,7 @@ There is no separate Windows Server route. It is a compatibility filter in `Sett
   - Theme types and localStorage application
 
 For navbar changes:
-- Desktop navbar hierarchy: `src/components/SiteChrome.tsx` — Browse contains Settings Catalog, Windows Update, and Compliance; OIB and MS Baselines link directly to Lookup, with Changelog as the right-side hover option
+- Desktop navbar hierarchy: `src/components/SiteChrome.tsx` — Browse contains Settings Catalog, Windows Update, and Classic Compliance. OIB and Microsoft Security Baselines link directly to Lookup, with Changelog as the right-side hover option
 - Mobile navbar hierarchy: `src/components/MobileNav.tsx` — mirrors the Browse and nested Baselines dropdown structure
 - Theme control: `src/components/ThemeToggle.tsx`
 
@@ -183,7 +183,7 @@ Only the newest changelog day is inlined. `loadChangelogDays()` removes version-
 - Shared shell: `src/components/VersionDiffView.tsx`
 - CSV/HTML: `src/lib/oib-csv-export.ts`, `src/lib/oib-html-export.ts`
 
-### Microsoft baseline changelog
+### Microsoft security baseline changelog
 
 - Route: `src/app/baselines/changelog/page.tsx`
 - Viewer: `src/components/BaselineChangelogViewer.tsx`
@@ -192,7 +192,7 @@ Only the newest changelog day is inlined. `loadChangelogDays()` removes version-
 - Import conversion/validation: `src/lib/custom-baseline-settings.ts`, `src/lib/export-schemas.ts`
 - Shared shell: `src/components/VersionDiffView.tsx`
 
-## OIB and Microsoft baseline browsers
+## OIB and Microsoft security baseline browsers
 
 | Area | OIB | Microsoft Security Baselines |
 |---|---|---|
@@ -261,7 +261,7 @@ Data boundaries:
 - `public/settings-by-category/*.json`: lazy catalog category shards
 - `public/filter-counts.json`: platform/deprecated category counts
 - `public/pro-exclusive.json`, `public/avd-multisession.json`, `public/windows-server.json`: compatibility reports
-- `public/baselines/*`: Microsoft baseline index/shards
+- `public/baselines/*`: Microsoft security baseline index/shards
 - `baseline-packs/`: generated importable baseline policy folders, markdown manifests and machine-readable reports
 - `data/baseline-pack-groups.json`: stable setting-to-topic mappings used when regenerating baseline packs and suggesting MCP policy groups
 - `public/oib-data.json`, `public/oib-versions/*`: OIB current and versioned snapshots
@@ -278,7 +278,7 @@ Data boundaries:
 | `scripts/generate-changelog-settings.ts` | Generate per-day changelog shards |
 | `scripts/ai-model.ts` | Shared DeepSeek/OpenAI call used by `generate-summaries.ts`, `generate-baseline-packs.ts` and `community-pack-freshness.ts` |
 | `scripts/fetch-oib-data.ts` | Fetch OIB current snapshot and version shards |
-| `scripts/fetch-baselines.ts` | Fetch Microsoft baseline templates into baseline index/shards |
+| `scripts/fetch-baselines.ts` | Fetch Microsoft security baseline templates into baseline index/shards |
 | `scripts/capture-baseline-pack-sources.ts` | Capture raw baseline and Endpoint Security Graph templates; `--build-baselines` also feeds the same capture into `fetch-baselines.ts` for the daily refresh |
 | `scripts/generate-endpoint-templates.ts` | Save compact Endpoint Security template metadata from the captured Graph templates for MCP policy generation |
 | `mcp/endpoint-policy-check.ts` | Check Endpoint Security preference, template references and policy separation (`npm run check-endpoint-policy`) |
@@ -345,7 +345,7 @@ MCP reuse rules:
 - **Change compliance browser:** `src/components/ComplianceBrowser.tsx` + `src/lib/compliance-types.ts`
 - **Change OIB browse:** `src/components/OIBBrowser.tsx` + `src/lib/oib-types.ts`
 - **Change OIB compare:** `src/components/OIBChangelogViewer.tsx` + `src/lib/oib-diff.ts`
-- **Change Microsoft baseline browse:** `src/components/BaselineBrowser.tsx` + `src/lib/baseline-types.ts`
-- **Change Microsoft baseline compare:** `src/components/BaselineChangelogViewer.tsx` + `src/lib/baseline-diff.ts`
+- **Change Microsoft security baseline browse:** `src/components/BaselineBrowser.tsx` + `src/lib/baseline-types.ts`
+- **Change Microsoft security baseline compare:** `src/components/BaselineChangelogViewer.tsx` + `src/lib/baseline-diff.ts`
 - **Change Settings Catalog changelog:** `src/components/ChangelogViewer.tsx` + `src/app/changelog/page.tsx`
 - **Change MCP tools:** `mcp/tools/*.ts` and `mcp/data.ts`; map any new page in `scripts/mcp-coverage-check.ts`

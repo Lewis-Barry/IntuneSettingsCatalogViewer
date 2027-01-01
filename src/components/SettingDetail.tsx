@@ -11,15 +11,15 @@ interface SettingDetailProps {
   setting: SettingDefinition;
   /** The raw search query to highlight matched words in the description */
   highlightQuery?: string;
-  /** Option IDs actively selected (e.g. by OIB baseline) — highlighted in the options list */
+  /** Option IDs actively selected (e.g. by an OIB policy) — highlighted in the options list */
   activeOptionIds?: string[];
-  /** Resolved simple value configured by a baseline (shown when no options list) */
+  /** Resolved simple value from a policy or baseline (shown when no options list) */
   activeSimpleValue?: string;
-  /** Label shown next to the highlighted value (default "OIB"). */
+  /** Source and meaning of the highlighted value. */
   activeLabel?: string;
 }
 
-export default function SettingDetail({ setting, highlightQuery, activeOptionIds, activeSimpleValue, activeLabel = 'OIB' }: SettingDetailProps) {
+export default function SettingDetail({ setting, highlightQuery, activeOptionIds, activeSimpleValue, activeLabel = 'OIB configured value' }: SettingDetailProps) {
   const cspPath = getCspPath(setting) || '—';
   const platform = setting.applicability?.platform;
   const platformLabel = getPlatformLabel(platform);
@@ -85,13 +85,12 @@ export default function SettingDetail({ setting, highlightQuery, activeOptionIds
       {activeSimpleValue && !(setting.options && setting.options.length > 0) && (
         <div>
           <h4 className="text-fluent-sm font-semibold text-fluent-text-secondary mb-2">
-            Configured Value
+            {activeLabel}
           </h4>
           <div className="border border-gray-200 dark:border-gray-700 rounded-md overflow-hidden">
             <div className="px-3 py-2 text-fluent-sm bg-green-50 dark:bg-green-950/30 border-l-[3px] border-l-green-500 dark:border-l-green-400">
               <div className="font-medium">
                 {activeSimpleValue}
-                <span className="text-green-600 dark:text-green-400 ml-2 text-fluent-xs font-semibold">({activeLabel})</span>
               </div>
             </div>
           </div>
@@ -107,10 +106,10 @@ export default function SettingDetail({ setting, highlightQuery, activeOptionIds
           <div className="border border-gray-200 dark:border-gray-700 rounded-md overflow-hidden divide-y divide-gray-200 dark:divide-gray-700">
             {setting.options.map((opt) => {
               const isDefault = opt.itemId === setting.defaultOptionId;
-              const isOibSelected = activeOptionIds?.includes(opt.itemId) ?? false;
+              const isSelected = activeOptionIds?.includes(opt.itemId) ?? false;
 
               let bgClass = 'bg-gray-50/50 dark:bg-gray-800/50';
-              if (isOibSelected) {
+              if (isSelected) {
                 bgClass = 'bg-green-50 dark:bg-green-950/30';
               } else if (isDefault) {
                 bgClass = 'bg-fluent-light-blue';
@@ -119,14 +118,14 @@ export default function SettingDetail({ setting, highlightQuery, activeOptionIds
               return (
                 <div
                   key={opt.itemId}
-                  className={`px-3 py-2 text-fluent-sm ${bgClass}${isOibSelected ? ' border-l-[3px] border-l-green-500 dark:border-l-green-400' : ''}`}
+                  className={`px-3 py-2 text-fluent-sm ${bgClass}${isSelected ? ' border-l-[3px] border-l-green-500 dark:border-l-green-400' : ''}`}
                 >
                   <div className="font-medium">
                     {opt.displayName}
                     {isDefault && (
-                      <span className="text-fluent-blue ml-2 text-fluent-xs">(default)</span>
+                      <span className="text-fluent-blue ml-2 text-fluent-xs">(catalog default)</span>
                     )}
-                    {isOibSelected && (
+                    {isSelected && (
                       <span className="text-green-600 dark:text-green-400 ml-2 text-fluent-xs font-semibold">({activeLabel})</span>
                     )}
                   </div>

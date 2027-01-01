@@ -28,7 +28,7 @@ No installation, no sign-in. Data is refreshed automatically every day.
 - Track additions, removals, and changes through the built-in changelog view.
 - Use OIB Lookup to browse OpenIntuneBaseline policies and see configured values.
 - Compare any two OIB versions in OIB Changelog to review adds, removals, renames, and value changes.
-- Browse Microsoft's Intune security baseline templates in MS Baselines, with every recommended default resolved.
+- Browse Microsoft Security Baselines and inspect the baseline defaults for each version.
 - Download versioned Policy Packs that split Microsoft security baselines into unassigned, manageable policies for Intune Management.
 - Compare any two versions of a Microsoft security baseline to see which setting defaults were added, removed, or changed.
 - Import a local exported Intune policy based on a known security baseline; it stays in browser memory and can be compared with published versions.

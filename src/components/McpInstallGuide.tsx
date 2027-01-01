@@ -25,10 +25,10 @@ const learnCursorUrl = `cursor://anysphere.cursor-deeplink/mcp/install?name=${LE
 
 const EXAMPLES = [
   'Which Intune settings were added last week?',
-  "What is the default for 'Prevent enabling lock screen camera', and what do the Microsoft baseline and OpenIntuneBaseline recommend?",
+  "How does the catalog default for 'Prevent enabling lock screen camera' compare with the Windows baseline default and the OIB configured value?",
   'What changed between the Windows security baseline 24H2 and 25H2?',
   'Is this setting Enterprise-only, and does it work on AVD multi-session?',
-  'Which settings conflict if I combine the Windows 25H2 baseline pack with the Windows 365 pack?',
+  'Which settings overlap between the Windows 25H2 and Windows 365 baseline packs, and which conflicts need a choice?',
   'Create a custom Intune policy pack that enables Config Refresh every 60 minutes.',
 ];
 
@@ -255,12 +255,12 @@ export default function McpInstallGuide() {
       <aside className="space-y-6 min-w-0">
         <Panel title="What it covers">
           <p className="text-fluent-sm text-fluent-text-secondary">
-            Setting details and defaults, CSP paths, Windows edition support, the changelog and its summaries, Microsoft security baselines and version comparisons, OpenIntuneBaseline policies, classic compliance settings, and policy packs (Microsoft and community, including conflicts when you combine them). Settings, the changelog and baselines refresh daily.
+            Setting details and defaults, CSP paths, Windows edition support, the changelog and its summaries, Microsoft security baselines and version comparisons, OpenIntuneBaseline policies, classic compliance settings, and baseline packs and community packs, including setting overlaps and conflicts. Settings, the changelog and baselines refresh daily.
           </p>
         </Panel>
         <Panel title="Create a custom policy pack">
           <p className="text-fluent-sm text-fluent-text-secondary">
-            Describe the settings and values you want. Your assistant can check related catalog settings and Microsoft documentation for what your request needs, then generate unassigned Intune Management policies as JSON. For larger requests, it can use Microsoft baseline pack topic hints to group related settings into policies and report controls it cannot map. It asks about missing choices. Required parent choices are included when the catalog identifies exactly one compatible option. Deprecated settings are never recommended or built. Compatible Endpoint Security templates are preferred on every platform unless you ask for a Settings Catalog policy; settings requiring different templates or policy types need separate policies.
+            Describe the settings and values you want. Your assistant can check related catalog settings and Microsoft documentation for what your request needs, then generate unassigned Intune Management policies as JSON. For larger requests, it can use baseline pack topic hints to group related settings into policies and report controls it cannot map. It asks about missing choices. Required parent choices are included when the catalog identifies exactly one compatible option. Deprecated settings are never recommended or built. Compatible Endpoint Security templates are preferred on every platform unless you ask for a Settings Catalog policy; settings requiring different templates or policy types need separate policies.
           </p>
           <p className="mt-2 text-fluent-sm text-fluent-text-secondary">
             Save each JSON response with your assistant if it supports file creation; the MCP does not write files or create ZIPs. Single-value choices, text and integers are supported, but collections, secrets and tenant references are not. Review and pilot before deployment.

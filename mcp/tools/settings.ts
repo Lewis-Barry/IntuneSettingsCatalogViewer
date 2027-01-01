@@ -57,7 +57,7 @@ async function searchMarkdown(items: SettingDefinition[]) {
     .map((s) => {
       const def = fmtDefault(s);
       const endpoint = endpointProfileNames(profiles, s);
-      return `- **${label(s)}**${isDeprecated(s) ? ' ⚠ DEPRECATED — do not recommend or configure' : ''} — ${s.applicability?.platform ?? '?'} · ${getSettingScope(s.baseUri)} · ${cats.get(s.categoryId)?.displayName ?? s.categoryId}${endpoint.length ? ` · Endpoint Security: ${endpoint.join(', ')}` : ''}\n  \`${s.id}\`${s.description ? ` — ${oneLine(s.description)}` : ''}${def ? `\n  Default: ${oneLine(def, 120)}` : ''}`;
+      return `- **${label(s)}**${isDeprecated(s) ? ' ⚠ DEPRECATED — do not recommend or configure' : ''} — ${s.applicability?.platform ?? '?'} · ${getSettingScope(s.baseUri)} · ${cats.get(s.categoryId)?.displayName ?? s.categoryId}${endpoint.length ? ` · Endpoint Security: ${endpoint.join(', ')}` : ''}\n  \`${s.id}\`${s.description ? ` — ${oneLine(s.description)}` : ''}${def ? `\n  Catalog default: ${oneLine(def, 120)}` : ''}`;
     })
     .join('\n');
 }
@@ -77,11 +77,11 @@ async function recommendedBy(s: SettingDefinition): Promise<string[]> {
   const rows: string[] = [];
   for (const shard of shards) {
     const hit = findInBaseline(shard.settings, s.id);
-    if (hit) rows.push(`- MS baseline **${familyName.get(shard.baseId) ?? shard.displayName} — ${shard.displayVersion}**: ${hit.value ?? '(configured)'}`);
+    if (hit) rows.push(`- Microsoft baseline default **${familyName.get(shard.baseId) ?? shard.displayName} — ${shard.displayVersion}**: ${hit.value ?? '(configured)'}`);
   }
   for (const p of oib.policies) {
     const hit = flattenOIBSettings(p.settings).find((f) => f.definitionId === s.id);
-    if (hit) rows.push(`- OIB **${p.name}**: ${fmtValue(hit.value, s) || '(configured)'}`);
+    if (hit) rows.push(`- OIB configured value **${p.name}**: ${fmtValue(hit.value, s) || '(configured)'}`);
   }
   return rows;
 }
@@ -116,10 +116,10 @@ export async function getSettingDetail(args: { id?: string; name?: string }): Pr
   if (s.description) out.push('', '## Description', s.description.trim());
   if (s.helpText && s.helpText.trim() !== s.description?.trim()) out.push('', s.helpText.trim());
 
-  out.push('', '## Default', fmtDefault(s) ?? 'No default defined in the catalog.');
+  out.push('', '## Catalog default', fmtDefault(s) ?? 'No default defined in the catalog.');
   if (s.options?.length) {
     const { shown, more } = capped(s.options, 50);
-    out.push('', `## Options (${s.options.length})`, ...shown.map((o) => `- ${oneLine(o.displayName, 200)}${o.itemId === s.defaultOptionId ? ' ✓ default' : ''}${isDeprecatedOption(o) ? ' ⚠ deprecated — do not use' : ''} — \`${o.itemId}\``), moreNote(more));
+    out.push('', `## Options (${s.options.length})`, ...shown.map((o) => `- ${oneLine(o.displayName, 200)}${o.itemId === s.defaultOptionId ? ' ✓ catalog default' : ''}${isDeprecatedOption(o) ? ' ⚠ deprecated — do not use' : ''} — \`${o.itemId}\``), moreNote(more));
   }
   const constraints = [
     vd.minimumValue !== undefined && `min value ${vd.minimumValue}`,
@@ -164,13 +164,13 @@ export async function getSettingDetail(args: { id?: string; name?: string }): Pr
     const { shown, more } = capped(related, 15);
     out.push('', '## Nearby CSP settings',
       'These share a CSP path, but are not necessarily prerequisites. Check their details and Microsoft documentation when assessing what the requested behavior needs.',
-      ...shown.map((item) => `- ${label(item)} — \`${item.id}\`${item.description ? ` — ${oneLine(item.description, 400)}` : ''}${fmtDefault(item) ? ` · Default: ${oneLine(fmtDefault(item), 120)}` : ''}`),
+      ...shown.map((item) => `- ${label(item)} — \`${item.id}\`${item.description ? ` — ${oneLine(item.description, 400)}` : ''}${fmtDefault(item) ? ` · Catalog default: ${oneLine(fmtDefault(item), 120)}` : ''}`),
       moreNote(more));
   }
   if (s.infoUrls?.length) out.push('', '## Learn more', ...s.infoUrls.map((u) => `- ${u}`));
 
   const rec = await recommendedBy(s);
-  out.push('', '## Recommended by', ...(rec.length ? rec : ['Not configured by any MS security baseline or OpenIntuneBaseline policy.']));
+  out.push('', '## Baseline defaults and OIB configured values', ...(rec.length ? rec : ['No Microsoft security baseline or OpenIntuneBaseline policy includes this setting.']));
   return { kind: 'found', markdown: out.join('\n') };
 }
 
@@ -192,7 +192,7 @@ export function register(server: McpServer): void {
 
   server.registerTool('search_settings', {
     title: 'Search Intune settings',
-    description: 'Search the Microsoft Intune Settings Catalog (all ~18k configuration and compliance settings, every platform), including Windows Update for Business client settings. Matches display name, name, keywords, CSP path and description; every word must match. Deprecated settings are hidden unless includeDeprecated is true; never recommend or configure one. Settings in an Endpoint Security profile rank first and name their profile: recommend those over Settings Catalog equivalents unless the user asks for Settings Catalog. Use this to find a setting id, call get_setting for details, or create_settings_policy to build an importable policy.',
+    description: 'Search the Microsoft Intune Settings Catalog across all platforms, including Windows Update for Business client settings. Setting usage can include configuration, compliance or both. For classic compliance settings use compliance_settings. Matches display name, name, keywords, CSP path and description; every word must match. Deprecated settings are hidden unless includeDeprecated is true; never recommend or configure one. Settings in an Endpoint Security profile rank first and name their profile: recommend those over Settings Catalog equivalents unless the user asks for Settings Catalog. Use this to find a setting id, call get_setting for details, or create_settings_policy to build an importable policy.',
     inputSchema: {
       query: z.string().trim().min(1).describe('Keywords, e.g. "bitlocker startup pin"'),
       platform: z.string().optional().describe('Platform filter, e.g. windows10, macOS, iOS, android, linux'),
@@ -209,7 +209,7 @@ export function register(server: McpServer): void {
 
   server.registerTool('get_setting', {
     title: 'Get Intune setting details',
-    description: 'Full details for one Intune Settings Catalog setting: deprecation status, whether an Endpoint Security profile contains it, description, default value/option, all options, value constraints, CSP/OMA-URI path, platform, Windows SKUs, OS versions, parent/child and nearby CSP settings, documentation links, and baseline recommendations. Never recommend a deprecated setting or option. Nearby settings are leads, not confirmed dependencies. Pass the setting id (from search_settings) or its exact display name.',
+    description: 'Full details for one Intune Settings Catalog setting: deprecation status, whether an Endpoint Security profile contains it, description, default value/option, all options, value constraints, CSP/OMA-URI path, platform, Windows SKUs, OS versions, parent/child and nearby CSP settings, documentation links, Microsoft security baseline defaults and OIB configured values. Never recommend a deprecated setting or option. Nearby settings are leads, not confirmed dependencies. Pass the setting id (from search_settings) or its exact display name.',
     inputSchema: {
       id: z.string().trim().optional().describe('Setting definition id'),
       name: z.string().trim().optional().describe('Exact display name, if the id is unknown'),
@@ -245,8 +245,8 @@ export async function selfCheck(): Promise<void> {
   assert.ok(wufbClientSettings.items.some((s) => s.id === wufbClientId), 'search finds a WUfB client setting');
   const d = await getSettingDetail({ id });
   assert.equal(d.kind, 'found');
-  assert.match(d.markdown, /## Default\n\S/);
-  assert.match(d.markdown, /MS baseline \*\*Security Baseline for Windows/);
+  assert.match(d.markdown, /## Catalog default\n\S/);
+  assert.match(d.markdown, /Microsoft baseline default \*\*Security Baseline for Windows/);
   assert.match(d.markdown, /`\.\/Device\/Vendor\/MSFT\/Policy\/Config\/DeviceLock\/PreventEnablingLockScreenCamera`/);
   const sloppy = await searchSettings({ query: './Device/Vendor/MSFT/Policy//Config/DeviceLock/PreventEnablingLockScreenCamera' });
   assert.ok(sloppy.items.some((s) => s.id === id), 'search tolerates double slashes in a pasted path');
@@ -259,7 +259,7 @@ export async function selfCheck(): Promise<void> {
     assert.ok((await searchSettings({ query: q })).items.some((s) => s.id === want), `search finds ${want} from "${q}"`);
   }
   const maps = await searchSettings({ query: 'EnableOfflineMapsAutoUpdate' });
-  assert.match(await searchMarkdown(maps.items), /Default: Not configured\. User's choice\. \(65535\)/, 'search lists the numeric default');
+  assert.match(await searchMarkdown(maps.items), /Catalog default: Not configured\. User's choice\. \(65535\)/, 'search lists the numeric default');
   const child = 'user_vendor_msft_policy_config_access16v2~policy~l_microsoftofficeaccess~l_applicationsettings~l_security~l_cryptography_l_setcngpasswordspincount_l_setcngpasswordspincountspinid';
   assert.match((await getSettingDetail({ id: child })).markdown, /Available under: Enabled \(`/);
   const refresh = (await getSettingDetail({ id: 'device_vendor_msft_dmclient_provider_{providerid}_configrefresh_cadence' })).markdown;

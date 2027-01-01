@@ -76,7 +76,7 @@ export default function CommunityPackDetailsStep({ draft, update, idTaken, title
       {draft.mode === 'new' ? (
         <Field
           label="Why should this pack be added?"
-          hint="Only goes in the pull request for the reviewer. What does it offer that the Microsoft baselines do not?"
+          hint="Only goes in the pull request for the reviewer. What does it offer that existing baseline packs do not?"
           value={m.justification}
           min={MIN_LENGTH.justification}
           max={LIMITS.justification}

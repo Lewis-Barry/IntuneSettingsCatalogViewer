@@ -177,7 +177,7 @@ test('a broad search says how many settings matched, not only how many are shown
 
 test('compliance search filters the settings and can be cleared', async ({ page }) => {
   await page.goto('/compliance/');
-  const search = page.getByRole('textbox', { name: 'Search compliance settings' });
+  const search = page.getByRole('textbox', { name: 'Search classic compliance settings' });
   await search.fill('tpm');
   await expect(page.getByText(/filtered from/)).toBeVisible();
   await page.getByRole('button', { name: 'Clear search' }).click();

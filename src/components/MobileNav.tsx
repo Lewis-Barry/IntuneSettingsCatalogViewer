@@ -56,7 +56,7 @@ export default function MobileNav() {
               <div className="flex flex-col">
                 <Link href="/" prefetch={false} onClick={closeMenu} className={NESTED_ITEM_CLASS}>Settings Catalog</Link>
                 <Link href="/windows-update/" onClick={closeMenu} className={NESTED_ITEM_CLASS} prefetch={false}>Windows Update</Link>
-                <Link href="/compliance/" onClick={closeMenu} className={NESTED_ITEM_CLASS} prefetch={false}>Compliance</Link>
+                <Link href="/compliance/" onClick={closeMenu} className={NESTED_ITEM_CLASS} prefetch={false}>Classic Compliance</Link>
               </div>
             )}
 
@@ -78,7 +78,7 @@ export default function MobileNav() {
                 )}
 
                 <button type="button" onClick={() => setMsBaselinesOpen(!msBaselinesOpen)} className={`${NESTED_ITEM_CLASS} flex items-center justify-between w-full`} aria-expanded={msBaselinesOpen}>
-                  MS Baselines
+                  Microsoft Security Baselines
                   {chevron(msBaselinesOpen)}
                 </button>
                 {msBaselinesOpen && (

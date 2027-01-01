@@ -33,7 +33,7 @@ function OpenIntuneBaselineCard() {
         <Image src={`${basePath}/openintunebaseline-logo.svg`} alt="OpenIntuneBaseline logo" width={48} height={48} className="h-12 w-12 shrink-0 rounded-xl" />
         <div className="min-w-0 flex-1 basis-[10rem] break-words">
           <h2 className="text-[17px] font-semibold leading-6 text-fluent-text">OpenIntuneBaseline</h2>
-          <p className="mt-1 text-sm leading-6 text-fluent-text-secondary">The most popular and complete community baseline for Windows. Likely covers what your frameworks are asking for already.</p>
+          <p className="mt-1 text-sm leading-6 text-fluent-text-secondary">A community project that publishes versioned collections of Intune policies.</p>
           <p className="mt-1 text-xs text-fluent-text-secondary"><AuthorLine authors={[{ login: 'SkipToTheEndpoint' }]} /></p>
         </div>
       </div>

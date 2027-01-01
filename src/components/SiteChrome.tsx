@@ -46,13 +46,13 @@ export default function SiteChrome({
                         Windows Update
                       </Link>
                       <Link href="/compliance/" className="block px-3 py-2 text-white/80 hover:text-white hover:bg-white/10 transition-colors" prefetch={false}>
-                        Compliance
+                        Classic Compliance
                       </Link>
                     </div>
                   </div>
                 </div>
 
-                {/* Baselines menu with nested OIB and MS Baselines menus */}
+                {/* Baselines menu with nested OIB and Microsoft Security Baselines menus */}
                 <div className="relative group/baselines">
                   <button
                     type="button"
@@ -64,11 +64,11 @@ export default function SiteChrome({
                       <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
                     </svg>
                   </button>
-                  <div className="absolute left-0 top-full pt-1 hidden group-hover/baselines:block group-focus-within/baselines:block z-50 min-w-[12rem]">
+                  <div className="absolute left-0 top-full pt-1 hidden group-hover/baselines:block group-focus-within/baselines:block z-50 w-max">
                     <div className="bg-[#1b1b1f] border border-white/10 rounded-md shadow-lg py-1">
                       {[
                         { label: 'OIB', href: '/baseline/' },
-                        { label: 'MS Baselines', href: '/baselines/' },
+                        { label: 'Microsoft Security Baselines', href: '/baselines/' },
                       ].map(({ label, href }) => (
                         <div key={href} className="relative group/item">
                           <Link

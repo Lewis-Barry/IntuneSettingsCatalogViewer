@@ -249,7 +249,7 @@ export default function OIBChangelogViewer() {
           valueBadge={badge}
           activeOptionIds={activeOptionIds}
           activeSimpleValue={activeSimpleValue}
-          activeLabel={`OIB ${srcVersion}`}
+          activeLabel={`OIB configured value · ${srcVersion}`}
           hideScope
         />
       </div>

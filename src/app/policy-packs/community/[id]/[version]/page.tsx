@@ -33,9 +33,9 @@ function find({ id, version }: Params) {
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const found = find(await params);
-  if (!found) return { title: 'Community policy pack — Intune Settings Catalog Viewer' };
+  if (!found) return { title: 'Community pack — Intune Settings Catalog Viewer' };
   const { manifest } = found.entry;
-  return { title: `${manifest.title} ${manifest.version} — Community policy pack`, description: manifest.description };
+  return { title: `${manifest.title} ${manifest.version} — Community pack`, description: manifest.description };
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -76,7 +76,7 @@ export default async function CommunityPackPage({ params }: { params: Promise<Pa
 
   return (
     <div className="max-w-5xl mx-auto px-[16px] sm:px-[24px] py-6 sm:py-8">
-      <Link href="/policy-packs/community/" className="text-sm font-medium text-fluent-blue hover:underline">← Community policy packs</Link>
+      <Link href="/policy-packs/community/" className="text-sm font-medium text-fluent-blue hover:underline">← Community packs</Link>
       <div className="mt-3 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-wide text-fluent-text-secondary">Community pack{manifest.edition ? ` · ${manifest.edition}` : ''}</p>

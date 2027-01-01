@@ -5,10 +5,10 @@ Claude Desktop, VS Code, Codex, Cursor, …) answer questions about the data beh
 [intunesettings.app](https://intunesettings.app) — without opening the site or Microsoft Learn:
 
 - *"Which settings were released last week?"*
-- *"What's the default for 'Prevent enabling lock screen camera', and what do the MS baseline and OIB recommend?"*
+- *"How does the catalog default for 'Prevent enabling lock screen camera' compare with the Windows baseline default and the OIB configured value?"*
 - *"What changed between Windows security baseline 24H2 and 25H2?"*
 - *"Is this setting Enterprise-only? Does it work on AVD multi-session?"*
-- *"Which settings conflict if I combine the Windows 25H2 baseline pack with the Windows 365 pack?"*
+- *"Which settings overlap between the Windows 25H2 and Windows 365 baseline packs, and which conflicts need a choice?"*
 - *"Create an Intune Management policy JSON to enable Config Refresh every 60 minutes."*
 
 It reads the data files straight from this repo on GitHub (settings, changelog, baselines and baseline packs refresh daily at 06:00 UTC; OIB, compliance data and community packs when the site updates them; the community pack list comes from one GitHub API call) and
@@ -75,21 +75,21 @@ seconds; after that answers are instant.
 | Tool | Answers |
 |------|---------|
 | `search_settings` | Find settings by keyword (name, keywords, CSP path, description) |
-| `get_setting` | Everything about one setting: default, options, CSP path, SKUs, OS versions, parent/children, and which MS baselines / OIB policies configure it |
+| `get_setting` | Everything about one setting: default, options, CSP path, SKUs, OS versions, parent/children, and Microsoft security baseline defaults and OIB configured values |
 | `list_categories` | Browse the category tree |
 | `list_changes` | What was added / removed / changed between two dates |
 | `changelog_summary` | AI summary for a changelog day or month |
 | `list_baselines` | Microsoft security baseline families and versions |
-| `get_baseline` | Settings and values in one baseline version |
+| `get_baseline` | Baseline defaults for one Microsoft security baseline version |
 | `compare_baseline_versions` | Diff two versions of a baseline |
 | `oib_lookup` | OpenIntuneBaseline policies, or diff two OIB releases |
-| `compliance_settings` | Classic compliance policy properties and allowed values |
+| `compliance_settings` | Classic compliance settings and allowed values |
 | `windows_sku_availability` | Windows editions per setting; Enterprise-only / AVD multi-session |
 | `windows_update_settings` | Search WUfB, Autopatch, and Hotpatch reference schemas |
 | `create_wufb_policy` | Generate a native Windows Update for Business configuration policy body |
-| `list_policy_packs` | Microsoft baseline packs and community packs, with versions and pack ids |
+| `list_policy_packs` | Baseline packs and community packs, with versions and pack ids |
 | `get_policy_pack` | One pack: policies, exceptions, download link, settings and configured values |
-| `combine_policy_packs` | Which settings conflict or repeat when you deploy several packs together |
+| `combine_policy_packs` | Setting conflicts and overlaps with matching values across packs |
 | `suggest_policy_groups` | Baseline topic and compatibility hints for planning related policies from many resolved settings |
 | `create_settings_policy` | Generate an unassigned Settings Catalog or Endpoint Security policy JSON |
 

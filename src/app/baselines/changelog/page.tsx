@@ -2,9 +2,9 @@ import type { Metadata } from 'next';
 import BaselineChangelogViewer from '@/components/BaselineChangelogViewer';
 
 export const metadata: Metadata = {
-  title: 'Security Baseline Changelog | Intune Settings Catalog Viewer',
+  title: 'Microsoft Security Baseline Changelog | Intune Settings Catalog Viewer',
   description:
-    'Compare any two versions of a Microsoft Intune security baseline — see which setting defaults were added, removed, or changed between releases.',
+    'Compare any two versions of a Microsoft Intune security baseline — see which baseline defaults were added, removed, or changed between releases.',
 };
 
 export const dynamic = 'force-static';

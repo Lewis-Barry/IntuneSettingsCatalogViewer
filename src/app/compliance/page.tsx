@@ -3,9 +3,9 @@ import { loadComplianceTemplates } from '@/lib/data';
 import ComplianceBrowser from '@/components/ComplianceBrowser';
 
 export const metadata = {
-  title: 'Compliance Settings | Intune Settings Catalog Viewer',
+  title: 'Classic Compliance Settings | Intune Settings Catalog Viewer',
   description:
-    'Browse every setting available in Intune compliance policies, across all platforms, with their possible values.',
+    'Browse every setting available in classic Intune compliance policies, across all platforms, with their possible values.',
 };
 
 export default function CompliancePage() {

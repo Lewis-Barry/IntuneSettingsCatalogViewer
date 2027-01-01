@@ -195,7 +195,7 @@ function Editor({ browse, source, storageKey }: { browse: BrowseProps; source: S
   return (
     <div>
       <Link href="/policy-packs/community/" prefetch={false} className="text-sm text-[#0078d4] hover:underline">← Community packs</Link>
-      <h1 className="mt-3 text-3xl sm:text-4xl font-semibold tracking-tight text-fluent-text">Build a community policy pack</h1>
+      <h1 className="mt-3 text-3xl sm:text-4xl font-semibold tracking-tight text-fluent-text">Build a community pack</h1>
       <p className="mt-3 max-w-3xl text-base leading-7 text-fluent-text-secondary">
         Describe the pack and add Settings Catalog or native Windows Update for Business policies. Your work is saved in this browser; nothing leaves it until you submit.
       </p>

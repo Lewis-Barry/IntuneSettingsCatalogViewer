@@ -203,7 +203,7 @@ function renderPolicy(p: PreparedPolicy): string {
 <h3 class="header-level3">${escapeHtml(p.label)} &nbsp;${policyMeta(p)}</h3>
 <table class="table-settings">
   <colgroup><col style="width:auto" /><col style="width:40%" /></colgroup>
-  <tr><th>Setting</th><th>Value</th></tr>
+  <tr><th>Setting</th><th>Configured value</th></tr>
   ${rows}
 </table>
 </div>`;

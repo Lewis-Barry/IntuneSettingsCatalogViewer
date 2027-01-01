@@ -423,6 +423,7 @@ check('duplicates are rejected within a policy and warned across policies', () =
   const policy = { platforms: 'windows10' as const, technologies: 'mdm', settings: [{ settingInstance: integer(5) }] };
   const issues = validatePack([policy, policy], lookup);
   assert.deepEqual(issues.map((issue) => issue.level), ['warning']);
+  assert.match(issues[0].message, /^Setting overlap with policy 1\./);
 });
 check('invalid options and children are rejected', () => {
   const choice = [...definitions.values()].find((definition) => definition['@odata.type'].endsWith('ChoiceSettingDefinition')

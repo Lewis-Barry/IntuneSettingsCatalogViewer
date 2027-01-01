@@ -1,8 +1,8 @@
 import Link from 'next/link';
 
 const tabs = [
-  { id: 'microsoft', label: 'Microsoft baselines', href: '/policy-packs/' },
-  { id: 'community', label: 'Community', href: '/policy-packs/community/' },
+  { id: 'microsoft', label: 'Baseline packs', href: '/policy-packs/' },
+  { id: 'community', label: 'Community packs', href: '/policy-packs/community/' },
 ] as const;
 
 export default function PolicyPackTabs({ active }: { active: (typeof tabs)[number]['id'] }) {

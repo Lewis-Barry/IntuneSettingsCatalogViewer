@@ -24,7 +24,7 @@ function packInfo(name: string): { title: string; description: string; icon: 'wi
   if (name.includes('Defender for Endpoint')) return { title: 'Microsoft Defender', description: 'Recommended Microsoft Defender for Endpoint security settings.', icon: 'defender' };
   if (name.includes('Local AI Agent')) return { title: 'Local AI Agent · OpenClaw', description: 'Security recommendations for the OpenClaw local AI agent.', icon: 'sparkle' };
   if (name.includes('Windows 10 and later')) return { title: 'Windows', description: 'A broad security baseline for Windows 10 and later devices.', icon: 'windows' };
-  return { title: name, description: 'Microsoft baseline settings grouped into manageable policies.', icon: 'shield' };
+  return { title: name, description: 'Microsoft security baseline settings grouped into manageable policies.', icon: 'shield' };
 }
 
 function PackIcon({ icon }: { icon: ReturnType<typeof packInfo>['icon'] }) {

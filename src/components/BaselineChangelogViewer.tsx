@@ -215,7 +215,7 @@ export default function BaselineChangelogViewer() {
 
   return (
     <VersionDiffView
-      title="Security Baseline Changelog"
+      title="Microsoft Security Baseline Changelog"
       intro="Compare any two versions of a Microsoft security baseline — see which setting defaults were added, removed, or changed."
       pickerLabel="Baseline"
       picker={
@@ -269,7 +269,8 @@ export default function BaselineChangelogViewer() {
             const def = defsMap.get(c.settingDefinitionId);
             const s = (c.compare ?? c.base)!;
             const src = c.kind === 'removed' ? c.base : c.compare;
-            const srcVersion = c.kind === 'removed' ? versionLabel(baseVersionId) : versionLabel(compareVersionId);
+            const srcId = c.kind === 'removed' ? baseVersionId : compareVersionId;
+            const valueLabel = srcId && customBaselines.has(srcId) ? 'Configured value' : 'Baseline default';
             return (
               <ChangeCard
                 key={key}
@@ -285,7 +286,7 @@ export default function BaselineChangelogViewer() {
                         setting={def}
                         valueBadge={<ChangeBadge kind={c.kind} base={valueText(c.base)} compare={valueText(c.compare)} />}
                         {...activeFrom(src)}
-                        activeLabel={`Baseline ${srcVersion}`}
+                        activeLabel={`${valueLabel} · ${versionLabel(srcId)}`}
                         disambiguationLabel={c.parent}
                         hideScope
                       />

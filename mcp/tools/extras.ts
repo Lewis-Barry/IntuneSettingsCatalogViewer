@@ -46,8 +46,8 @@ export function register(server: McpServer): void {
   const annotations = readOnly;
 
   server.registerTool('compliance_settings', {
-    title: 'Classic compliance policy settings',
-    description: 'Search the classic (non-Settings-Catalog) Intune device compliance policy properties per platform, with allowed values, defaults and Microsoft descriptions. Use it for "what can I require in a compliance policy" questions. Query is comma-separated terms, OR\'ed (e.g. "firewall, encryption"); case-insensitive.',
+    title: 'Classic compliance settings',
+    description: 'Search classic compliance settings (Intune device compliance policy properties) per platform, with allowed values, defaults and Microsoft descriptions. For catalog compliance settings use search_settings. Query is comma-separated terms, OR\'ed (e.g. "firewall, encryption"); case-insensitive.',
     inputSchema: {
       query: z.string().trim().optional().describe('Comma-separated terms (any may match), e.g. "firewall, tpm"'),
       platform: z.string().optional().describe('Platform filter, e.g. windows, android, iOS, macOS'),
@@ -56,7 +56,7 @@ export function register(server: McpServer): void {
     annotations,
   }, async (args) => {
     const r = await complianceSettings(args);
-    return reply(r.total ? `${r.total} compliance settings:\n${r.markdown}` : 'No compliance settings match.');
+    return reply(r.total ? `${r.total} classic compliance settings:\n${r.markdown}` : 'No classic compliance settings match.');
   });
 
   server.registerTool('windows_sku_availability', {

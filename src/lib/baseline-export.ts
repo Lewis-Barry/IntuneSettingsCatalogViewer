@@ -105,7 +105,7 @@ export function generateBaselineBrowseHtml(
 <h2 id="section-${i + 1}" class="header-level2">${escapeHtml(`${s.shard.displayName} — ${s.shard.displayVersion}`)}</h2>
 <table class="table-settings">
   <colgroup><col style="width:18%" /><col style="width:auto" /><col style="width:32%" /></colgroup>
-  <tr><th>Category</th><th>Setting</th><th>Default value</th></tr>
+  <tr><th>Category</th><th>Setting</th><th>Baseline default</th></tr>
   ${rows}
 </table>`;
     })

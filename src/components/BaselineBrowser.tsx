@@ -183,7 +183,7 @@ function SettingRows({ rows, defsMap, versionLabel, highlightQuery, page }: Sett
         valueBadge={valueBadge}
         activeOptionIds={s.optionId ? [s.optionId] : s.optionIds}
         activeSimpleValue={s.optionId || s.optionIds ? undefined : s.value}
-        activeLabel={`Baseline ${versionLabel}`}
+        activeLabel={`Baseline default · ${versionLabel}`}
         hideScope
       />
     );
@@ -196,7 +196,7 @@ function SettingRows({ rows, defsMap, versionLabel, highlightQuery, page }: Sett
         <span className="w-5" />
         <span className="flex-1">Setting name</span>
         <div className="hidden md:flex items-center gap-1.5 flex-shrink-0">
-          <span className="w-[10rem] text-right">Default value</span>
+          <span className="w-[10rem] text-right">Baseline default</span>
           <span className="w-[6rem] text-center">Type</span>
           <span className="w-[3.5rem]" />
           <span className="w-5" />
@@ -481,7 +481,7 @@ export default function BaselineBrowser() {
 
         {/* Filter row: baseline + version pickers (OIB's platform-pill slot) */}
         <div className="mt-3 flex items-center gap-2 flex-wrap">
-          <label htmlFor="baseline-family" className="sr-only">Baseline</label>
+          <label htmlFor="baseline-family" className="sr-only">Baseline family</label>
           <select
             id="baseline-family"
             value={baseId ?? ''}
@@ -496,7 +496,7 @@ export default function BaselineBrowser() {
             ))}
           </select>
 
-          <label htmlFor="baseline-version" className="sr-only">Version</label>
+          <label htmlFor="baseline-version" className="sr-only">Baseline version</label>
           <select
             id="baseline-version"
             value={versionId ?? ''}

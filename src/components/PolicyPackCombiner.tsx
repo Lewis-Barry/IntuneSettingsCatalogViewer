@@ -353,7 +353,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
         <h1 className="text-3xl font-semibold tracking-tight text-fluent-text">Combine packs</h1>
         <p className="mt-3 text-sm leading-6 text-fluent-text-secondary">
           Combine packs you&apos;ll assign to the same devices or users. Pick a version of each pack,
-          then choose one value for every setting the packs configure differently. Settings with matching values are kept once.
+          then review setting overlaps. Matching values are kept once. Choose one value for each setting conflict.
         </p>
       </div>
 
@@ -363,7 +363,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
 
       <div role="tablist" aria-label="Policy pack source" className="mt-3 flex gap-5 border-b border-fluent-border">
         {([
-          ['microsoft', 'Microsoft baselines'],
+          ['microsoft', 'Baseline packs'],
           ['community', 'Community packs'],
         ] as const).map(([source, label]) => {
           const count = packs.filter((pack) => pack.source === source).length;
@@ -470,8 +470,8 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
           <p className="mt-1 mb-6 text-sm text-fluent-text-secondary">Goes before the scope and policy area in each policy name.</p>
           <h2 id="overlaps-heading" className="text-xl font-semibold text-fluent-text">
             {manualConflicts.length
-              ? `${manualRowCount} setting${manualRowCount === 1 ? '' : 's'} with different values`
-              : 'No settings with different values'}
+              ? `${manualRowCount} setting conflict${manualRowCount === 1 ? '' : 's'}`
+              : 'No setting conflicts'}
           </h2>
           {identicalRowCount > 0 && <p className="mt-1 text-sm text-green-700 dark:text-green-400">{identicalRowCount} setting{identicalRowCount === 1 ? '' : 's'} with matching values will be kept once.</p>}
           {structuralRowCount > 0 && <p className="mt-1 text-sm text-fluent-text-secondary">{structuralRowCount} nested setting container{structuralRowCount === 1 ? '' : 's'} will be merged.</p>}
@@ -481,8 +481,8 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
             </p>
           )}
           {([
-            { kind: 'identical', title: 'Identical settings' },
-            { kind: 'conflicting', title: 'Conflicting values' },
+            { kind: 'identical', title: 'Overlaps with matching values' },
+            { kind: 'conflicting', title: 'Setting conflicts' },
             { kind: 'added', title: 'Unique settings' },
           ] as const).map(({ kind, title }) => {
             const policyAreaGroups = [...rowsByKind[kind]].sort(([a], [b]) => a.localeCompare(b));
