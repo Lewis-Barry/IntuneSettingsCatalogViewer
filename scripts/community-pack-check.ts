@@ -560,9 +560,11 @@ check('publication and refresh summarise nested settings and Windows Update by f
     displayName: 'Pilot ring', qualityUpdatesDeferralPeriodInDays: 2,
   }, 'fallback');
   const now = new Date('2026-01-01');
-  const { manifest, files } = buildManifest(SubmissionSchema.parse(submission({}, { policies: [dock, ring] })), {
-    authors: [{ login: 'octocat', id: 1 }], contributors: [], createdAt: now.toISOString(), updatedAt: now.toISOString(),
+  const publish = (policy: CommunityPolicy) => buildManifest(SubmissionSchema.parse(submission({}, { policies: [policy, ring] })), {
+    authors: [{ login: 'octocat', id: 1 }], contributors: [{ login: 'helper', id: 2 }],
+    createdAt: now.toISOString(), updatedAt: now.toISOString(),
   });
+  const { manifest, files } = publish(dock);
   assert.deepEqual(manifest.platforms, ['macOS', 'windows10']);
   assert.deepEqual(manifest.policies[0], { ...fixtures[0].versions[0].manifest.policies.find(p => p.file === file), file: files[0].file });
   assert.equal(manifest.policies[1].kind, 'windowsUpdate');
@@ -574,9 +576,27 @@ check('publication and refresh summarise nested settings and Windows Update by f
     `policies/${file} does not match its manifest summary: name, technologies`));
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'pack-refresh-'));
   try {
-    const refreshed = writeVersion(temp, { manifest, policies }, '2025.2', [...policies].reverse(), [], now, '2026-01-01');
+    // Supply the replacement at the writer boundary. Automatic swaps only handle leaf settings.
+    const swap = { from: 'legacy_dock', to: MAC_ID, fromName: '[Deprecated] Dock', toName: 'Dock', byAi: false };
+    const legacy = publish({ ...dock, settings: [{ settingInstance: { ...integer(16), settingDefinitionId: swap.from } }] });
+    const previous = path.join(temp, legacy.manifest.version);
+    fs.mkdirSync(path.join(previous, 'policies'), { recursive: true });
+    fs.writeFileSync(path.join(previous, 'manifest.json'), JSON.stringify(legacy.manifest));
+    for (const { file, policy } of legacy.files) fs.writeFileSync(path.join(previous, 'policies', file), JSON.stringify(policy));
+    const original = readCommunityVersion(previous, manifest.id, legacy.manifest.version);
+    const [oldDock, unchangedRing] = original.policies;
+    const updated = [unchangedRing, { ...oldDock, settings: dock.settings }];
+    const refreshed = writeVersion(temp, original, '2025.2', updated, [swap], now, '2026-01-01');
+    assert.equal(original.manifest.policies[0].settingCount, 1);
+    assert.ok(refreshed.manifest.policies[1].settingCount > 1);
     assert.deepEqual(refreshed.manifest.policies, [...manifest.policies].reverse());
     assert.deepEqual(refreshed.manifest.platforms, ['windows10', 'macOS']);
+    assert.deepEqual(refreshed.policies, [...policies].reverse());
+    assert.deepEqual(refreshed.manifest.basedOn, { id: manifest.id, version: legacy.manifest.version });
+    assert.deepEqual(refreshed.manifest.authors, legacy.manifest.authors);
+    assert.deepEqual(refreshed.manifest.contributors, legacy.manifest.contributors);
+    assert.ok(refreshed.manifest.changeNotes?.includes('"[Deprecated] Dock" replaced by "Dock"'));
+    assert.deepEqual(readCommunityVersion(previous, manifest.id, legacy.manifest.version), original);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
