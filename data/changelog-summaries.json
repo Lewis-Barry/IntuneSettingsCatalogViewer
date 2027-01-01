@@ -26,6 +26,22 @@
     ],
     "watchOut": "Those Edge renames are the real signal; settings already deployed keep working, but anything you were about to configure around startup actions or Edge diagnostic data may not be honored, so verify before rolling out."
   },
+  "2026-12": {
+    "headline": "December was a light month: Software Compliance arrived as a new Windows category, and Edge Remix got domain blocklists plus a bulk-extraction switch.",
+    "highlights": [],
+    "overview": "Three update days, mostly housekeeping. The one genuinely new capability is a Software Compliance category on Windows, which lets Intune check for specific installed software instead of just reporting it; Edge's Remix feature also picked up the controls you would want before letting people use it. The rest is metadata: 130 Windows settings quietly dropped Windows Server from their supported SKU lists, and a batch of Edge settings were renamed to flag them as unavailable.",
+    "sections": [
+      {
+        "os": "windows",
+        "body": "Software Compliance is the one to look at, eight settings covering detection type, detection value, software identifier and related fields, so a compliance policy can assert that a piece of software is present or absent by version. Edge Remix got a fuller set of controls: allow or block custom remixes, block Remix on specified domains, and a toggle for bulk extraction, which is the kind of thing you want off before someone scrapes a tenant through it. Less exciting but useful: Edge can now keep its window open when the last tab closes, and proxy override rules can be allowed for unaffiliated users. Add 130 applicability edits that removed windowsServer from the supported SKU list and 16 Edge settings renamed with a '(Currently Unavailable)' suffix, and that is the month."
+      },
+      {
+        "os": "android",
+        "body": "AOSP got a single new setting: Kiosk mode in the General category. If you manage non-GMS Android devices, that is now a first-class catalog option rather than something you assemble from a custom profile. Nothing else changed for Android this month."
+      }
+    ],
+    "watchOut": "Check any Edge profiles before your next deployment: 16 settings picked up a '(Currently Unavailable)' suffix, so the label was corrected even though the underlying policy has not moved. Separately, the 130 applicability edits that dropped Windows Server as a supported SKU are worth a look if you manage servers through the same policies as your workstations."
+  },
   "2026-11-13": {
     "headline": "A quiet Friday: Defender gets a prompt-evidence collection toggle, Windows adds a proxy allowlist for all HTTP auth schemes, and Microsoft nudges 479 Insiders settings onto newer builds.",
     "highlights": [
