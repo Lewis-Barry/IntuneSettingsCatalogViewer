@@ -547,9 +547,7 @@ test('macOS endpoint security shows Apple Firewall with platform-specific counts
   await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
   await expect(page.getByRole('tab', { name: 'Endpoint Security', exact: true })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('treeitem', { name: /^Networking\b/ }).press('ArrowRight');
-  const category = page.getByRole('treeitem', { name: /^Firewall\b/ });
-  await expect(category).toHaveText('Firewall1');
-  await category.click();
+  await page.getByRole('treeitem', { name: 'Firewall 1', exact: true }).click();
   const row = page.getByRole('row').filter({ has: page.getByText('Enable Firewall', { exact: true }) });
   await expect(row).toBeVisible();
   await row.getByRole('button', { name: 'Expand setting', exact: true }).click();
@@ -560,8 +558,7 @@ test('macOS endpoint security shows Apple Firewall with platform-specific counts
   await page.getByRole('button', { name: 'Back: Basics', exact: true }).click();
   await page.getByRole('combobox', { name: 'Platform', exact: true }).selectOption('windows10');
   await page.getByRole('button', { name: 'Next: Configuration settings', exact: true }).click();
-  await expect(category).toHaveText('Firewall13');
-  await category.click();
+  await page.getByRole('treeitem', { name: 'Firewall 13', exact: true }).click();
   await expect(page.getByRole('row').filter({ has: page.getByText('Enable Domain Network Firewall', { exact: true }) })).toBeVisible();
 });
 
