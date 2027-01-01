@@ -2,11 +2,12 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { strToU8, unzipSync, zipSync } from 'fflate';
-import { COMMUNITY_PLATFORMS, communityDirectory, communityPolicyFile, isCompatible, manifestMarkdown, type CommunityPlatform } from '../src/lib/community-pack';
+import { COMMUNITY_PLATFORMS, communityDirectory, communityArchiveFiles, isCompatible, type CommunityPlatform } from '../src/lib/community-pack';
 import { buildCommunityIndex, loadCommunityPacks } from '../src/lib/community-data';
 import { EDITOR_BUCKETS, EDITOR_DIRECTORY, editorBucket, editorDefinition, type EditorCatalog, type EditorDefinitionIndex, type EditorRoot } from '../src/lib/community-catalog';
 import { loadSettings } from '../src/lib/data';
 import type { SettingDefinition } from '../src/lib/types';
+import { verifyCommunityArchive } from './verify-community-archive';
 import { endpointSnapshot } from './generate-endpoint-templates';
 
 type PackIndex = {
@@ -52,10 +53,10 @@ const communityPacks = loadCommunityPacks();
 for (const pack of communityPacks) {
   fs.mkdirSync(path.join(communityOutput, pack.id), { recursive: true });
   for (const version of pack.versions) {
-    const { manifest, policies } = version;
-    const files: Record<string, Uint8Array> = { 'manifest.md': strToU8(manifestMarkdown(version)) };
-    for (const policy of policies) files[policy.file] = strToU8(`${JSON.stringify(communityPolicyFile(policy), null, 2)}\n`);
+    const { manifest } = version;
+    const files = communityArchiveFiles(version);
     const archive = zipSync(files, { level: 6, mtime: new Date(2000, 0, 1) });
+    verifyCommunityArchive(manifest, files, archive);
     fs.writeFileSync(path.join(output, `${communityDirectory(manifest.id, manifest.version)}.zip`), archive);
     fs.writeFileSync(path.join(communityOutput, pack.id, `${manifest.version}.json`), JSON.stringify(version));
   }

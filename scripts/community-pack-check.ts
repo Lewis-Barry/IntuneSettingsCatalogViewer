@@ -1,5 +1,7 @@
 import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { zipSync } from 'fflate';
+import { verifyCommunityArchive } from './verify-community-archive';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -9,6 +11,7 @@ import {
   buildManifest,
   cleanText,
   communityPolicyFile,
+  communityArchiveFiles,
   communitySummaryProblems,
   createInstance,
   createInstanceWithRequiredChild,
@@ -26,6 +29,7 @@ import {
   issueText,
   manifestMarkdown,
   INSTANCE,
+  type CommunityPolicy,
   type DefinitionLookup,
   type SubmissionInput,
 } from '../src/lib/community-pack';
@@ -145,6 +149,19 @@ check('Windows update display preserves nested settings and readable values', ()
   assert.equal(tree[3].children?.[0].children?.[0].value, 'DoNotChange');
   assert.equal(tree[3].children?.[1].value, 'No');
 });
+check('published ZIPs must extract to exactly the listed files and prepared bytes', () => {
+  const manifest = { id: 'example', version: '1.0', policies: [{ file: 'policy.json' }] };
+  const files = { 'manifest.md': Buffer.from('# Example'), 'policy.json': Buffer.from('{}\n') };
+  const verify = (archive: Uint8Array) => verifyCommunityArchive(manifest, files, archive);
+  verify(zipSync(files));
+  const duplicate = { ...manifest, policies: [...manifest.policies, ...manifest.policies] };
+  assert.throws(() => verifyCommunityArchive(duplicate, files, zipSync(files)), /example.*1\.0.*policy\.json/);
+  assert.throws(() => verify(zipSync({ 'manifest.md': files['manifest.md'] })), /example.*1\.0.*policy\.json/);
+  assert.throws(() => verify(zipSync({ ...files, 'extra.json': Buffer.alloc(0) })), /example.*1\.0.*extra\.json/);
+  assert.throws(() => verify(zipSync({ ...files, 'manifest.md': Buffer.from('changed') })), /example.*1\.0.*manifest\.md/);
+  assert.throws(() => verify(Buffer.from('unreadable')), /example.*1\.0/);
+});
+
 check('Windows update imports are sanitized and remain standalone Graph policies', () => {
   const imported = parseImportedPolicy({
     '@odata.type': '#microsoft.graph.windowsUpdateForBusinessConfiguration',
@@ -175,6 +192,32 @@ check('Windows update imports are sanitized and remain standalone Graph policies
   assert.equal(built.manifest.policies[0].kind, 'windowsUpdate');
   assert.equal(built.manifest.policies[0].settingCount, 0);
   assert.deepEqual(communityPolicyFile(built.files[0].policy), graphPolicy);
+  const update = { ...built.files[0].policy, file: 'pilot.json' };
+  const catalog: CommunityPolicy = {
+    name: 'Café', description: '', platforms: 'windows10', technologies: 'mdm',
+    settings: [{ settingInstance: {
+      '@odata.type': INSTANCE.choice, settingDefinitionId: 'parent',
+      choiceSettingValue: { value: 'parent_1', children: [integer(5)] },
+    } }],
+    templateReference: { templateId: 'example', templateFamily: 'none' },
+  };
+  const policy = { ...catalog, file: 'custom.json' };
+  const manifest = { ...built.manifest, contributors: [{ login: 'helper', id: 2 }] };
+  for (const policies of [[policy], [update], [policy, update]]) {
+    const files = communityArchiveFiles({ manifest, policies });
+    assert.deepEqual(Object.keys(files).sort(), ['manifest.md', ...policies.map(p => p.file)].sort());
+    const markdown = Buffer.from(files['manifest.md']).toString();
+    assert.match(markdown, /Contributed by @octocat, with changes from @helper/);
+    if (files['custom.json']) {
+      assert.deepEqual(Buffer.from(files['custom.json']), Buffer.from(JSON.stringify(catalog, null, 2) + '\n'));
+      assert.match(markdown, /custom.json — Café; .*; 1 top-level settings/);
+    }
+    if (files['pilot.json']) {
+      assert.deepEqual(Buffer.from(files['pilot.json']), Buffer.from(JSON.stringify(graphPolicy, null, 2) + '\n'));
+      assert.match(markdown, /pilot.json — Pilot ring/);
+      assert.match(markdown, /sanitized Microsoft Graph policy bodies/);
+    }
+  }
   for (const resourceType of Object.keys(WINDOWS_UPDATE_POLICY_TYPES)) {
     const policy = parseImportedPolicy({ '@odata.type': resourceType, displayName: 'Update test', id: 'tenant-id' }, 'fallback');
     assert.equal(policy.windowsUpdatePolicy?.resourceType, resourceType);

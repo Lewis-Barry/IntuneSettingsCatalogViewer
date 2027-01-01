@@ -7,8 +7,7 @@ import { useSearchParams } from 'next/navigation';
 import { basePath } from '@/lib/basePath';
 import {
   communityHref,
-  communityPolicyFile,
-  manifestMarkdown,
+  communityArchiveFiles,
   normalizeInstance,
   parseImportedPolicy,
   policyFileName,
@@ -76,14 +75,14 @@ async function downloadZip(draft: Draft) {
   if (draft.policies.some((policy) => policy.windowsUpdatePolicy && !isWufbPolicyType(policy.windowsUpdatePolicy.resourceType))) {
     throw new Error('Remove unsupported legacy Windows Update policies before downloading.');
   }
-  const { strToU8, zipSync } = await import('fflate');
+  const { zipSync } = await import('fflate');
   const { manifest, policies: input } = toSubmission(draft, getDefinition);
   const policies = input.map((policy) => PolicyFileSchema.parse(policy));
   const files = policies.map((policy, index) => ({ ...policy, file: policyFileName(index, policy.name) }));
-  const zip: Record<string, Uint8Array> = {
-    'manifest.md': strToU8(manifestMarkdown({ manifest: { ...manifest, title: manifest.title.trim() || 'Untitled pack', references: manifest.references ?? [] }, policies: files })),
-  };
-  for (const policy of files) zip[policy.file] = strToU8(`${JSON.stringify(communityPolicyFile(policy), null, 2)}\n`);
+  const zip = communityArchiveFiles({
+    manifest: { ...manifest, title: manifest.title.trim() || 'Untitled pack', references: manifest.references ?? [] },
+    policies: files,
+  });
   download(`${manifest.id || 'community-pack'}${manifest.version ? `-${manifest.version}` : ''}.zip`, new Blob([zipSync(zip, { level: 6 }) as BlobPart], { type: 'application/zip' }));
 }
 

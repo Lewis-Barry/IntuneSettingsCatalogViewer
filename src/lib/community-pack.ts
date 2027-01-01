@@ -822,14 +822,21 @@ export function normalizeInstance(instance: SettingInstance, lookup: DefinitionL
   }
 }
 
-/** manifest.md placed in the ZIP, matching the Microsoft packs. Also used for a draft's ZIP, which has no authors yet. */
-export function manifestMarkdown({ manifest, policies }: {
+type CommunityArchive = {
   manifest: Pick<CommunityManifest, 'id' | 'title' | 'version' | 'description' | 'references'> & Partial<Pick<CommunityManifest, 'edition' | 'changeNotes' | 'notes' | 'authors' | 'contributors'>>;
-  policies: Array<{
-    file: string; name: string; platforms: CommunityPlatform; settings: unknown[];
-    windowsUpdatePolicy?: { resourceType: WindowsUpdatePolicyType };
-  }>;
-}): string {
+  policies: CommunityPackVersion['policies'];
+};
+
+export function communityArchiveFiles(pack: CommunityArchive): Record<string, Uint8Array> {
+  const encoder = new TextEncoder();
+  const files: Record<string, Uint8Array> = { 'manifest.md': encoder.encode(manifestMarkdown(pack)) };
+  for (const policy of pack.policies) {
+    files[policy.file] = encoder.encode(JSON.stringify(communityPolicyFile(policy), null, 2) + '\n');
+  }
+  return files;
+}
+
+export function manifestMarkdown({ manifest, policies }: CommunityArchive): string {
   const authors = manifest.authors ?? [];
   const contributors = manifest.contributors ?? [];
   const people = (list: Person[]) => list.map((person) => `@${person.login}`).join(', ');

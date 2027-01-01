@@ -139,6 +139,47 @@ test('creating a new version falls back to buckets if the published subset is st
   await expect(page.getByText('User Account Control Type Of Admin Approval Mode', { exact: true })).toBeVisible();
 });
 
+test('an editor draft preserves the published policy bytes and identifies itself as unreviewed', async ({ page }) => {
+  const file = '01-enable-administrator-protection.json';
+  await page.goto('/policy-packs/community/administrator-protection/1.0/');
+  const publishedDownload = page.waitForEvent('download');
+  await page.getByRole('link', { name: 'Download', exact: true }).click();
+  const published = await publishedDownload;
+  expect(published.suggestedFilename()).toBe('community--administrator-protection--1.0.zip');
+  const release = unzipSync(readFileSync(await published.path()));
+
+  await page.goto('/policy-packs/community/editor/?from=administrator-protection/1.0');
+  const draftDownload = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download ZIP', exact: true }).click();
+  const draft = await draftDownload;
+  expect(draft.suggestedFilename()).toBe('administrator-protection.zip');
+  const preview = unzipSync(readFileSync(await draft.path()));
+  for (const files of [release, preview]) {
+    expect(Object.keys(files).sort()).toEqual([file, 'manifest.md']);
+    expect(new TextDecoder().decode(files['manifest.md'])).toContain(`${file} — Enable Administrator Protection;`);
+  }
+  expect(preview[file]).toEqual(release[file]);
+  const manifest = new TextDecoder().decode(release['manifest.md']);
+  expect(manifest).toContain('# Administrator Protection — Version 1.0');
+  expect(manifest).toContain('Contributed by @nickydewestelinck');
+  expect(manifest).not.toContain('Unpublished draft');
+  const warning = new TextDecoder().decode(preview['manifest.md']);
+  expect(warning).toContain('Unpublished draft: not reviewed.');
+  expect(warning).not.toContain('Contributed by');
+});
+
+test('incomplete draft metadata does not bypass policy validation', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('community-pack-draft:new', JSON.stringify({
+      kind: 'community-pack-draft', schema: 1, manifest: {},
+      policies: [{ name: 'Empty', platforms: 'windows10', technologies: 'mdm', settings: [] }],
+    }));
+  });
+  await page.goto('/policy-packs/community/editor/');
+  await page.getByRole('button', { name: 'Download ZIP', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Add at least one setting.' })).toBeVisible();
+});
+
 test('a community draft downloads as a ZIP with one importable JSON file per policy', async ({ page }) => {
   const setting = (settingDefinitionId: string) => ({ settingInstance: {
     '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance', settingDefinitionId,
@@ -230,6 +271,8 @@ test('community editor builds a native WUfB update policy for Intune', async ({ 
   await page.getByRole('button', { name: 'Download ZIP', exact: true }).click();
   const download = await downloadPromise;
   const contents = unzipSync(readFileSync(await download.path()));
+  expect(download.suggestedFilename()).toBe('community-pack-1.0.zip');
+  expect(new TextDecoder().decode(contents['manifest.md'])).toContain('# Untitled pack — Version 1.0');
   const policyFile = Object.keys(contents).find((name) => name.endsWith('.json'));
   expect(policyFile).toBeTruthy();
   const imported = JSON.parse(new TextDecoder().decode(contents[policyFile!]));
@@ -271,6 +314,7 @@ test('unsupported legacy Windows Update policies stay recoverable but cannot be 
   await page.goto('/policy-packs/community/editor/');
   await page.getByRole('button', { name: '2. Policies', exact: true }).click();
   const policy = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: 'Legacy Autopatch policy' }) });
+  await expect(page.getByRole('button', { name: 'Download ZIP', exact: true })).toBeDisabled();
   await expect(policy).toContainText('Legacy Windows Update policy');
   await policy.locator('summary').click();
   await expect(policy.locator('pre')).toHaveCount(0);
