@@ -16,7 +16,7 @@ import { COMMUNITY_PLATFORMS, communityDirectory, communityHref } from '../../sr
 import { communitySummaryProblems, type CommunityManifest } from '../../src/lib/community-pack.ts';
 import { WINDOWS_UPDATE_POLICY_TYPES } from '../../src/lib/windows-update-policy.ts';
 import {
-  collectSettingIds, findSettingGroups, mergeBlockers, settingConflictRows, settingDisplayName, settingValueText,
+  analyzePolicyPacks, collectSettingIds, settingDisplayName, settingValueText,
   type CombinePolicyFile, type SettingDisplayInfo,
 } from '../../src/lib/policy-pack-combine.ts';
 import type { SettingDefinition } from '../../src/lib/types.ts';
@@ -255,26 +255,17 @@ export async function combinePolicyPacks(args: { packs: string[]; limit?: number
     if (!result.ok) return result;
     loaded.push(result.value);
   }
-  if (loaded.some(({ policies }) => policies.some(({ policy }) => policy.windowsUpdatePolicy))) {
-    return { ok: false, error: 'Windows update Graph policies cannot be combined with the Settings Catalog overlap combiner. Download and manage those policy files separately.' };
-  }
   const sources: CombinePolicyFile[] = refs.flatMap((r, i) => loaded[i].policies.map(({ file, policy }) => ({
     baseline: r.kind === 'community' ? `${r.name} (community)` : r.name, version: r.version, directory: r.key, file, policy,
   })));
 
-  let rows;
-  let blockers: string[];
+  let analysis;
   try {
-    const groups = findSettingGroups(sources);
-    blockers = mergeBlockers(sources, groups);
-    rows = groups.flatMap((group) => settingConflictRows(group).map((row) => ({ group, row })));
+    analysis = analyzePolicyPacks(sources);
   } catch (err) {
     return { ok: false, error: `These packs cannot be compared safely: ${(err as Error).message}` };
   }
-  rows = rows.filter(({ row: r }) => !r.structural);
-  const conflicting = rows.filter(({ row: r }) => r.needsChoice);
-  const identical = rows.filter(({ row: r }) => r.repeated && !r.needsChoice);
-  const single = rows.filter(({ row: r }) => !r.repeated);
+  const { conflicting, matching, totals, blockers } = analysis;
 
   const ids = collectSettingIds(sources.map((s) => s.policy.settings), new Set());
   const { byId } = await settingIndex();
@@ -283,7 +274,7 @@ export async function combinePolicyPacks(args: { packs: string[]; limit?: number
     const d = byId.get(id);
     if (d) defs[id] = { displayName: d.displayName, options: Object.fromEntries((d.options ?? []).map((o) => [o.itemId, o.displayName])) };
   }
-  const name = (r: (typeof rows)[number]['row']) =>
+  const name = (r: (typeof conflicting)[number]['row']) =>
     [...r.ancestors.map((id) => settingDisplayName(id, defs)), `**${settingDisplayName(r.id, defs)}**${r.entryLabel ? ` — ${r.entryLabel}` : ''}`].join(' › ');
   const value = (instance: unknown) => oneLine(settingValueText(instance, defs).replace(/\n/g, '; '), 200);
 
@@ -291,12 +282,12 @@ export async function combinePolicyPacks(args: { packs: string[]; limit?: number
     `# Combining ${refs.length} policy packs`,
     ...refs.map((r, i) => `- ${r.name} — ${r.version}${r.kind === 'community' ? ' (community)' : ''} · ${nPolicies(loaded[i].policies.length)}${loaded[i].exceptions.length ? ` · ⚠ ${plural(loaded[i].exceptions.length, 'source exception')}` : ''}`),
     '',
-    `**${conflicting.length} setting conflicts** (choose a value for each) · ${identical.length} overlaps with matching values (kept once) · ${single.length} appear in only one pack`,
+    `**${totals.conflicts} setting conflicts**${blockers.length ? '' : ' (choose a value for each)'} · ${totals.matching} overlaps with matching values${blockers.length ? '' : ' (kept once)'} · ${totals.unique} appear in only one pack`,
   ];
-  if (conflicting.length) {
+  if (totals.conflicts) {
     const { shown, more } = capped(conflicting, args.limit);
-    out.push('', `## Setting conflicts (${conflicting.length})`);
-    for (const { group, row: r } of shown) {
+    out.push('', `## Setting conflicts (${totals.conflicts})`);
+    for (const { conflict: group, row: r } of shown) {
       out.push(`- ${name(r)} \`${r.id}\``);
       r.instances.forEach((instance, i) => {
         if (instance === null) return;
@@ -306,9 +297,9 @@ export async function combinePolicyPacks(args: { packs: string[]; limit?: number
     }
     out.push(moreNote(more));
   }
-  if (identical.length) {
-    const { shown, more } = capped(identical, args.limit);
-    out.push('', `## Overlaps with matching values (${identical.length})`, ...shown.map(({ group, row: r }) =>
+  if (totals.matching) {
+    const { shown, more } = capped(matching, args.limit);
+    out.push('', `## Overlaps with matching values (${totals.matching})`, ...shown.map(({ conflict: group, row: r }) =>
       `- ${name(r)} = ${value(r.instances.find((x) => x !== null))} — in ${[...new Set(group.candidates.filter((_, i) => r.instances[i] !== null).map((c) => `${c.baseline} ${c.version}`))].join(', ')}`), moreNote(more));
   }
   out.push('', blockers.length
@@ -392,8 +383,12 @@ export async function selfCheck(): Promise<void> {
   const m = combo.value.match(/\*\*(\d+) setting conflicts\*\* .* (\d+) overlaps with matching values/);
   assert.ok(m && Number(m[1]) > 0 && Number(m[2]) > 0, 'combine finds both conflicts and identical settings');
   assert.match(combo.value, /download the combined/);
-  const blocked = await combinePolicyPacks({ packs: ['Advanced Security Baseline for HoloLens 2', 'Blueprint for Secure Cloud'] });
+  const blocked = await combinePolicyPacks({ packs: ['advanced-security-baseline-for-hololens-2-1', 'community--blueprint-for-secure-cloud--1.0'], limit: 1 });
   assert.ok(blocked.ok, blocked.ok ? '' : blocked.error);
+  assert.match(blocked.value, /3 setting conflicts.*11 overlaps with matching values.*783 appear in only one pack/);
+  assert.match(blocked.value, /and 2 more results/);
+  assert.match(blocked.value, /and 10 more results/);
+  assert.doesNotMatch(blocked.value, /choose a value|kept once/);
   assert.match(blocked.value, /cannot be merged into one set of policies[\s\S]*"ASD Windows Hardening Guidelines"/);
   assert.doesNotMatch(blocked.value, /download the combined/, 'packs that cannot be merged are not sent to the combine page');
   const mixed = await combinePolicyPacks({ packs: [win.value.key, community.key] });

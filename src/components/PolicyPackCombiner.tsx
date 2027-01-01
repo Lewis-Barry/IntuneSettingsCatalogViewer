@@ -3,16 +3,16 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import ExportMenu, { downloadTextFile, type ExportFormat } from '@/components/ExportMenu';
+import { groupBy } from '@/lib/group-by';
 import { basePath } from '@/lib/basePath';
 import { WINDOWS_UPDATE_POLICY_TYPES } from '@/lib/windows-update-policy';
 import { generateCombinedPackCsv, generateCombinedPackHtml } from '@/lib/policy-pack-export';
 import {
   buildCombinedPolicies,
   findSettingGroups,
-  mergeBlockers,
+  analyzePolicyPacks,
   planCombinedPolicies,
   resolveSettingConflicts,
-  settingConflictRows,
   settingConflictOwner,
   settingConflictValueSource,
   settingDisplayName,
@@ -34,7 +34,7 @@ type PackVersion = {
 
 type PackSource = 'microsoft' | 'community';
 type PackGroup = { baseline: string; source: PackSource; versions: PackVersion[] };
-type TableKind = 'identical' | 'conflicting' | 'added';
+type TableKind = 'matching' | 'conflicting' | 'unique';
 
 function outputRowKey(rootId: string, rowKey: string): string {
   return JSON.stringify([rootId, rowKey]);
@@ -95,8 +95,9 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
   settingDefinitions: Record<string, SettingDisplayInfo>;
 }) {
   const [selected, setSelected] = useState<Record<string, string>>({});
-  const [sources, setSources] = useState<CombinePolicyFile[] | null>(null);
-  const [groups, setGroups] = useState<SettingConflict[]>([]);
+  const [analysis, setAnalysis] = useState<ReturnType<typeof analyzePolicyPacks> | null>(null);
+  const sources = analysis?.sources;
+  const blocked = !!analysis?.blockers.length;
   const [resolutions, setResolutions] = useState<Record<string, string>>({});
   const [prefix, setPrefix] = useState('');
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
@@ -105,8 +106,8 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
   const [outputRowKeys, setOutputRowKeys] = useState<Set<string> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [expanded, setExpanded] = useState<Record<TableKind, boolean>>({ identical: false, conflicting: true, added: false });
-  const [moreColumns, setMoreColumns] = useState<Record<TableKind, boolean>>({ identical: false, conflicting: false, added: false });
+  const [expanded, setExpanded] = useState<Record<TableKind, boolean>>({ matching: false, conflicting: true, unique: false });
+  const [moreColumns, setMoreColumns] = useState<Record<TableKind, boolean>>({ matching: false, conflicting: false, unique: false });
   const [activeSource, setActiveSource] = useState<PackSource>('microsoft');
   const tableScrollRefs = useRef<Partial<Record<TableKind, HTMLDivElement | null>>>({});
 
@@ -127,37 +128,14 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
   const selectedVisibleCount = visiblePacks.filter((pack) => selected[pack.baseline]).length;
   const selectedHiddenCount = selectedPacks.length - selectedVisibleCount;
   const tintByBaseline = new Map(packs.map((pack, index) => [pack.baseline, packTints[index % packTints.length]]));
-  const conflicts = useMemo(() => groups.filter((group) => group.candidates.length > 1), [groups]);
-  const policyPlan = useMemo(() => planCombinedPolicies(sources ?? [], prefix), [sources, prefix]);
+  const policyPlan = useMemo(() => sources && !blocked ? planCombinedPolicies(sources, prefix) : [], [sources, blocked, prefix]);
   const groupBySource = new Map<string, (typeof policyPlan)[number]>(policyPlan.flatMap((group) =>
     group.sources.map((source) => [`${source.directory}/${source.file}`, group] as const)
   ));
-  const rowsByConflict = useMemo(
-    () => new Map(groups.map((group) => [group.key, settingConflictRows(group)])),
-    [groups]
-  );
-  const manualConflicts = conflicts.filter((conflict) =>
-    rowsByConflict.get(conflict.key)?.some((row) => row.needsChoice)
-  );
-  const conflictRows = groups.flatMap((conflict) =>
-    (rowsByConflict.get(conflict.key) ?? []).map((row) => ({ conflict, row }))
-  );
-  const ownerByConflict = new Map(groups.map((conflict) => [
+  const ownerByConflict = new Map((blocked ? [] : analysis?.groups ?? []).map((conflict) => [
     conflict.key,
     settingConflictOwner(conflict, resolutions),
   ]));
-  const rowsByKind: Record<TableKind, Map<string, typeof conflictRows>> = {
-    identical: new Map(), conflicting: new Map(), added: new Map(),
-  };
-  for (const item of conflictRows) {
-    if (item.row.structural) continue;
-    const kind = item.row.needsChoice ? 'conflicting' : item.row.repeated ? 'identical' : 'added';
-    const rootId = item.conflict.candidates[0].settingDefinitionId;
-    if (kind === 'added' && outputRowKeys && !outputRowKeys.has(outputRowKey(rootId, item.row.key))) continue;
-    const area = item.conflict.candidates[0]?.policyArea ?? 'Other settings';
-    const rowsByPolicyArea = rowsByKind[kind];
-    rowsByPolicyArea.set(area, [...(rowsByPolicyArea.get(area) ?? []), item]);
-  }
   useEffect(() => {
     const cleanups = (Object.keys(expanded) as TableKind[]).flatMap((kind) => {
       const element = tableScrollRefs.current[kind];
@@ -173,34 +151,19 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
     return () => {
       cleanups.forEach((cleanup) => cleanup());
     };
-  }, [groups, selectedPacks.length, expanded]);
-  const manualRowCount = manualConflicts.reduce(
-    (count, conflict) => count + (rowsByConflict.get(conflict.key) ?? []).filter((row) => row.needsChoice).length,
-    0
-  );
-  const identicalRowCount = conflicts.reduce(
-    (count, conflict) => count + (rowsByConflict.get(conflict.key) ?? []).filter((row) => row.repeated && row.identical && !row.structural).length,
-    0
-  );
-  const structuralRowCount = conflicts.reduce(
-    (count, conflict) => count + (rowsByConflict.get(conflict.key) ?? []).filter((row) => row.repeated && row.structural).length,
-    0
-  );
-  const unresolvedRows = manualConflicts.flatMap((conflict) =>
-    (rowsByConflict.get(conflict.key) ?? []).filter((row) =>
-      row.needsChoice && !resolutions[settingResolutionKey(conflict, row.key)]
-    )
-  );
+  }, [analysis, selectedPacks.length, expanded]);
+  const unresolvedRows = analysis?.conflicting.filter(({ conflict, row }) =>
+    !resolutions[settingResolutionKey(conflict, row.key)]
+  ) ?? [];
 
   function resetResults() {
-    setSources(null);
-    setGroups([]);
+    setAnalysis(null);
     setResolutions({});
     setDownloadUrl(null);
     setFinalPolicies(null);
     setPolicySummary(null);
     setOutputRowKeys(null);
-    setExpanded({ identical: false, conflicting: true, added: false });
+    setExpanded({ matching: false, conflicting: true, unique: false });
     setError(null);
   }
 
@@ -226,12 +189,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
     resetResults();
     try {
       const loaded = (await Promise.all(selectedPacks.map(loadPack))).flat();
-      const found = findSettingGroups(loaded);
-      found.forEach(settingConflictRows);
-      const blockers = mergeBlockers(loaded, found);
-      if (blockers.length) throw new Error(['These packs cannot be combined. Deselect one of them:', ...blockers].join('\n'));
-      setSources(loaded);
-      setGroups(found);
+      setAnalysis(analyzePolicyPacks(loaded));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
@@ -240,7 +198,8 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
   }
 
   function buildArchive() {
-    if (!sources) return;
+    if (!analysis || blocked) return;
+    const { sources, conflicts } = analysis;
     try {
       const result = resolveSettingConflicts(sources, conflicts, resolutions);
       if (result.unresolved.length) return;
@@ -256,7 +215,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
       }
 
       const resolutionLines = conflicts.flatMap((conflict) =>
-        (rowsByConflict.get(conflict.key) ?? [])
+        conflict.rows
           .filter((row) => row.repeated)
           .map((row) => {
             const owner = settingConflictOwner(conflict, resolutions);
@@ -314,7 +273,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
 
       const archive = zipSync(output, { level: 6 });
       const retainedRows = findSettingGroups(result.sources).flatMap((group) =>
-        settingConflictRows(group).map((row) => outputRowKey(group.candidates[0].settingDefinitionId, row.key))
+        group.rows.map((row) => outputRowKey(group.candidates[0].settingDefinitionId, row.key))
       );
       setError(null);
       setFinalPolicies(outputPolicies);
@@ -353,7 +312,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
         <h1 className="text-3xl font-semibold tracking-tight text-fluent-text">Combine packs</h1>
         <p className="mt-3 text-sm leading-6 text-fluent-text-secondary">
           Combine packs you&apos;ll assign to the same devices or users. Pick a version of each pack,
-          then review setting overlaps. Matching values are kept once. Choose one value for each setting conflict.
+          then review setting overlaps. If the packs are compatible, choose one value for each setting conflict.
         </p>
       </div>
 
@@ -428,7 +387,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
 
       {selectedPacks.some((pack) => pack.exceptions.length > 0) && (
         <p className="mt-3 rounded-md border border-amber-500/40 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
-          Some selected packs have settings that couldn&apos;t be converted. The combined pack leaves them out and lists them in its manifest.
+          Some selected packs have settings that couldn&apos;t be converted. These settings are excluded from the comparison.
         </p>
       )}
       {selectedPacks.length > 1 && selectedPacks.some((pack) => /^Windows 365\b/i.test(pack.baseline)) && (
@@ -449,44 +408,58 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
         {error && !sources && <p role="alert" className="whitespace-pre-line text-sm text-red-700 dark:text-red-400">{error}</p>}
       </div>
 
-      {sources && (
+      {analysis && (
         <section className="mt-8" aria-labelledby="overlaps-heading">
-          <label htmlFor="policy-prefix" className="block text-sm font-semibold text-fluent-text">Policy name prefix (optional)</label>
-          <input
-            id="policy-prefix"
-            type="text"
-            value={prefix}
-            onChange={(event) => {
-              setPrefix(event.target.value);
-              setDownloadUrl(null);
-              setFinalPolicies(null);
-              setPolicySummary(null);
-              setOutputRowKeys(null);
-              setError(null);
-            }}
-            placeholder="e.g. Contoso - Security"
-            className="mt-2 w-full max-w-md rounded-md border border-fluent-border bg-transparent px-3 py-2 text-sm text-fluent-text"
-          />
-          <p className="mt-1 mb-6 text-sm text-fluent-text-secondary">Goes before the scope and policy area in each policy name.</p>
+          {blocked ? (
+            <div role="alert" className="mb-6 rounded-md border border-red-500/40 p-4 text-sm text-red-700 dark:text-red-400">
+              <p className="font-semibold">These packs cannot be combined. Change your selection and compare again.</p>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {analysis.blockers.map((reason) => <li key={reason}>{reason}</li>)}
+              </ul>
+            </div>
+          ) : (
+            <>
+              <label htmlFor="policy-prefix" className="block text-sm font-semibold text-fluent-text">Policy name prefix (optional)</label>
+              <input
+                id="policy-prefix"
+                type="text"
+                value={prefix}
+                onChange={(event) => {
+                  setPrefix(event.target.value);
+                  setDownloadUrl(null);
+                  setFinalPolicies(null);
+                  setPolicySummary(null);
+                  setOutputRowKeys(null);
+                  setError(null);
+                }}
+                placeholder="e.g. Contoso - Security"
+                className="mt-2 w-full max-w-md rounded-md border border-fluent-border bg-transparent px-3 py-2 text-sm text-fluent-text"
+              />
+              <p className="mt-1 mb-6 text-sm text-fluent-text-secondary">Goes before the scope and policy area in each policy name.</p>
+            </>
+          )}
           <h2 id="overlaps-heading" className="text-xl font-semibold text-fluent-text">
-            {manualConflicts.length
-              ? `${manualRowCount} setting conflict${manualRowCount === 1 ? '' : 's'}`
+            {analysis.totals.conflicts
+              ? `${analysis.totals.conflicts} setting conflict${analysis.totals.conflicts === 1 ? '' : 's'}`
               : 'No setting conflicts'}
           </h2>
-          {identicalRowCount > 0 && <p className="mt-1 text-sm text-green-700 dark:text-green-400">{identicalRowCount} setting{identicalRowCount === 1 ? '' : 's'} with matching values will be kept once.</p>}
-          {structuralRowCount > 0 && <p className="mt-1 text-sm text-fluent-text-secondary">{structuralRowCount} nested setting container{structuralRowCount === 1 ? '' : 's'} will be merged.</p>}
-          {conflicts.length > 0 && (
+          {!blocked && analysis.totals.overlaps > 0 && (
             <p className="mt-1 text-sm text-fluent-text-secondary">
               The Output policy column shows which policy each setting ends up in.
             </p>
           )}
           {([
-            { kind: 'identical', title: 'Overlaps with matching values' },
+            { kind: 'matching', title: 'Overlaps with matching values' },
             { kind: 'conflicting', title: 'Setting conflicts' },
-            { kind: 'added', title: 'Unique settings' },
+            { kind: 'unique', title: 'Unique settings' },
           ] as const).map(({ kind, title }) => {
-            const policyAreaGroups = [...rowsByKind[kind]].sort(([a], [b]) => a.localeCompare(b));
-            const count = policyAreaGroups.reduce((total, [, rows]) => total + rows.length, 0);
+            const initial = analysis[kind];
+            const rows = kind === 'unique' && outputRowKeys
+              ? initial.filter(({ conflict, row }) => outputRowKeys.has(outputRowKey(conflict.candidates[0].settingDefinitionId, row.key)))
+              : initial;
+            const policyAreaGroups = [...groupBy(rows, ({ conflict }) => conflict.candidates[0].policyArea)]
+              .sort(([a], [b]) => a.localeCompare(b));
+            const count = rows.length;
             return (
             <details key={kind} open={expanded[kind]} onToggle={(event) => {
               const open = event.currentTarget.open;
@@ -495,7 +468,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
               <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-fluent-text">
                 {title} ({count})
               </summary>
-              {kind === 'added' && !outputRowKeys && (
+              {!blocked && kind === 'unique' && !outputRowKeys && (
                 <p className="px-4 pb-2 text-sm text-fluent-text-secondary">
                   Nested settings stay only if the parent value you choose keeps them. Build the pack to see the final list.
                 </p>
@@ -513,7 +486,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                   }}
                   className={`rounded-md border border-fluent-border bg-fluent-bg-alt px-3 py-1.5 text-sm font-semibold text-fluent-blue hover:underline ${moreColumns[kind] ? '' : 'invisible'}`}
                 >
-                  Show output policy →
+                  {blocked ? 'Show more columns' : 'Show output policy'} →
                 </button>
               </div>
             <div ref={(element) => { tableScrollRefs.current[kind] = element; }} tabIndex={0} aria-label={`${title} comparison, scroll to see more settings and columns`} className="mt-3 max-h-[70dvh] overflow-auto rounded-lg border border-fluent-border">
@@ -549,8 +522,8 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                         const owner = ownerByConflict.get(conflict.key);
                         const outputGroup = owner && groupBySource.get(owner.key.slice(0, owner.key.lastIndexOf(':')));
                         const rootId = conflict.candidates[0]?.settingDefinitionId;
-                        const rootRow = (rowsByConflict.get(conflict.key) ?? []).find((item) => item.id === rootId);
-                        const destination = outputGroup
+                        const rootRow = conflict.rows.find((item) => item.id === rootId);
+                        const destination = blocked ? 'Merge blocked' : outputGroup
                           ? outputGroup.name
                           : rootRow?.needsChoice
                             ? 'Choose a value for the parent setting'
@@ -586,7 +559,7 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
                                           </span>
                                         )}
                                         <span className={`w-full whitespace-pre-wrap break-all ${matches ? 'text-green-700 dark:text-green-400' : ''}`}>{settingValueText(instance, settingDefinitions)}</span>
-                                        {row.needsChoice && (
+                                        {!blocked && row.needsChoice && (
                                           <button
                                             type="button"
                                             aria-pressed={isChosen}
@@ -622,14 +595,14 @@ export default function PolicyPackCombiner({ packs, settingDefinitions }: {
             </details>
             );
           })}
-          {unresolvedRows.length > 0 && (
+          {!blocked && unresolvedRows.length > 0 && (
             <p className="mt-4 text-sm text-amber-700 dark:text-amber-400" role="status">Choose a value for {unresolvedRows.length} more setting{unresolvedRows.length === 1 ? '' : 's'} to build the pack.</p>
           )}
           <div className="mt-5 flex flex-wrap items-center gap-3">
             <button
               type="button"
               onClick={buildArchive}
-              disabled={unresolvedRows.length > 0}
+              disabled={blocked || unresolvedRows.length > 0}
               className="min-h-10 rounded-md bg-[#0078d4] px-4 py-2 text-sm font-semibold text-white hover:bg-[#106ebe] disabled:cursor-not-allowed disabled:opacity-50"
             >
               Build combined pack

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { generateCombinedPackCsv, generateCombinedPackHtml } from '../src/lib/policy-pack-export';
 import {
+  analyzePolicyPacks,
   buildCombinedPolicies,
   findSettingConflicts,
   findSettingGroups,
@@ -8,7 +9,6 @@ import {
   planCombinedPolicies,
   resolveSettingConflicts,
   settingConflictOwner,
-  settingConflictRows,
   settingResolutionKey,
   settingConflictValueSource,
   type CombinePolicyFile,
@@ -41,23 +41,32 @@ const sources = [
   source('pack-b', shared('off', 'on', 'device_only_b')),
   source('pack-c', { '@odata.type': '#microsoft.graph.deviceManagementConfigurationSimpleSettingInstance', settingDefinitionId: 'device_unrelated', simpleSettingValue: { value: 'yes' } }),
 ];
+const nested = shared('on', 'on', 'unused');
+nested.groupSettingCollectionValue[0].children.pop();
+const comparison = analyzePolicyPacks([sources[0], source('pack-b', nested)]);
+assert.deepEqual(comparison.totals, { overlaps: 2, matching: 1, conflicts: 1, unique: 1 });
+assert.equal(comparison.matching[0].row.id, firstChildId);
+assert.deepEqual(comparison.conflicting[0].row.ancestors, [parentId]);
+assert.equal(comparison.unique[0].row.id, 'device_only_a');
+
 const conflicts = findSettingConflicts(sources);
 assert.equal(conflicts.length, 1);
 assert.deepEqual(conflicts[0].settingIds, [firstChildId, parentId, secondChildId].sort());
 assert.equal(conflicts[0].identical, false);
 assert.equal(resolveSettingConflicts(sources, conflicts, {}).unresolved.length, 1);
 assert.equal(settingConflictOwner(conflicts[0], {})?.baseline, 'pack-a');
-const firstChildRow = settingConflictRows(conflicts[0]).find((row) => row.id === firstChildId);
+const firstChildRow = conflicts[0].rows.find((row) => row.id === firstChildId);
 assert.ok(firstChildRow);
 assert.equal(settingConflictValueSource(conflicts[0], firstChildRow, {}), null);
 assert.deepEqual(firstChildRow.matchingValues, [false, false]);
 
-const partialMatches = findSettingConflicts([
+const partial = analyzePolicyPacks([
   source('pack-a', shared('on', 'off', 'device_only')),
   source('pack-b', shared('off', 'off', 'device_only')),
   source('pack-c', shared('on', 'off', 'device_only')),
-])[0];
-const partialRows = settingConflictRows(partialMatches);
+]);
+assert.deepEqual(partial.totals, { overlaps: 3, matching: 2, conflicts: 1, unique: 0 });
+const partialRows = partial.groups[0].rows;
 assert.deepEqual(partialRows.find((row) => row.id === firstChildId)?.matchingValues, [true, false, true]);
 assert.deepEqual(partialRows.find((row) => row.id === parentId)?.matchingValues, [false, false, false]);
 
@@ -201,7 +210,7 @@ const paths = (entries: ReturnType<typeof entry>[]) => ({
 });
 const reversed = [source('a', paths([entry('SYSVOL', 'secure'), entry('NETLOGON', 'secure')])), source('b', paths([entry('NETLOGON', 'secure'), entry('SYSVOL', 'secure')]))];
 const reversedConflict = findSettingConflicts(reversed)[0];
-assert.equal(settingConflictRows(reversedConflict).filter((row) => row.needsChoice).length, 0);
+assert.equal(reversedConflict.rows.filter((row) => row.needsChoice).length, 0);
 const reversedResult = resolveSettingConflicts(reversed, [reversedConflict], {});
 assert.deepEqual((reversedResult.sources[0].policy.settings[0].settingInstance as ReturnType<typeof paths>).groupSettingCollectionValue,
   [entry('SYSVOL', 'secure'), entry('NETLOGON', 'secure')]);
@@ -211,7 +220,7 @@ const differentPaths = [
   source('b', paths([entry('SYSVOL', 'second'), entry('ONLY-B', 'b')])),
 ];
 const pathConflict = findSettingConflicts(differentPaths)[0];
-const pathRow = settingConflictRows(pathConflict).find((row) => row.entryLabel === 'SYSVOL');
+const pathRow = pathConflict.rows.find((row) => row.entryLabel === 'SYSVOL');
 assert.ok(pathRow?.needsChoice);
 const pathDecisions = { [settingResolutionKey(pathConflict, pathRow.key)]: pathConflict.candidates[1].key };
 const pathResult = resolveSettingConflicts(differentPaths, [pathConflict], pathDecisions);
@@ -222,7 +231,7 @@ const twoConflicts = [
   source('b', paths([entry('NETLOGON', 'keep-net'), entry('SYSVOL', 'discard-sys')])),
 ];
 const twoConflict = findSettingConflicts(twoConflicts)[0];
-const twoRows = settingConflictRows(twoConflict).filter((row) => row.needsChoice);
+const twoRows = twoConflict.rows.filter((row) => row.needsChoice);
 assert.equal(twoRows.length, 2);
 const twoDecisions = Object.fromEntries(twoRows.map((row) => [
   settingResolutionKey(twoConflict, row.key),
@@ -256,9 +265,9 @@ const formulaPolicy = source('a', { '@odata.type': '#microsoft.graph.deviceManag
 const formulaOutput = buildCombinedPolicies(planCombinedPolicies([formulaPolicy]), [formulaPolicy]);
 assert.ok(generateCombinedPackCsv(formulaOutput, {}, []).includes("'=1+1"));
 const duplicatePaths = [source('a', paths([entry('SYSVOL', 'a'), entry('SYSVOL', 'b')])), source('b', paths([entry('SYSVOL', 'c')]))];
-assert.throws(() => settingConflictRows(findSettingConflicts(duplicatePaths)[0]), /Duplicate entry/);
+assert.throws(() => analyzePolicyPacks(duplicatePaths), /Duplicate entry/);
 const unkeyed = [source('a', paths([{ children: [] }, { children: [] }])), source('b', paths([{ children: [] }]))];
-assert.throws(() => settingConflictRows(findSettingConflicts(unkeyed)[0]), /multiple unkeyed entries/);
+assert.throws(() => analyzePolicyPacks(unkeyed), /multiple unkeyed entries/);
 assert.equal(planCombinedPolicies([groupedInputs[0]])[0].name, 'Device - Local Security');
 
 // Policies that can never be merged are named before anyone is asked to choose values.
@@ -273,11 +282,21 @@ assert.throws(() => resolveSettingConflicts(clash, clashConflicts, {
   [settingResolutionKey(clashConflicts[0], secondChildId)]: clashConflicts[0].candidates[0].key,
 }), /"pack-a"/);
 const underOtherParent = [sources[0], source('pack-b', { '@odata.type': '#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance', settingDefinitionId: firstChildId, choiceSettingValue: { value: 'off', children: [] } })];
-assert.match(mergeBlockers(underOtherParent, findSettingConflicts(underOtherParent))[0], /different parent settings/);
+const differentParents = analyzePolicyPacks(underOtherParent);
+assert.match(differentParents.blockers[0], /pack-a.*pack-b.*different parent settings/);
+assert.equal(differentParents.totals.overlaps, 1);
+const blockedMatch = analyzePolicyPacks([onTemplate(identical[0], 'other'), identical[1]]);
+assert.equal(blockedMatch.totals.conflicts, 0);
+assert.equal(blockedMatch.totals.matching, 3);
+assert.match(blockedMatch.blockers[0], /pack-a.*pack-b.*template/);
+const update = source('update', shared('on', 'off', 'unused'));
+update.policy['@odata.type'] = '#microsoft.graph.windowsFeatureUpdateProfile';
+assert.throws(() => analyzePolicyPacks([sources[0], update]), /Windows update Graph/);
+assert.throws(() => analyzePolicyPacks([differentPaths[0], unkeyed[1]]), /safely match entries/);
 
 const singleton = findSettingGroups([sources[2]])[0];
 assert.equal(singleton.candidates.length, 1);
-assert.equal(settingConflictRows(singleton)[0].id, 'device_unrelated');
+assert.equal(singleton.rows[0].id, 'device_unrelated');
 assert.equal(findSettingConflicts([sources[2]]).length, 0);
 const samePack = [
   source('pack-a', shared('on', 'off', 'device_only_a')),
@@ -285,8 +304,10 @@ const samePack = [
 ];
 assert.equal(findSettingConflicts(samePack).length, 0);
 assert.ok(findSettingGroups(samePack).every((group) => group.candidates.length === 1));
+assert.equal(analyzePolicyPacks(samePack).totals.overlaps, 0);
+assert.equal(analyzePolicyPacks([...samePack, sources[1]]).totals.conflicts, 2);
 const singleUnkeyed = findSettingGroups([unkeyed[0]])[0];
-assert.deepEqual(settingConflictRows(singleUnkeyed).filter((row) => row.entryLabel).map((row) => row.entryLabel), ['Entry 1', 'Entry 2']);
+assert.deepEqual(singleUnkeyed.rows.filter((row) => row.entryLabel).map((row) => row.entryLabel), ['Entry 1', 'Entry 2']);
 const choiceParent = (value: string, child: string) => ({
   '@odata.type': '#microsoft.graph.deviceManagementConfigurationChoiceSettingInstance',
   settingDefinitionId: 'parent_choice',
@@ -295,13 +316,15 @@ const choiceParent = (value: string, child: string) => ({
   ] },
 });
 const choices = [source('a', choiceParent('on', 'on_child')), source('b', choiceParent('off', 'off_child'))];
-const choiceGroup = findSettingGroups(choices)[0];
-const rowsBefore = settingConflictRows(choiceGroup);
+const parentAnalysis = analyzePolicyPacks(choices);
+assert.deepEqual(parentAnalysis.totals, { overlaps: 1, matching: 0, conflicts: 1, unique: 2 });
+const choiceGroup = parentAnalysis.groups[0];
+const rowsBefore = choiceGroup.rows;
 assert.ok(rowsBefore.some((row) => row.id === 'on_child' && !row.repeated && row.ancestors.includes('parent_choice')));
 assert.ok(rowsBefore.some((row) => row.id === 'off_child' && !row.repeated));
 const selectedParent = { [settingResolutionKey(choiceGroup, 'parent_choice')]: choiceGroup.candidates[0].key };
 const choiceOutput = resolveSettingConflicts(choices, [choiceGroup], selectedParent);
-const rowsAfter = settingConflictRows(findSettingGroups(choiceOutput.sources)[0]);
+const rowsAfter = findSettingGroups(choiceOutput.sources)[0].rows;
 assert.ok(rowsAfter.some((row) => row.id === 'on_child'));
 assert.ok(!rowsAfter.some((row) => row.id === 'off_child'));
 const choicePolicies = buildCombinedPolicies(planCombinedPolicies(choices), choiceOutput.sources);
@@ -335,7 +358,7 @@ const reordered = [
   ])),
 ];
 const reorderedGroup = findSettingGroups(reordered)[0];
-const reorderedRows = settingConflictRows(reorderedGroup);
+const reorderedRows = reorderedGroup.rows;
 assert.ok(reorderedRows.some((row) => row.id === 'multi_choice' && row.identical && !row.needsChoice));
 const reorderedOut = resolveSettingConflicts(reordered, [reorderedGroup], {});
 assert.equal(reorderedOut.unresolved.length, 0);

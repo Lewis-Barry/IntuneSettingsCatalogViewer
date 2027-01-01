@@ -1,3 +1,5 @@
+import { WINDOWS_UPDATE_POLICY_TYPES } from './windows-update-policy';
+
 export type CombinePolicy = Record<string, unknown> & {
   name: string;
   settings: Array<{ settingInstance: unknown }>;
@@ -25,6 +27,7 @@ export type SettingCandidate = {
 
 export type SettingConflict = {
   key: string;
+  rows: SettingConflictRow[];
   settingIds: string[];
   candidates: SettingCandidate[];
   identical: boolean;
@@ -248,8 +251,8 @@ function nodesFor(candidate: SettingCandidate, allowUnkeyedGroups = false): Map<
   return nodes;
 }
 
-export function settingConflictRows(conflict: SettingConflict): SettingConflictRow[] {
-  const candidateNodes = conflict.candidates.map((candidate) => nodesFor(candidate, conflict.candidates.length === 1));
+function buildRows(candidates: SettingCandidate[]): SettingConflictRow[] {
+  const candidateNodes = candidates.map((candidate) => nodesFor(candidate, candidates.length === 1));
   const ids = new Map<string, number>();
   const order: string[] = [];
   candidateNodes.forEach((nodes) => {
@@ -266,6 +269,13 @@ export function settingConflictRows(conflict: SettingConflict): SettingConflictR
     const node = candidateNodes.find((nodes) => nodes.has(key))!.get(key)!;
     const repeated = matching.length > 1;
     const structural = matching.every(isStructural);
+    if (repeated && structural && matching.some((instance) => Array.isArray(instance.groupSettingCollectionValue))) {
+      const formats = new Set(matching.flatMap((instance) =>
+        Array.isArray(instance.groupSettingCollectionValue) && instance.groupSettingCollectionValue.length
+          ? [!!keyedGroups(instance)] : []
+      ));
+      if (formats.size > 1) throw new Error(`Cannot safely match entries in ${node.id}.`);
+    }
     const identical = repeated && matching.every((instance) => ownValueSignature(instance) === ownValueSignature(matching[0]));
     const instances = candidateNodes.map((nodes) => nodes.get(key)?.instance ?? null);
     const signatures = instances.map((instance) => instance && !isStructural(instance) ? ownValueSignature(instance) : null);
@@ -296,7 +306,7 @@ export function settingConflictOwner(
   const rootId = conflict.candidates[0]?.settingDefinitionId;
   if (!rootId || conflict.candidates.some((candidate) => candidate.settingDefinitionId !== rootId)) return null;
 
-  const rootRow = settingConflictRows(conflict).find((row) => row.id === rootId);
+  const rootRow = conflict.rows.find((row) => row.id === rootId);
   if (!rootRow?.needsChoice) return conflict.candidates[0] ?? null;
 
   const selectedKey = resolutions[settingResolutionKey(conflict, rootId)];
@@ -569,9 +579,40 @@ export function findSettingGroups(sources: CombinePolicyFile[]): SettingConflict
         key: publicCandidates.map((candidate) => candidate.key).sort().join('|'),
         settingIds,
         candidates: publicCandidates,
+        rows: buildRows(publicCandidates),
         identical: group.every((candidate) => candidate.signature === group[0].signature),
       };
     });
+}
+
+export function analyzePolicyPacks(sources: CombinePolicyFile[]) {
+  for (const { policy, file } of sources) {
+    const type = policy['@odata.type'];
+    if (policy.windowsUpdatePolicy || (typeof type === 'string' && Object.hasOwn(WINDOWS_UPDATE_POLICY_TYPES, type))) {
+      throw new Error(`${file} is a Windows update Graph policy. Manage it separately from Settings Catalog policies.`);
+    }
+  }
+  const groups = findSettingGroups(sources);
+  const conflicts = groups.filter((group) => group.candidates.length > 1);
+  const blockers = mergeBlockers(sources, conflicts);
+  type Item = { conflict: SettingConflict; row: SettingConflictRow };
+  const matching: Item[] = [];
+  const conflicting: Item[] = [];
+  const unique: Item[] = [];
+  for (const conflict of groups) {
+    for (const row of conflict.rows) {
+      if (row.structural) continue;
+      const bucket = row.needsChoice ? conflicting : row.repeated ? matching : unique;
+      bucket.push({ conflict, row });
+    }
+  }
+  const totals = {
+    overlaps: matching.length + conflicting.length,
+    matching: matching.length,
+    conflicts: conflicting.length,
+    unique: unique.length,
+  };
+  return { sources, groups, conflicts, blockers, matching, conflicting, unique, totals };
 }
 
 export function findSettingConflicts(sources: CombinePolicyFile[]): SettingConflict[] {
@@ -608,22 +649,21 @@ export function resolveSettingConflicts(
   const unresolved: SettingConflict[] = [];
 
   for (const conflict of conflicts) {
-    const rows = settingConflictRows(conflict);
-    const candidateNodes = conflict.candidates.map((candidate) => ({ candidate, nodes: nodesFor(candidate) }));
+    const rows = conflict.rows;
     const choices = new Map<string, string>();
     let hasUnresolved = false;
     for (const row of rows.filter((item) => item.repeated)) {
-      const matching = candidateNodes.filter(({ nodes }) => nodes.has(row.key));
+      const matching = conflict.candidates.filter((_, index) => row.instances[index] !== null);
       let choice: string | undefined;
       if (row.structural || row.identical) {
-        choice = matching[0].candidate.key;
+        choice = matching[0].key;
       } else {
         choice = resolutions[settingResolutionKey(conflict, row.key)];
         if (!choice) {
           hasUnresolved = true;
           continue;
         }
-        if (!matching.some(({ candidate }) => candidate.key === choice)) {
+        if (!matching.some((candidate) => candidate.key === choice)) {
           throw new Error(`Invalid value selection for ${row.id}`);
         }
       }

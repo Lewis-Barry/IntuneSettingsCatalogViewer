@@ -852,14 +852,38 @@ test('community policy builder keeps a typed value when a sibling setting is add
   await expect(cadenceInput).toHaveValue('120');
 });
 
-test('packs that can never be merged are named before any choices are asked for', async ({ page }) => {
+test('blocked comparisons retain totals and rows, clear downloads and recover on reselection', async ({ page }) => {
   await page.goto('/policy-packs/combine/');
   await page.getByRole('checkbox', { name: 'Select Advanced Security Baseline for HoloLens 2', exact: true }).check();
+  await page.getByRole('combobox', { name: /^Advanced Security Baseline for HoloLens 2 version/ })
+    .selectOption('advanced-security-baseline-for-hololens-2-1');
+  const compare = page.getByRole('button', { name: 'Compare selected packs' });
+  const build = page.getByRole('button', { name: 'Build combined pack' });
+  const download = page.getByRole('link', { name: 'Download combined ZIP' });
+  await compare.click();
+  await build.click();
+  await expect(download).toBeVisible();
   await page.getByRole('tab', { name: /community/i }).click();
   await page.getByRole('checkbox', { name: /^Select Blueprint for Secure Cloud/ }).check();
-  await page.getByRole('button', { name: 'Compare selected packs' }).click();
+  await page.getByRole('combobox', { name: /^Blueprint for Secure Cloud/ })
+    .selectOption('community--blueprint-for-secure-cloud--1.0');
+  await compare.click();
   await expect(page.locator('main').getByRole('alert')).toContainText(/cannot be combined[\s\S]*"ASD Windows Hardening Guidelines"/);
   await expect(page.getByLabel('Policy name prefix (optional)')).toHaveCount(0);
+  await expect(page.getByText('Setting conflicts (3)', { exact: true })).toBeVisible();
+  await expect(page.getByText('Unique settings (783)', { exact: true })).toBeVisible();
+  await expect(page.locator('th[title="device_vendor_msft_policy_config_browser_allowdonottrack"]')).toBeVisible();
+  await page.getByText('Overlaps with matching values (11)', { exact: true }).click();
+  await expect(page.locator('th[title="device_vendor_msft_policy_config_browser_allowpasswordmanager"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Use this value' })).toHaveCount(0);
+  await expect(build).toBeDisabled();
+  await expect(download).toHaveCount(0);
+  await expect(page.getByLabel('Export finalized policies')).toHaveCount(0);
+  await page.getByRole('checkbox', { name: /^Select Blueprint for Secure Cloud/ }).uncheck();
+  await compare.click();
+  await expect(page.locator('main').getByRole('alert')).toHaveCount(0);
+  await build.click();
+  await expect(download).toBeVisible();
 });
 
 test('an expired session shows the sign-in button again after a failed submit', async ({ page }) => {
