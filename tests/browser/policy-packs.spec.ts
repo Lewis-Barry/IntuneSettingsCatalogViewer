@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { unzipSync, zipSync } from 'fflate';
 import type { EditorCatalog } from '../../src/lib/community-catalog';
 import type { SettingDefinition } from '../../src/lib/types';
@@ -139,21 +139,20 @@ test('creating a new version falls back to buckets if the published subset is st
   await expect(page.getByText('User Account Control Type Of Admin Approval Mode', { exact: true })).toBeVisible();
 });
 
+async function downloadPack(control: Locator, filename: string) {
+  const pending = control.page().waitForEvent('download');
+  await control.click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe(filename);
+  return unzipSync(readFileSync(await download.path()));
+}
+
 test('an editor draft preserves the published policy bytes and identifies itself as unreviewed', async ({ page }) => {
   const file = '01-enable-administrator-protection.json';
   await page.goto('/policy-packs/community/administrator-protection/1.0/');
-  const publishedDownload = page.waitForEvent('download');
-  await page.getByRole('link', { name: 'Download', exact: true }).click();
-  const published = await publishedDownload;
-  expect(published.suggestedFilename()).toBe('community--administrator-protection--1.0.zip');
-  const release = unzipSync(readFileSync(await published.path()));
-
+  const release = await downloadPack(page.getByRole('link', { name: 'Download', exact: true }), 'community--administrator-protection--1.0.zip');
   await page.goto('/policy-packs/community/editor/?from=administrator-protection/1.0');
-  const draftDownload = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download ZIP', exact: true }).click();
-  const draft = await draftDownload;
-  expect(draft.suggestedFilename()).toBe('administrator-protection.zip');
-  const preview = unzipSync(readFileSync(await draft.path()));
+  const preview = await downloadPack(page.getByRole('button', { name: 'Download ZIP', exact: true }), 'administrator-protection.zip');
   for (const files of [release, preview]) {
     expect(Object.keys(files).sort()).toEqual([file, 'manifest.md']);
     expect(new TextDecoder().decode(files['manifest.md'])).toContain(`${file} — Enable Administrator Protection;`);
@@ -164,7 +163,8 @@ test('an editor draft preserves the published policy bytes and identifies itself
   expect(manifest).toContain('Contributed by @nickydewestelinck');
   expect(manifest).not.toContain('Unpublished draft');
   const warning = new TextDecoder().decode(preview['manifest.md']);
-  expect(warning).toContain('Unpublished draft: not reviewed.');
+  expect(warning).toMatch(/^# Administrator Protection — Version *\n/);
+  expect(warning).toContain('Community pack `administrator-protection`. Unpublished draft: not reviewed.');
   expect(warning).not.toContain('Contributed by');
 });
 
@@ -192,11 +192,7 @@ test('a community draft downloads as a ZIP with one importable JSON file per pol
     { key: 'b', name: 'CE - Windows Second', description: '', platforms: 'windows10', technologies: 'mdm', settings: [setting('device_vendor_msft_policy_config_deliveryoptimization_domaxcacheage')] },
   ]);
   await page.goto('/policy-packs/community/editor/');
-  const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download ZIP', exact: true }).click();
-  const download = await downloadPromise;
-  expect(download.suggestedFilename()).toBe('cyber-essentials-2026.1.zip');
-  const contents = unzipSync(readFileSync(await download.path()));
+  const contents = await downloadPack(page.getByRole('button', { name: 'Download ZIP', exact: true }), 'cyber-essentials-2026.1.zip');
   expect(Object.keys(contents).sort()).toEqual(['01-ce-windows-delivery.json', '02-ce-windows-second.json', 'manifest.md']);
   const policy = JSON.parse(new TextDecoder().decode(contents['01-ce-windows-delivery.json']));
   expect(Object.keys(policy)).toEqual(['name', 'description', 'platforms', 'technologies', 'settings']);
@@ -267,11 +263,7 @@ test('community editor builds a native WUfB update policy for Intune', async ({ 
   await page.getByRole('row').filter({ hasText: /quality updates deferral period in days/i }).getByRole('button', { name: 'Expand setting', exact: true }).click();
   await expect(page.getByLabel('Quality updates deferral period in days')).toHaveValue('0');
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-  const downloadPromise = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Download ZIP', exact: true }).click();
-  const download = await downloadPromise;
-  const contents = unzipSync(readFileSync(await download.path()));
-  expect(download.suggestedFilename()).toBe('community-pack-1.0.zip');
+  const contents = await downloadPack(page.getByRole('button', { name: 'Download ZIP', exact: true }), 'community-pack-1.0.zip');
   expect(new TextDecoder().decode(contents['manifest.md'])).toContain('# Untitled pack — Version 1.0');
   const policyFile = Object.keys(contents).find((name) => name.endsWith('.json'));
   expect(policyFile).toBeTruthy();
